@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="IMG-20261202-WA6302.jpg" width="700">
+</p>
+
 # RetroVault Vita — Beta 
 
 A native PS Vita game library with integrated emulation, offline game information, online cover/details lookup, and manual customization. Browse your collection, open a game's details, and play from the same RetroVault installation.

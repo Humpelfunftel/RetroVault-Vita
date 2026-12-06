@@ -1,0 +1,12 @@
+{
+  "kind": "rv-description-feed",
+  "schema": 1,
+  "revision": 1,
+  "minimum_app": "1.24",
+  "description_count": 130,
+  "bytes": 114688,
+  "sha256": "f2cd518b2b0141c136c5079eb5c8421f5b9cc4df6f61c74f4d5ef2db8c049f53",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-1/RetroVault-descriptions-r1.sqlite",
+  "changelog": "Description database revision 1: 130 verified original game summaries across 9 systems. Missing descriptions only; manual text and saved clears remain unchanged. Cumulative pack; no ROMs, covers, emulators, ratings or account changes."
+}
+

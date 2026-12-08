@@ -7,6 +7,5 @@
   "bytes": 323584,
   "sha256": "bebb1e0066fe7c23eb724b7ceae5e120495d0c3c54320731f0914d9c8201607a",
   "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-3/RetroVault-descriptions-r7.sqlite",
-  "changelog": "218 additional NES/Famicom descriptions since Database-2; 448 cumulative 
-entries. Removes repeated metadata headers from 100 older descriptions and includes five editorial revisions. Metadata only."
+  "changelog": "218 new NES/Famicom descriptions. 448 cumulative entries. Metadata only."
 }

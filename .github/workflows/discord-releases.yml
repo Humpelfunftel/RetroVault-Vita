@@ -1,0 +1,142 @@
+name: RetroVault Discord Announcements
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Send Discord announcement
+        env:
+          RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          DATABASE_WEBHOOK: ${{ secrets.DISCORD_DATABASE_WEBHOOK }}
+
+        run: |
+          python3 <<'PY'
+          import json
+          import os
+          import urllib.request
+          import urllib.error
+
+          releases = os.environ["RELEASES_WEBHOOK"]
+          database = os.environ["DATABASE_WEBHOOK"]
+
+          def send(webhook, embed):
+              if not webhook:
+                  raise SystemExit("Missing webhook secret.")
+
+              payload = {
+                  "embeds": [embed],
+                  "allowed_mentions": {"parse": []}
+              }
+
+              request = urllib.request.Request(
+                  webhook,
+                  data=json.dumps(payload).encode(),
+                  headers={
+                      "Content-Type": "application/json",
+                      "User-Agent": "RetroVault-GitHub"
+                  },
+                  method="POST"
+              )
+
+              try:
+                  with urllib.request.urlopen(request, timeout=30):
+                      print("Announcement sent successfully.")
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"Discord HTTP error: {error.code}")
+              except urllib.error.URLError:
+                  raise SystemExit("Discord connection failed.")
+
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              for webhook, name, color in [
+                  (releases, "VPK Releases", 5793266),
+                  (database, "Database Updates", 3066993)
+              ]:
+                  send(webhook, {
+                      "title": f"✅ RetroVault - {name}",
+                      "description": "Connection successful! Automatic announcements are working.",
+                      "color": color,
+                      "footer": {"text": "RetroVault-Vita | Test message"}
+                  })
+              raise SystemExit(0)
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as file:
+              event = json.load(file)
+
+          release = event["release"]
+          tag = release["tag_name"]
+          title = release.get("name") or tag
+          url = release["html_url"]
+          notes = release.get("body") or "No changelog provided."
+          assets = release.get("assets", [])
+
+          is_database = tag.lower().startswith("database")
+          is_vpk = any(
+              a["name"].lower().endswith(".vpk")
+              for a in assets
+          )
+
+          if is_database:
+              webhook = database
+              color = 3066993
+              category = "Database Update"
+              emoji = "📚"
+          elif is_vpk:
+              webhook = releases
+              color = 5793266
+              category = "VPK Release"
+              emoji = "🎮"
+          else:
+              print("Unrecognized release type. Skipping.")
+              raise SystemExit(0)
+
+          if len(notes) > 3500:
+              notes = notes[:3400] + "\n\n... [Read full changelog](" + url + ")"
+
+          downloads = []
+          for asset in assets:
+              link = f'[{asset["name"]}]({asset["browser_download_url"]})'
+              if len("\n".join(downloads + [link])) > 950:
+                  break
+              downloads.append(link)
+
+          embed = {
+              "title": f"{emoji} {title}"[:250],
+              "url": url,
+              "description": notes,
+              "color": color,
+              "fields": [
+                  {
+                      "name": "Version",
+                      "value": tag[:250],
+                      "inline": True
+                  },
+                  {
+                      "name": "Category",
+                      "value": category,
+                      "inline": True
+                  },
+                  {
+                      "name": "Downloads",
+                      "value": "\n".join(downloads) or f"[View release]({url})"
+                  },
+                  {
+                      "name": "GitHub",
+                      "value": f"[View full release and all files]({url})"
+                  }
+              ],
+              "footer": {
+                  "text": "RetroVault-Vita | Official Updates"
+              },
+              "timestamp": release["published_at"]
+          }
+
+          send(webhook, embed)
+          PY

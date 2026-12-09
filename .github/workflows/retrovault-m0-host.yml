@@ -1,0 +1,65 @@
+name: RetroVault M0 - Baseline tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch and verify original v1.24 source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl --fail --location --retry 3 \
+            'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' \
+            -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c | tee evidence/source-check.txt
+          unzip -q source.zip
+          test -f RetroVaultVita/CMakeLists.txt
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            python3-pil python3-msgpack python3-requests python3-bs4 \
+            pngquant zlib1g-dev libpng-dev libjpeg-dev libcairo2-dev \
+            libfreetype6-dev
+          rustup toolchain install nightly-2025-09-28 --profile minimal
+          rustup default nightly-2025-09-28
+          rustc --version
+
+      - name: Configure and compile original source
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-host -DRV_HOST_TESTS=ON \
+            -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE=/usr/bin/python3 \
+            2>&1 | tee ../evidence/configure.log
+          cmake --build build-host --parallel 2 \
+            2>&1 | tee ../evidence/build.log
+
+      - name: Run existing regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          ctest --test-dir build-host -N | tee ../evidence/test-list.txt
+          ctest --test-dir build-host --output-on-failure --timeout 900 \
+            2>&1 | tee ../evidence/test.log
+
+      - name: Retain diagnostics even if tests fail
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-M0-test-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-host/Testing/Temporary/LastTest.log
+          retention-days: 7
+          if-no-files-found: warn

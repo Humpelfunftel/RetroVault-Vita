@@ -1,0 +1,120 @@
+name: RetroVault VPK Builder - M0
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retrovault-native-m0
+  cancel-in-progress: false
+
+jobs:
+  native-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
+    steps:
+      - name: Fetch and verify original v1.24 source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence output
+          curl --fail --location --retry 3 \
+            'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' \
+            -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c | tee evidence/source-check.txt
+          unzip -q source.zip
+          test -f RetroVaultVita/CMakeLists.txt
+
+      - name: Install host and LLVM 21 tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 \
+            libssl-dev libclang-18-dev ca-certificates gnupg
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          ln -s "$(command -v clang-format-21)" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W clang-21 llvm-21 lld-21 clang-format-21 libclang-18-dev > evidence/llvm-packages.txt
+
+      - name: Install VitaSDK 2026.08
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+
+      - name: Install Vita libraries and record toolchain
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+
+      - name: Install pinned Rust and cargo-vita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+
+      - name: Build Nintendo DS helper from source
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+
+      - name: Compile native app and all remaining cores
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+
+      - name: Verify complete native VPK
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" | tee ../evidence/online-verification.json
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVault-M0-1.24-test.vpk
+          (cd ../output && sha256sum RetroVault-M0-1.24-test.vpk > SHA256SUMS.txt)
+
+      - name: Upload verified test VPK (not a public release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-M0-1.24-test-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Retain native build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-M0-native-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+            RetroVaultVita/build-vita-clean/CMakeCache.txt
+          retention-days: 7
+          if-no-files-found: warn

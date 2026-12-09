@@ -1,0 +1,166 @@
+name: RetroVault M0 - Targeted retest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Fetch and verify original v1.24 source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl --fail --location --retry 3 \
+            'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' \
+            -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c | tee evidence/source-check.txt
+          unzip -q source.zip
+          test -f RetroVaultVita/CMakeLists.txt
+      - name: Apply reviewed test-only corrections
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > ../evidence/test-only.patch <<'RV_M0_PATCH'
+          --- a/tests/help_settings_test.cpp
+          +++ b/tests/help_settings_test.cpp
+          @@ -34,16 +34,16 @@
+               std::set<int> visible;
+               for(int cat=0;cat<CategoryCount;++cat){
+                   for(int lang=0;lang<3;++lang)assert(*local(CategoryTitles[size_t(cat)],lang));
+          -        for(int id:settingIds(cat)){assert(id>=0&&id<33);assert(visible.insert(id).second);}
+          +        for(int id:settingIds(cat)){assert(id>=0&&id<34);assert(visible.insert(id).second);}
+               }
+          -    assert(visible.size()==31);assert(!visible.count(26)&&!visible.count(27));
+          -    for(int id=0;id<33;++id)assert(visible.count(id)==size_t(id!=26&&id!=27));
+          -    assert(visible.count(29)&&visible.count(30)&&visible.count(31)&&visible.count(32));
+          +    assert(visible.size()==32);assert(!visible.count(26)&&!visible.count(27));
+          +    for(int id=0;id<34;++id)assert(visible.count(id)==size_t(id!=26&&id!=27));
+          +    assert(visible.count(29)&&visible.count(30)&&visible.count(31)&&visible.count(32)&&visible.count(33));
+               assert(settingIds(Tutorial).empty());assert(settingIds(Storage)==std::vector<int>{28});
+               assert(settingIds(Library)==(std::vector<int>{15,17,18,19,30,32}));
+               assert(settingIds(Appearance)==(std::vector<int>{0,1,2,3,13,14,8,9,10,11,12,16}));
+               assert(settingIds(Audio)==(std::vector<int>{4,5,6,7}));
+          -    assert(settingIds(OnlineFiles)==(std::vector<int>{21,22,23,24,25,31}));
+          +    assert(settingIds(OnlineFiles)==(std::vector<int>{21,22,23,24,25,31,33}));
+               assert(settingIds(AboutLegal)==(std::vector<int>{20,29}));
+               assert(settingIds(-1).empty()&&settingIds(7).empty());
+               assert(std::string(local(CategoryTitles[0],99))==local(CategoryTitles[0],0));
+          @@ -114,12 +114,12 @@
+                   const float rowH=std::max(43,px+27),itemH=px*2+22;
+                   const int rows=pageRows(364,rowH),itemRows=pageRows(364,itemH);
+                   assert(rows*rowH<=364&&itemRows*itemH<=364);
+          -        for(int focus=0;focus<33;++focus){int first=pageFirst(focus,itemRows);assert(first<=focus&&focus<first+itemRows);}
+          +        for(int focus=0;focus<34;++focus){int first=pageFirst(focus,itemRows);assert(first<=focus&&focus<first+itemRows);}
+                   for(size_t count:{size_t(1),size_t(15),size_t(200)}){
+                       float step=px+9,offset=maxScroll(count,step,338);
+                       assert(offset>=0);assert(count*step-offset<=338);
+                   }
+               }
+          -    std::cout<<"PASS: 7 categories; 31 unique reachable shipped IDs; aliases 26/27 hidden; "<<Chapters.size()<<" x 3 localized chapters; "
+          +    std::cout<<"PASS: 7 categories; 32 unique reachable shipped IDs; aliases 26/27 hidden; "<<Chapters.size()<<" x 3 localized chapters; "
+                        <<wrapCases<<" lossless measured wrap cases; maximum chapter "<<biggestBytes<<" bytes / "<<biggestLines<<" lines; paging/scroll bounds; settings/DS/corrections/legal coverage\n";
+           }
+          --- a/tests/profiles_ui_test.py
+          +++ b/tests/profiles_ui_test.py
+          @@ -41,8 +41,8 @@
+               main = (ROOT/'src/main.cpp').read_text()
+               ui = (ROOT/'src/profiles_ui.inc').read_text()
+               editor = (ROOT/'src/keyboard_ui.inc').read_text()
+          -    assert 'CheckUpdates,Profiles,SettingCount' in main
+          -    assert 'Profiles==32 && SettingCount==33' in (ROOT/'src/settings_ui.inc').read_text()
+          +    assert 'CheckUpdates,Profiles,UpdateDatabase,SettingCount' in main
+          +    assert 'Profiles==32 && UpdateDatabase==33 && SettingCount==34' in (ROOT/'src/settings_ui.inc').read_text()
+               assert '{15,17,18,19,30,32}' in (ROOT/'include/help_content.hpp').read_text()
+               assert 'bool secret=false,bool* acceptedOut=nullptr' in editor
+               assert 'TextEditor editor(initial,size_t(std::clamp(maxChars,1,2048)));' in editor
+          --- a/tests/test_console_cover_packs.py
+          +++ b/tests/test_console_cover_packs.py
+          @@ -3,6 +3,7 @@
+           import hashlib
+           import io
+           import json
+          +import os
+           from pathlib import Path
+           import sys
+           import tempfile
+          @@ -251,13 +252,22 @@
+                       self.assertEqual(evidence['online_rejection_reasons'], reasons)
+                       self.assertEqual(evidence['online_eligible'], not reasons)
+           
+          +    def historical_archive_dir(self):
+          +        configured = os.environ.get('RV_COVER_ARCHIVE_DIR')
+          +        if configured:
+          +            folder = Path(configured)
+          +            self.assertTrue(folder.is_dir(), f'Historical archive directory missing: {folder}')
+          +            return folder
+          +        self.skipTest('Historical v1.09 ZIP fixtures not configured; set RV_COVER_ARCHIVE_DIR to verify them')
+          +
+               def test_exactly_nine_new_actual_image_zips_and_counts(self):
+          -        paths = sorted(covers.DELIVERABLES.glob('RetroVaultBeta-1.09-*-Covers.zip'))
+          +        folder = self.historical_archive_dir()
+          +        paths = sorted(folder.glob('RetroVaultBeta-1.09-*-Covers.zip'))
+                   self.assertEqual(len(paths), 9)
+                   self.assertEqual(self.report['reused'], sum(covers.FLOORS.values()))
+                   total = 0
+                   for c in covers.CONSOLES:
+          -            path = covers.DELIVERABLES / f'RetroVaultBeta-1.09-{c.upper()}-Covers.zip'
+          +            path = folder / f'RetroVaultBeta-1.09-{c.upper()}-Covers.zip'
+                       with zipfile.ZipFile(path) as archive:
+                           names = archive.namelist()
+                           self.assertEqual(len(names), len(set(n.casefold() for n in names)))
+          @@ -273,7 +283,7 @@
+                   self.assertEqual(total, self.report['actual_covers'])
+           
+               def test_all_86_md_semantic_links_remain_rejected_not_indexed(self):
+          -        path = covers.DELIVERABLES / 'RetroVaultBeta-1.09-MD-Covers.zip'
+          +        path = self.historical_archive_dir() / 'RetroVaultBeta-1.09-MD-Covers.zip'
+                   with zipfile.ZipFile(path) as archive:
+                       missing = [json.loads(l) for l in archive.read('unmatched.jsonl').splitlines()]
+                   rejected = {r['id'] for r in missing if r['reason'] == 'semantic_identity_change'}
+          RV_M0_PATCH
+          patch --dry-run -p1 < ../evidence/test-only.patch
+          patch -p1 < ../evidence/test-only.patch
+          echo "Historical cover ZIP checks are skipped unless RV_COVER_ARCHIVE_DIR is configured." | tee ../evidence/coverage-limit.txt
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            python3-pil python3-msgpack python3-requests python3-bs4 \
+            pngquant zlib1g-dev libpng-dev libjpeg-dev libcairo2-dev \
+            libfreetype6-dev
+          rustup toolchain install nightly-2025-09-28 --profile minimal
+          rustup default nightly-2025-09-28
+          rustc --version
+      - name: Configure and compile host tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-host -DRV_HOST_TESTS=ON \
+            -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE=/usr/bin/python3 \
+            2>&1 | tee ../evidence/configure.log
+          cmake --build build-host --parallel 2 \
+            2>&1 | tee ../evidence/build.log
+      - name: Retest three previously failing suites
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          ctest --test-dir build-host -N | tee ../evidence/test-list.txt
+          ctest --test-dir build-host -R '^(help_settings_test|profiles_ui|console_cover_packs)$' --verbose --timeout 900 \
+            2>&1 | tee ../evidence/test.log
+      - name: Retain diagnostics even if tests fail
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: RetroVault-M0-retest-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-host/Testing/Temporary/LastTest.log
+          retention-days: 7
+          if-no-files-found: warn

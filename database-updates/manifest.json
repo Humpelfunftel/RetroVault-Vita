@@ -6,6 +6,6 @@
   "description_count": 1310,
   "bytes": 1036288,
   "sha256": "1b45444b3947985f7b615e1937c21d9d6f083d3779efa2996b1ff96e56ac9bc7",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-6-1/RetroVault-descriptions-r12.sqlite",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-6.1/RetroVault-descriptions-r12.sqlite",
   "changelog": "Regional compatibility update\n220 additional catalog entries for regional editions and alternate titles.\n1310 cumulative downloadable descriptions.\n\nConsole: new / cumulative\nNES / Famicom: +61 / 635\nSNES / Super Famicom: +18 / 242\nGame Boy: +19 / 55\nGame Boy Color: +35 / 74\nGame Boy Advance: +57 / 119\nMega Drive / Genesis: +14 / 67\nMaster System: +1 / 35\nGame Gear: +1 / 38\nNintendo DS: +14 / 45\n\nIncludes German Pokemon editions. Existing descriptions preserved. English descriptions; metadata only."
 }

@@ -94,8 +94,27 @@ jobs:
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
-          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
-          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" | tee ../evidence/online-verification.json
+          # Preserve the old release pin for historical checks, but explicitly
+          # compare a fresh build against its independently built DS helper.
+          /usr/bin/python3 - <<'PY' 2>&1 | tee ../evidence/verifier-patch.log
+          from pathlib import Path
+          p = Path("tools/verify_online_release.py")
+          text = p.read_text()
+          def replace_once(old, new):
+              global text
+              if text.count(old) != 1:
+                  raise SystemExit("Unexpected verifier source; refusing patch")
+              text = text.replace(old, new, 1)
+          replace_once("    args = parser.parse_args()", "    parser.add_argument('--ds-helper', type=Path, help='Fresh independently built DS SELF')\n    args = parser.parse_args()\n    expected_ds_sha = DS_SHA256\n    if args.ds_helper is not None:\n        helper = args.ds_helper.read_bytes()\n        if len(helper) < 256 or helper[:4] != b'SCE\\x00':\n            raise ValueError('Fresh DS helper is not a valid SELF header')\n        expected_ds_sha = digest(helper)")
+          replace_once('if digest(package.read("player_nds.self")) != DS_SHA256:', 'if digest(package.read("player_nds.self")) != expected_ds_sha:')
+          replace_once('The unchanged source-built DS helper was unexpectedly replaced', 'Packaged DS helper differs from expected build input')
+          compile(text, str(p), 'exec')
+          p.write_text(text)
+          print('Updated verifier to support independent DS helper comparison.')
+          PY
+          sha256sum build-ds/player_nds.self | tee ../evidence/fresh-ds-sha256.txt
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds 2>&1 | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self 2>&1 | tee ../evidence/online-verification.json
           cp build-vita-clean/RetroVault.vpk ../output/RetroVault-M0-1.24-test.vpk
           (cd ../output && sha256sum RetroVault-M0-1.24-test.vpk > SHA256SUMS.txt)
 

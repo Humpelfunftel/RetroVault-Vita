@@ -29,1431 +29,204 @@ jobs:
           unzip -q source.zip
           test -f RetroVaultVita/CMakeLists.txt
 
+      - name: Fetch and verify cumulative source patch bundle
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/retrovault-125-beta-a-cover-patches.zip" \
+            -o evidence/cover-patches.zip
+          echo '9c62d831da14f1bd052a0fad0cf4a59c0e2a13fa7c0c4ae7947048dc1de3e1dd  evidence/cover-patches.zip' | sha256sum -c | tee evidence/patch-bundle-check.txt
+          unzip -t evidence/cover-patches.zip | tee evidence/patch-archive-check.txt
+          unzip -p evidence/cover-patches.zip startup-news.patch > evidence/startup-news.patch
+          unzip -p evidence/cover-patches.zip startup-updates.patch > evidence/startup-updates.patch
+          unzip -p evidence/cover-patches.zip contact-qr.patch > evidence/contact-qr.patch
+          unzip -p evidence/cover-patches.zip cover-index.patch > evidence/cover-index.patch
+
       - name: Apply versioned startup news source changes
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
-          cat > ../evidence/startup-news.patch <<'RVNEWS_PATCH'
-          --- a/src/main.cpp
-          +++ b/src/main.cpp
-          @@ -32,6 +32,9 @@
-           #include "update.hpp"
-           #include "update_install.hpp"
-           #include "description_update.hpp"
-          +#include "startup_news.hpp"
-          +#include "update_worker.hpp"
-          +#include "online_http.hpp"
-           #include <atomic>
-           #include <exception>
-           #include <stdexcept>
-          @@ -171,7 +174,7 @@
-               bool charging=false;
-               std::string localClock="--:--";
-               bool modal=false;
-          -    enum class Action {Notice,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
-          +    enum class Action {Notice,StartupNews,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
-               size_t removalIndex=0;
-               int removalTab=0;
-               Action modalAction=Action::Notice;
-          @@ -1251,6 +1254,7 @@
-                       onlineCancelling=true;onlineWork.cancel();screen=Screen::Online;return;
-                   }
-                   stopTransfers();
-          +        stopNews(); // Cancel pending startup request before gameplay/exec.
-                   if(detailIndex>=lib.games.size())return;
-                   music.pause();
-                   const auto priorNavigation=navigation();
-          @@ -1304,7 +1308,9 @@
-                   else openModal(Action::Notice,tr("launch_failed"),tr(result.error.empty()?"player_load_failed_rom":result.error.c_str()),{tr("okay")});
-                   if(!profileRecorded)profileFailure("profile_stats_failed");
-               }
-          +    #include "startup_news_ui.inc"
-               void modalDraw() {
-          +        if(modalAction==Action::StartupNews){drawNews();return;}
-                   vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,99,848,345,17,panel());
-                   float y=wrap(83,135,modalTitle,790,21,ink(),3)+10;
-                   int bodyLines=std::max(1,int((365-y)/(size(17)+8)));
-          @@ -1314,6 +1320,7 @@
-               }
-               void modalAccept() {
-                   auto action=modalAction;int choice=modalChoice;int count=modalButtons.size();modal=false;
-          +        if(action==Action::StartupNews){dismissNews();return;}
-                   if(action==Action::Launch && choice<count-1)launch(choice==0);
-                   else if(action==Action::ConfirmDatabaseDownload && choice==1)confirmDatabaseDownload();
-                   else if(action==Action::ConfirmDatabaseApply && choice==1)confirmDatabaseApply();
-          @@ -1347,6 +1354,11 @@
-                   unsigned nav=pressed|repeat;
-                   if(workPurpose!=WorkPurpose::None){if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START))cancelMediaWork();return;}
-                   if(capture!=Capture::Closed){captureInput(pressed,pad.buttons);return;}
-          +        if(modal&&modalAction==Action::StartupNews){
-          +            if((nav|analogPulse)&SCE_CTRL_UP)newsScroll(-1);
-          +            if((nav|analogPulse)&SCE_CTRL_DOWN)newsScroll(1);
-          +            if(pressed&(SCE_CTRL_CROSS|SCE_CTRL_CIRCLE))dismissNews();return;
-          +        }
-                   if(modal){if((pressed&SCE_CTRL_CIRCLE)&&modalAction!=Action::LegalNotice)modal=false;if(nav&SCE_CTRL_LEFT)modalChoice=(modalChoice+int(modalButtons.size())-1)%modalButtons.size();if(nav&SCE_CTRL_RIGHT)modalChoice=(modalChoice+1)%modalButtons.size();if(pressed&SCE_CTRL_CROSS)modalAccept();return;}
-                   if(databaseUpdatesInput(pressed,nav,pad))return;
-                   if(updatesInput(pressed,nav,pad))return;
-          @@ -1561,7 +1573,7 @@
-                   for(int i=0;i<4;++i){std::string p="app0:/assets/fonts/"+std::string(names[i])+".ttf";fonts[i]=vita2d_load_font_file(p.c_str());}
-                   fallback=vita2d_load_default_pgf();logo=vita2d_load_PNG_file("app0:/assets/logo.png");
-               }
-          -    ~App() {finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
-          +    ~App() {stopNews();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
-               bool hasUpdateHandoff() const {return updateHandoff;}
-               bool wantsUpdateRecovery() const {return updateRecoveryHandoff;}
-               std::string updateDataRoot() const {return lib.root;}
-          @@ -1609,7 +1621,7 @@
-                   // No artificial minimum splash. Retain a short, completion-fenced fade.
-                   for(int i=0;i<6;++i){beginFrame();grid();vita2d_draw_rectangle(0,0,W,H,color(18,18,18,255-i*51));vita2d_end_drawing();vita2d_swap_buffers();}
-                   // One local health acknowledgement only AFTER the new grid was drawn.
-          -        // No startup check/download/install/restart is performed here.
-          +        // No automatic app/database download, install or restart is performed here.
-                   acknowledgeUpdateHealth();
-                   char boot[2048]={};sceAppMgrGetAppParam(boot);
-                   if(std::string(boot).find("param=settings")!=std::string::npos)openSettings();
-          @@ -1618,6 +1630,14 @@
-                   if(fastReturn){
-                       if(attempt.result.okay)notice(tr("play_time_measured"));
-                       if(!attempt.result.error.empty())openModal(Action::Notice,tr(attempt.result.okay?"okay":"launch_failed"),tr(attempt.result.error.c_str()),{tr("okay")});
-          +        }
-          +        // Never delay the first rendered library or interrupt a helper return.
-          +        if(!returned){
-          +#ifdef __vita__
-          +            if(wifi::platformSnapshot().state==wifi::State::Connected)startNews();
-          +#else
-          +            if(std::getenv("RV_PREVIEW_NEWS_FIXTURE"))startNews();
-          +#endif
-                   }
-                   bool legalNoticePending=!lib.settings.legalNoticeAccepted;
-                   while(running) {
-          @@ -1641,13 +1661,13 @@
-                       oldAnalogDirections=analogDirections;oldButtons=pad.buttons;
-                       // Completion is polled only on this main thread, never from drawing or emulation.
-                       if(transferSession)transferDirty=transferServer.takeCompleted()||transferDirty;
-          -            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();updateStorage();
-          +            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();pollNews();updateStorage();
-                       beginFrame();
-                       switch(screen){case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;}
-                       if(frame<toastUntil&&!toast.empty()){rounded(90,451,780,39,9,accent);text(107,477,toast,16,color(255,255,255),746);}
-                       if(workPurpose!=WorkPurpose::None)mediaLoading();if(modal)modalDraw();if(capture!=Capture::Closed)captureDraw();vita2d_end_drawing();vita2d_swap_buffers();
-                   }
-          -        finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
-          +        stopNews();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
-               }
-           };
-           
-          --- a/include/version.hpp
-          +++ b/include/version.hpp
-          @@ -1,6 +1,6 @@
-           #pragma once
-           // Private description-updater test build, based on repaired 1.23.
-           // Used directly by the UI and parsed by packaging/verification scripts.
-          -#define RV_VERSION "1.24"
-          -#define RV_APP_VERSION "01.24"
-          +#define RV_VERSION "1.25"
-          +#define RV_APP_VERSION "01.25"
-           #define RV_TITLE_ID "RETROVLT1"
-          --- /dev/null
-          +++ b/include/startup_news.hpp
-          @@ -0,0 +1,63 @@
-          +#pragma once
-          +// Read-only startup announcement feed. No account data, scripting or links.
-          +#include "json.hpp"
-          +#include <cstdint>
-          +#include <cstddef>
-          +#include <utility>
-          +#include <cstdio>
-          +#include <fstream>
-          +#include <string>
-          +
-          +namespace rv { namespace news {
-          +constexpr std::size_t MaxFeedBytes = 8192;
-          +constexpr uint32_t MaxRevision = 2147483647u;
-          +constexpr const char* FeedUrl = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/news/announcement.json";
-          +struct Message { uint32_t revision=0; bool enabled=false; std::string title,body; };
-          +inline bool safeText(const std::string& s, std::size_t limit, bool multiline) {
-          +    if(s.empty()||s.size()>limit||s.find_first_not_of(" \n") == std::string::npos) return false;
-          +    unsigned lines=1;
-          +    for(unsigned char c:s) {
-          +        if(c=='\n'&&multiline) { if(++lines>32) return false; continue; }
-          +        if(c<32||c==127) return false;
-          +    }
-          +    return true; // JSON parser validates UTF-8 before this check.
-          +}
-          +inline bool parse(const std::string& raw, Message& out) {
-          +    out={};
-          +    if(raw.empty()||raw.size()>MaxFeedBytes) return false;
-          +    try {
-          +        auto j=nlohmann::json::parse(raw);
-          +        if(!j.is_object()||j.size()!=5||!j.contains("schema")||!j["schema"].is_number_integer()||j["schema"]!=1||
-          +           !j.contains("revision")||!j["revision"].is_number_unsigned()||!j.contains("enabled")||!j["enabled"].is_boolean()||
-          +           !j.contains("title")||!j["title"].is_string()||!j.contains("body")||!j["body"].is_string()) return false;
-          +        auto revision=j["revision"].get<uint64_t>();
-          +        if(revision==0||revision>MaxRevision) return false;
-          +        Message m{static_cast<uint32_t>(revision),j["enabled"].get<bool>(),j["title"].get<std::string>(),j["body"].get<std::string>()};
-          +        if(m.enabled&&(!safeText(m.title,120,false)||!safeText(m.body,1600,true))) return false;
-          +        if(!m.enabled&&(m.title.size()>120||m.body.size()>1600)) return false;
-          +        out=std::move(m);return true;
-          +    } catch(...) {return false;}
-          +}
-          +inline bool shouldShow(const Message& m,uint32_t seen) {return m.enabled&&m.revision>seen;}
-          +inline uint32_t readSeen(const std::string& root) {
-          +    std::ifstream f(root+"/startup-news-seen.txt",std::ios::binary);
-          +    uint64_t n=0;unsigned digits=0;char c;
-          +    while(f.get(c)) {
-          +        if(c=='\n') {if(f.get(c))return 0;return digits?static_cast<uint32_t>(n):0;}
-          +        if(c<'0'||c>'9'||++digits>10)return 0;
-          +        n=n*10+unsigned(c-'0');if(n>MaxRevision)return 0;
-          +    }
-          +    return 0;
-          +}
-          +inline bool markSeen(const std::string& root,uint32_t revision) {
-          +    if(revision==0||revision>MaxRevision)return false;
-          +    if(revision<=readSeen(root))return true;
-          +    const auto path=root+"/startup-news-seen.txt",tmp=path+".tmp";
-          +    const auto data=std::to_string(revision)+"\n";
-          +    std::ofstream f(tmp,std::ios::binary|std::ios::trunc);
-          +    if(!f)return false;
-          +    f.write(data.data(),static_cast<std::streamsize>(data.size()));f.flush();f.close();
-          +    if(!f||std::rename(tmp.c_str(),path.c_str())!=0){std::remove(tmp.c_str());return false;}
-          +    return true;
-          +}
-          +} }
-          --- /dev/null
-          +++ b/src/startup_news_ui.inc
-          @@ -0,0 +1,73 @@
-          +    // One small HTTPS request per cold launch. No network or SQLite on the UI thread.
-          +    update::detail::Worker newsWorker;
-          +    std::atomic<bool> newsCancel{false},newsDone{false};
-          +    news::Message newsResult,newsPending;
-          +    bool newsStarted=false;
-          +    std::vector<std::string> newsLines;
-          +    int newsTop=0;
-          +    void startNews() {
-          +        if(newsStarted)return;
-          +        newsStarted=true;
-          +        std::string error;
-          +        if(!newsWorker.start([this]{
-          +            try {
-          +#ifdef __vita__
-          +                online::HttpRequest req;
-          +                req.url=news::FeedUrl;req.allowedHosts={"raw.githubusercontent.com"};
-          +                req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
-          +                req.maxBytes=news::MaxFeedBytes;req.timeoutMs=5000;req.maxRedirects=0;
-          +                const auto response=online::fetch(req,[this]{return newsCancel.load();});
-          +                if(response.ok&&response.httpStatus==200&&!newsCancel.load())
-          +                    news::parse(std::string(response.body.begin(),response.body.end()),newsResult);
-          +#else
-          +                // Host preview is offline unless explicitly given a local test fixture.
-          +                if(const char* fixture=std::getenv("RV_PREVIEW_NEWS_FIXTURE")) {
-          +                    std::ifstream f(fixture,std::ios::binary|std::ios::ate);
-          +                    const auto length=f.tellg();
-          +                    if(f&&length>0&&uint64_t(length)<=news::MaxFeedBytes){
-          +                        std::string bytes(size_t(length),'\0');f.seekg(0);
-          +                        if(f.read(&bytes[0],length))news::parse(bytes,newsResult);
-          +                    }
-          +                }
-          +#endif
-          +            }catch(...){newsResult={};}
-          +            newsDone.store(true,std::memory_order_release);
-          +        },error))newsDone.store(true,std::memory_order_release);
-          +    }
-          +    void stopNews() {
-          +        newsCancel.store(true);
-          +        std::string error;newsWorker.join(error);
-          +        newsStarted=false;newsDone=false;newsPending={};
-          +    }
-          +    void pollNews() {
-          +        if(newsStarted&&newsDone.load(std::memory_order_acquire)) {
-          +            std::string error;
-          +            if(!newsWorker.join(error))return;
-          +            newsStarted=false;newsDone=false;
-          +            if(news::shouldShow(newsResult,news::readSeen(lib.root)))newsPending=std::move(newsResult);
-          +        }
-          +        if(!newsPending.enabled||modal||capture!=Capture::Closed||workPurpose!=WorkPurpose::None||
-          +           screen!=Screen::Grid||onlineBusy()||updateBusy()||transferSession||touchDown||!lib.settings.legalNoticeAccepted)return;
-          +        const std::string combined=newsPending.title+"\n\n"+newsPending.body;
-          +        if(!help::wrapText(combined,780,[this](const std::string& s){return textWidth(s,size(17));},newsLines)){
-          +            newsPending={};return;
-          +        }
-          +        newsTop=0;
-          +        openModal(Action::StartupNews,localHelp({"Developer announcement","Mitteilung des Entwicklers","Aviso del desarrollador"}),"",
-          +                  {localHelp({"X: Close","X: Schließen","X: Cerrar"})});
-          +    }
-          +    int newsRows() const {return std::max(1,int(244/(size(17)+8)));}
-          +    void newsScroll(int delta) {newsTop=std::clamp(newsTop+delta,0,std::max(0,int(newsLines.size())-newsRows()));}
-          +    void drawNews() {
-          +        vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,74,848,396,17,panel());
-          +        text(83,116,modalTitle,21,cyan,790);
-          +        for(int i=0;i<newsRows()&&newsTop+i<int(newsLines.size());++i)
-          +            text(83,151+i*(size(17)+8),newsLines[size_t(newsTop+i)],17,ink(),780);
-          +        // Keep the standard modal button hit region; scroll with D-pad/stick.
-          +        rounded(83,382,240,42,8,accent);text(96,410,modalButtons[0],17,color(255,255,255),214);
-          +        if(int(newsLines.size())>newsRows())text(350,410,localHelp({"Up / Down to scroll","Hoch / Runter scrollen","Arriba / Abajo para leer"}),14,muted(),520);
-          +    }
-          +    void dismissNews() {
-          +        if(!news::markSeen(lib.root,newsPending.revision))notice(localHelp({"Could not save dismissed message","Meldung konnte nicht gespeichert werden","No se pudo guardar el aviso"}));
-          +        newsPending={};newsLines.clear();modal=false;
-          +    }
-          --- /dev/null
-          +++ b/tests/startup_news_test.cpp
-          @@ -0,0 +1,25 @@
-          +#include "startup_news.hpp"
-          +#include <cassert>
-          +#include <filesystem>
-          +#include <iostream>
-          +int main(int argc,char** argv){
-          +    using namespace rv::news;
-          +    assert(argc==2);const std::string root=argv[1];std::filesystem::create_directories(root);
-          +    Message m;
-          +    auto valid=R"({"schema":1,"revision":1,"enabled":true,"title":"RetroVault News","body":"Hallo\nHola"})";
-          +    assert(parse(valid,m)&&shouldShow(m,0));assert(!shouldShow(m,1));
-          +    assert(readSeen(root)==0);assert(markSeen(root,1));assert(readSeen(root)==1);
-          +    assert(markSeen(root,2)&&readSeen(root)==2);assert(markSeen(root,1)&&readSeen(root)==2);
-          +    assert(!markSeen(root,0));
-          +    assert(!parse("{}",m));assert(!parse(std::string(8193,'a'),m));
-          +    assert(!parse(R"({"schema":1,"revision":-1,"enabled":true,"title":"a","body":"b"})",m));
-          +    assert(!parse(R"({"schema":1,"revision":3,"enabled":true,"title":"a","body":"\u0000"})",m));
-          +    assert(!parse(R"({"schema":1,"revision":3,"enabled":true,"title":"a","body":"   "})",m));
-          +    assert(parse(R"({"schema":1,"revision":3,"enabled":false,"title":"","body":""})",m)&&!shouldShow(m,2));
-          +    auto j=nlohmann::json::parse(valid);j["body"]=std::string(1601,'x');assert(!parse(j.dump(),m));
-          +    j["body"]="Grüße, Español";j["revision"]=3;assert(parse(j.dump(),m)&&shouldShow(m,readSeen(root)));
-          +    j["schema"]=2;assert(!parse(j.dump(),m));
-          +    {std::ofstream f(root+"/startup-news-seen.txt");f<<"999999999999999\n";}assert(readSeen(root)==0);
-          +    std::filesystem::remove(root+"/startup-news-seen.txt");
-          +    std::cout<<"Startup news feed validation, dismissal and revision tests passed\n";
-          +}
-          RVNEWS_PATCH
-          git apply --check ../evidence/startup-news.patch
-          git apply ../evidence/startup-news.patch
+          {
+            git apply --check --verbose ../evidence/startup-news.patch
+            git apply --verbose ../evidence/startup-news.patch
+          } 2>&1 | tee ../evidence/startup-news.patch.log
 
       - name: Apply cumulative startup update notification changes
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
-          cat > ../evidence/startup-updates.patch <<'RVUPDATES_PATCH'
-          --- a/include/model.hpp
-          +++ b/include/model.hpp
-          @@ -87,6 +87,9 @@
-               // Separate optional-pack status: missing DB does not make old JSON/ROM operations fail.
-               // Present this alongside warning in the frontend. Never contains untrusted DB text.
-               std::string catalogWarning;
-          +    // UI-owner snapshot from the same existing enrichment pass; no second SQLite scan at startup.
-          +    uint64_t activeDescriptionRevision = 0;
-          +    std::string activeDescriptionDiagnostic;
-           
-               explicit Library(std::string rootPath);
-               // Creates folders/default files and loads persisted data, but never scans ROM folders.
-          --- a/src/model.cpp
-          +++ b/src/model.cpp
-          @@ -602,6 +602,8 @@
-               Catalog catalog(root);
-               offline::CatalogSupplement supplement;
-               descriptions::Reader descriptionPack(root);
-          +    activeDescriptionRevision = descriptionPack.info().revision;
-          +    activeDescriptionDiagnostic = descriptionPack.diagnostic();
-               catalogWarning = catalog.diagnostic();
-               std::vector<Game> found;
-               const int64_t now = static_cast<int64_t>(std::time(nullptr));
-          @@ -982,6 +984,8 @@
-               Catalog catalog(root);
-               offline::CatalogSupplement supplement;
-               descriptions::Reader descriptionPack(root);
-          +    activeDescriptionRevision = descriptionPack.info().revision;
-          +    activeDescriptionDiagnostic = descriptionPack.diagnostic();
-               catalogWarning = catalog.diagnostic();
-               for (Game& game : games) {
-                   const auto entry = metadata.find(game.id);
-          --- a/src/main.cpp
-          +++ b/src/main.cpp
-          @@ -33,6 +33,7 @@
-           #include "update_install.hpp"
-           #include "description_update.hpp"
-           #include "startup_news.hpp"
-          +#include "startup_updates.hpp"
-           #include "update_worker.hpp"
-           #include "online_http.hpp"
-           #include <atomic>
-          @@ -174,7 +175,7 @@
-               bool charging=false;
-               std::string localClock="--:--";
-               bool modal=false;
-          -    enum class Action {Notice,StartupNews,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
-          +    enum class Action {Notice,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
-               size_t removalIndex=0;
-               int removalTab=0;
-               Action modalAction=Action::Notice;
-          @@ -1254,7 +1255,7 @@
-                       onlineCancelling=true;onlineWork.cancel();screen=Screen::Online;return;
-                   }
-                   stopTransfers();
-          -        stopNews(); // Cancel pending startup request before gameplay/exec.
-          +        stopNews();stopStartupChecks(); // Cancel pending read-only startup requests before gameplay/exec.
-                   if(detailIndex>=lib.games.size())return;
-                   music.pause();
-                   const auto priorNavigation=navigation();
-          @@ -1309,8 +1310,9 @@
-                   if(!profileRecorded)profileFailure("profile_stats_failed");
-               }
-               #include "startup_news_ui.inc"
-          +    #include "startup_updates_ui.inc"
-               void modalDraw() {
-          -        if(modalAction==Action::StartupNews){drawNews();return;}
-          +        if(modalAction==Action::StartupNews||modalAction==Action::StartupUpdate){drawNews();return;}
-                   vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,99,848,345,17,panel());
-                   float y=wrap(83,135,modalTitle,790,21,ink(),3)+10;
-                   int bodyLines=std::max(1,int((365-y)/(size(17)+8)));
-          @@ -1321,6 +1323,7 @@
-               void modalAccept() {
-                   auto action=modalAction;int choice=modalChoice;int count=modalButtons.size();modal=false;
-                   if(action==Action::StartupNews){dismissNews();return;}
-          +        if(action==Action::StartupUpdate){dismissStartupUpdate();return;}
-                   if(action==Action::Launch && choice<count-1)launch(choice==0);
-                   else if(action==Action::ConfirmDatabaseDownload && choice==1)confirmDatabaseDownload();
-                   else if(action==Action::ConfirmDatabaseApply && choice==1)confirmDatabaseApply();
-          @@ -1354,10 +1357,10 @@
-                   unsigned nav=pressed|repeat;
-                   if(workPurpose!=WorkPurpose::None){if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START))cancelMediaWork();return;}
-                   if(capture!=Capture::Closed){captureInput(pressed,pad.buttons);return;}
-          -        if(modal&&modalAction==Action::StartupNews){
-          +        if(modal&&(modalAction==Action::StartupNews||modalAction==Action::StartupUpdate)){
-                       if((nav|analogPulse)&SCE_CTRL_UP)newsScroll(-1);
-                       if((nav|analogPulse)&SCE_CTRL_DOWN)newsScroll(1);
-          -            if(pressed&(SCE_CTRL_CROSS|SCE_CTRL_CIRCLE))dismissNews();return;
-          +            if(pressed&(SCE_CTRL_CROSS|SCE_CTRL_CIRCLE)){if(modalAction==Action::StartupNews)dismissNews();else dismissStartupUpdate();}return;
-                   }
-                   if(modal){if((pressed&SCE_CTRL_CIRCLE)&&modalAction!=Action::LegalNotice)modal=false;if(nav&SCE_CTRL_LEFT)modalChoice=(modalChoice+int(modalButtons.size())-1)%modalButtons.size();if(nav&SCE_CTRL_RIGHT)modalChoice=(modalChoice+1)%modalButtons.size();if(pressed&SCE_CTRL_CROSS)modalAccept();return;}
-                   if(databaseUpdatesInput(pressed,nav,pad))return;
-          @@ -1573,7 +1576,7 @@
-                   for(int i=0;i<4;++i){std::string p="app0:/assets/fonts/"+std::string(names[i])+".ttf";fonts[i]=vita2d_load_font_file(p.c_str());}
-                   fallback=vita2d_load_default_pgf();logo=vita2d_load_PNG_file("app0:/assets/logo.png");
-               }
-          -    ~App() {stopNews();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
-          +    ~App() {stopNews();stopStartupChecks();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
-               bool hasUpdateHandoff() const {return updateHandoff;}
-               bool wantsUpdateRecovery() const {return updateRecoveryHandoff;}
-               std::string updateDataRoot() const {return lib.root;}
-          @@ -1634,9 +1637,9 @@
-                   // Never delay the first rendered library or interrupt a helper return.
-                   if(!returned){
-           #ifdef __vita__
-          -            if(wifi::platformSnapshot().state==wifi::State::Connected)startNews();
-          +            startStartupChecks(wifi::platformSnapshot().state==wifi::State::Connected);
-           #else
-          -            if(std::getenv("RV_PREVIEW_NEWS_FIXTURE"))startNews();
-          +            if(std::getenv("RV_PREVIEW_NEWS_FIXTURE")||std::getenv("RV_PREVIEW_UPDATE_FIXTURE")||std::getenv("RV_PREVIEW_DATABASE_MANIFEST"))startStartupChecks(true);
-           #endif
-                   }
-                   bool legalNoticePending=!lib.settings.legalNoticeAccepted;
-          @@ -1661,13 +1664,14 @@
-                       oldAnalogDirections=analogDirections;oldButtons=pad.buttons;
-                       // Completion is polled only on this main thread, never from drawing or emulation.
-                       if(transferSession)transferDirty=transferServer.takeCompleted()||transferDirty;
-          -            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();pollNews();updateStorage();
-          +            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();pollNews();pollStartupChecks();updateStorage();
-                       beginFrame();
-                       switch(screen){case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;}
-                       if(frame<toastUntil&&!toast.empty()){rounded(90,451,780,39,9,accent);text(107,477,toast,16,color(255,255,255),746);}
-          +            drawStartupCheckStatus();
-                       if(workPurpose!=WorkPurpose::None)mediaLoading();if(modal)modalDraw();if(capture!=Capture::Closed)captureDraw();vita2d_end_drawing();vita2d_swap_buffers();
-                   }
-          -        stopNews();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
-          +        stopNews();stopStartupChecks();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
-               }
-           };
-           
-          --- a/src/startup_news_ui.inc
-          +++ b/src/startup_news_ui.inc
-          @@ -1,4 +1,4 @@
-          -    // One small HTTPS request per cold launch. No network or SQLite on the UI thread.
-          +    // Bounded read-only HTTPS attempts per cold launch. No network or SQLite on the UI thread.
-               update::detail::Worker newsWorker;
-               std::atomic<bool> newsCancel{false},newsDone{false};
-               news::Message newsResult,newsPending;
-          @@ -13,12 +13,17 @@
-                       try {
-           #ifdef __vita__
-                           online::HttpRequest req;
-          -                req.url=news::FeedUrl;req.allowedHosts={"raw.githubusercontent.com"};
-          +                req.allowedHosts={"raw.githubusercontent.com"};
-                           req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
-                           req.maxBytes=news::MaxFeedBytes;req.timeoutMs=5000;req.maxRedirects=0;
-          -                const auto response=online::fetch(req,[this]{return newsCancel.load();});
-          -                if(response.ok&&response.httpStatus==200&&!newsCancel.load())
-          -                    news::parse(std::string(response.body.begin(),response.body.end()),newsResult);
-          +                for(int attempt=0;attempt<2&&!newsCancel.load();++attempt){
-          +                    // A public timestamp is only a cache hint, never a user/device identifier.
-          +                    req.url=std::string(news::FeedUrl)+"?rv_check="+std::to_string(std::time(nullptr))+"-"+std::to_string(attempt);
-          +                    const auto response=online::fetch(req,[this]{return newsCancel.load();});
-          +                    if(response.ok&&response.httpStatus==200&&response.finalUrl==req.url&&
-          +                       !newsCancel.load()&&news::parse(std::string(response.body.begin(),response.body.end()),newsResult))break;
-          +                    if(response.httpStatus==404||response.httpStatus==403||response.httpStatus==429||response.cancelled)break;
-          +                }
-           #else
-                           // Host preview is offline unless explicitly given a local test fixture.
-                           if(const char* fixture=std::getenv("RV_PREVIEW_NEWS_FIXTURE")) {
-          @@ -60,7 +65,7 @@
-               void newsScroll(int delta) {newsTop=std::clamp(newsTop+delta,0,std::max(0,int(newsLines.size())-newsRows()));}
-               void drawNews() {
-                   vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,74,848,396,17,panel());
-          -        text(83,116,modalTitle,21,cyan,790);
-          +        updateFitText(83,116,modalTitle,21,cyan,790);
-                   for(int i=0;i<newsRows()&&newsTop+i<int(newsLines.size());++i)
-                       text(83,151+i*(size(17)+8),newsLines[size_t(newsTop+i)],17,ink(),780);
-                   // Keep the standard modal button hit region; scroll with D-pad/stick.
-          --- /dev/null
-          +++ b/include/startup_updates.hpp
-          @@ -0,0 +1,21 @@
-          +#pragma once
-          +// Read-only startup summary. Download/apply is exclusively the existing Settings flow.
-          +#include "update.hpp"
-          +#include "description_update.hpp"
-          +namespace rv { namespace startup_updates {
-          +enum class Result { Unknown, Current, Available };
-          +inline Result classify(const update::Status& s) {
-          +    if(!s.done||s.running)return Result::Unknown;
-          +    if(s.phase==update::Phase::Available&&!s.release.version.empty())return Result::Available;
-          +    if(s.phase==update::Phase::Current&&!s.release.version.empty())return Result::Current;
-          +    return Result::Unknown; // No eligible release / malformed response is not proof of being up to date.
-          +}
-          +inline Result classify(const descriptions::Status& s) {
-          +    if(!s.done||s.running||!s.manifest.pack.revision)return Result::Unknown;
-          +    if(s.phase==descriptions::Phase::Available)return Result::Available;
-          +    if(s.phase==descriptions::Phase::Current)return Result::Current;
-          +    return Result::Unknown;
-          +}
-          +inline bool allCurrent(Result app,Result data) {return app==Result::Current&&data==Result::Current;}
-          +inline bool anyUnknown(Result app,Result data) {return app==Result::Unknown||data==Result::Unknown;}
-          +} }
-          --- /dev/null
-          +++ b/src/startup_updates_ui.inc
-          @@ -0,0 +1,131 @@
-          +    // Independent check-only workers, never reused for downloading or applying.
-          +    // Run sequentially after news to avoid competing for the HTTPS transport.
-          +#if defined(RV_HOST_PREVIEW) && !defined(__vita__)
-          +    update::UpdateWork startupAppWork{previewUpdateFetch()};
-          +    descriptions::Work startupDataWork{previewDatabaseFetch()};
-          +#else
-          +    update::UpdateWork startupAppWork;
-          +    descriptions::Work startupDataWork;
-          +#endif
-          +    enum class StartupCheckStage { Idle, News, Data, App, Complete, Offline };
-          +    StartupCheckStage startupStage=StartupCheckStage::Idle;
-          +    startup_updates::Result startupAppResult=startup_updates::Result::Unknown;
-          +    startup_updates::Result startupDataResult=startup_updates::Result::Unknown;
-          +    update::Status startupAppStatus;
-          +    descriptions::Status startupDataStatus;
-          +    bool startupAppRunning=false,startupDataRunning=false;
-          +    bool startupAppPending=false,startupDataPending=false;
-          +    uint64_t startupResultUntil=0;
-          +    void startStartupChecks(bool connected) {
-          +        if(startupStage!=StartupCheckStage::Idle)return;
-          +        if(!connected){startupStage=StartupCheckStage::Offline;startupResultUntil=frame+180;return;}
-          +        startupStage=StartupCheckStage::News;
-          +        startNews();
-          +    }
-          +    void stopStartupChecks() {
-          +        if(startupDataRunning){startupDataWork.cancel();startupDataWork.finish();startupDataRunning=false;}
-          +        if(startupAppRunning){startupAppWork.cancel();startupAppWork.finish();startupAppRunning=false;}
-          +        startupStage=StartupCheckStage::Idle;startupAppPending=false;startupDataPending=false;startupResultUntil=0;
-          +    }
-          +    bool startupCanCheck() const {
-          +        return screen==Screen::Grid&&capture==Capture::Closed&&workPurpose==WorkPurpose::None&&
-          +            !onlineBusy()&&!updateBusy()&&!transferSession&&lib.settings.legalNoticeAccepted;
-          +    }
-          +    bool startupGridIdle() const {return startupCanCheck()&&!modal&&!touchDown;}
-          +    void startStartupApp() {
-          +        startupStage=StartupCheckStage::App;
-          +        startupAppRunning=startupAppWork.startCheck(lib.root,RV_VERSION);
-          +        if(!startupAppRunning){startupAppStatus=startupAppWork.status();finishStartupChecks();}
-          +    }
-          +    void finishStartupChecks() {
-          +        startupAppResult=startup_updates::classify(startupAppStatus);
-          +        startupAppPending=startupAppResult==startup_updates::Result::Available;
-          +        startupStage=StartupCheckStage::Complete;
-          +        startupResultUntil=frame+210;
-          +    }
-          +    void pollStartupChecks() {
-          +        using R=startup_updates::Result;
-          +        // A manual network task always has priority over the passive check.
-          +        if(startupStage==StartupCheckStage::Idle||startupStage==StartupCheckStage::Offline)return;
-          +        if((startupAppRunning||startupDataRunning)&&(onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None)){
-          +            if(startupAppRunning)startupAppWork.cancel();
-          +            if(startupDataRunning)startupDataWork.cancel();
-          +        }
-          +        if(startupStage==StartupCheckStage::News&&!newsStarted&&startupCanCheck()){
-          +            startupStage=StartupCheckStage::Data;
-          +            // Use the already validated UI-owner snapshot; never call SQLite from a worker.
-          +            if(lib.activeDescriptionRevision||lib.activeDescriptionDiagnostic.empty())
-          +                startupDataRunning=startupDataWork.startCheck(lib.root,RV_VERSION,lib.activeDescriptionRevision);
-          +            if(!startupDataRunning){startupDataStatus=startupDataWork.status();startStartupApp();}
-          +        }
-          +        if(startupStage==StartupCheckStage::Data&&startupDataRunning){
-          +            const auto s=startupDataWork.status();
-          +            if(s.done){startupDataWork.finish();startupDataRunning=false;startupDataStatus=startupDataWork.status();
-          +                startupDataResult=startup_updates::classify(startupDataStatus);
-          +                startupDataPending=startupDataResult==R::Available;}
-          +        }
-          +        // Show each available result as soon as the grid is free, even if the other check is pending.
-          +        if(startupDataPending&&startupDataStatus.manifest.pack.revision<=lib.activeDescriptionRevision)startupDataPending=false;
-          +        if(startupGridIdle()&&(startupDataPending||startupAppPending)){
-          +            const bool app=startupAppPending;
-          +            if(app)startupAppPending=false;else startupDataPending=false;
-          +            showStartupUpdate(app);
-          +        }
-          +        if(startupStage==StartupCheckStage::Data&&!startupDataRunning&&startupCanCheck())startStartupApp();
-          +        if(startupStage==StartupCheckStage::App&&startupAppRunning){
-          +            const auto s=startupAppWork.status();
-          +            if(s.done){startupAppWork.finish();startupAppRunning=false;startupAppStatus=startupAppWork.status();finishStartupChecks();}
-          +        }
-          +    }
-          +    void showStartupUpdate(bool app) {
-          +        std::string header,notes,heading;
-          +        const auto installed=updateLocal("Installed: ","Installiert: ","Instalado: ");
-          +        const auto available=updateLocal("Available: ","Verfügbar: ","Disponible: ");
-          +        const auto path=updateLocal("Settings > ","Einstellungen > ","Ajustes > ")+localHelp(help::CategoryTitles[help::OnlineFiles])+" > ";
-          +        if(app){
-          +            heading=updateLocal("New application update available!","Neues App-Update verfügbar!","¡Nueva actualización de la app!");
-          +            const auto& rel=startupAppStatus.release;
-          +            header=installed+RV_VERSION+"   /   "+available+rel.version+"\n"+bytes(rel.size)+"\n"+path+localHelp(help::CheckUpdatesLabel);
-          +            notes=rel.changelog;
-          +        }else{
-          +            heading=updateLocal("New description database available!","Neue Beschreibungsdatenbank verfügbar!","¡Nueva base de descripciones!");
-          +            const auto& m=startupDataStatus.manifest;
-          +            header=installed+std::to_string(lib.activeDescriptionRevision)+"   /   "+available+std::to_string(m.pack.revision)+"\n"+
-          +                updateLocal("Total entries in pack: ","Einträge im Paket: ","Entradas totales del paquete: ")+std::to_string(m.pack.descriptionCount)+"   /   "+bytes(m.pack.bytes)+"\n"+path+localHelp(help::UpdateDatabaseLabel);
-          +            notes=m.changelog;
-          +        }
-          +        // Wrap summary separately from bounded changelog to retain all published text,
-          +        // including the API parser's 16 KiB maximum (header must not consume that limit).
-          +        const auto measure=[this](const std::string& s){return textWidth(s,size(17));};
-          +        if(!help::wrapText(header,780,measure,newsLines))return;
-          +        std::vector<std::string> wrapped;
-          +        if(notes.empty())notes=updateLocal("No changelog provided. See the update screen.","Kein Änderungsprotokoll. Siehe Update-Menü.","Sin notas de cambios. Consulta el menú de actualización.");
-          +        if(!help::wrapText(notes,780,measure,wrapped))wrapped={updateLocal("Changelog too long to display. See the update screen.","Änderungsprotokoll zu lang. Siehe Update-Menü.","Notas demasiado largas. Consulta el menú de actualización.")};
-          +        newsLines.emplace_back();
-          +        newsLines.push_back(updateLocal("Changelog:","Änderungsprotokoll:","Cambios:"));
-          +        newsLines.insert(newsLines.end(),wrapped.begin(),wrapped.end());
-          +        newsTop=0;
-          +        openModal(Action::StartupUpdate,heading,"",{updateLocal("X: Close","X: Schließen","X: Cerrar")});
-          +    }
-          +    void dismissStartupUpdate() {newsLines.clear();newsTop=0;modal=false;}
-          +    void drawStartupCheckStatus() {
-          +        if(screen!=Screen::Grid||modal||capture!=Capture::Closed||workPurpose!=WorkPurpose::None||
-          +            startupStage==StartupCheckStage::Idle||(!toast.empty()&&frame<toastUntil))return;
-          +        std::string status;
-          +        switch(startupStage){
-          +        case StartupCheckStage::News:status=updateLocal("Checking developer announcements...","Suche nach Mitteilungen...","Buscando avisos del desarrollador...");break;
-          +        case StartupCheckStage::Data:status=updateLocal("Checking description database updates...","Suche nach Datenbank-Updates...","Buscando actualizaciones de descripciones...");break;
-          +        case StartupCheckStage::App:status=updateLocal("Checking for application updates...","Suche nach App-Updates...","Buscando actualizaciones de la app...");break;
-          +        case StartupCheckStage::Offline:
-          +            if(frame<startupResultUntil)status=updateLocal("Offline - update check skipped","Offline - Update-Prüfung übersprungen","Sin conexión - comprobación omitida");break;
-          +        case StartupCheckStage::Complete:
-          +            if(frame>=startupResultUntil)return;
-          +            if(startup_updates::allCurrent(startupAppResult,startupDataResult))
-          +                status=updateLocal("No newer app or description database found","Keine neuere App oder Datenbank gefunden","No se encontró una app o base más reciente");
-          +            else if(startup_updates::anyUnknown(startupAppResult,startupDataResult))
-          +                status=updateLocal("Some update checks unavailable - retry in Settings","Update-Prüfung unvollständig - Einstellungen","Comprobación incompleta - reintenta en Ajustes");
-          +            else status=updateLocal("Updates available - see Settings","Updates verfügbar - siehe Einstellungen","Actualizaciones disponibles - consulta Ajustes");break;
-          +        default:break;
-          +        }
-          +        if(!status.empty()){rounded(90,451,780,39,9,accent);updateFitText(107,477,status,16,color(255,255,255),746);}
-          +    }
-          --- /dev/null
-          +++ b/tests/startup_updates_test.cpp
-          @@ -0,0 +1,33 @@
-          +#include "startup_updates.hpp"
-          +#include <cassert>
-          +#include <iostream>
-          +using namespace rv;
-          +using startup_updates::Result;
-          +int main() {
-          +    update::Status app;
-          +    descriptions::Status data;
-          +    assert(startup_updates::classify(app)==Result::Unknown);
-          +    assert(startup_updates::classify(data)==Result::Unknown);
-          +    app.done=true; app.phase=update::Phase::Current;
-          +    assert(startup_updates::classify(app)==Result::Unknown);
-          +    app.release.version="1.24";
-          +    assert(startup_updates::classify(app)==Result::Current);
-          +    data.done=true; data.phase=descriptions::Phase::Current;
-          +    assert(startup_updates::classify(data)==Result::Unknown);
-          +    data.manifest.pack.revision=14;
-          +    assert(startup_updates::allCurrent(startup_updates::classify(app),startup_updates::classify(data)));
-          +    data.phase=descriptions::Phase::Available;
-          +    assert(startup_updates::classify(data)==Result::Available);
-          +    assert(!startup_updates::allCurrent(startup_updates::classify(app),startup_updates::classify(data)));
-          +    app.release.version="1.26"; app.phase=update::Phase::Available;
-          +    assert(startup_updates::classify(app)==Result::Available);
-          +    app.phase=update::Phase::Error; data.phase=descriptions::Phase::Error;
-          +    assert(startup_updates::anyUnknown(startup_updates::classify(app),startup_updates::classify(data)));
-          +    app.phase=update::Phase::Cancelled; data.phase=descriptions::Phase::Cancelled;
-          +    assert(startup_updates::classify(app)==Result::Unknown && startup_updates::classify(data)==Result::Unknown);
-          +    app.running=true; app.phase=update::Phase::Available;
-          +    assert(startup_updates::classify(app)==Result::Unknown);
-          +    data.running=true; data.phase=descriptions::Phase::Available;
-          +    assert(startup_updates::classify(data)==Result::Unknown);
-          +    std::cout << "Startup status tests passed: available/current/unknown, cancellation, invalid and in-progress results\n";
-          +}
-          --- /dev/null
-          +++ b/tests/startup_updates_source_test.py
-          @@ -0,0 +1,20 @@
-          +from pathlib import Path
-          +r=Path(__file__).resolve().parents[1]
-          +main=(r/'src/main.cpp').read_text()
-          +ui=(r/'src/startup_updates_ui.inc').read_text()
-          +news=(r/'src/startup_news_ui.inc').read_text()
-          +model=(r/'src/model.cpp').read_text()
-          +assert 'if(!returned)' in main and 'startStartupChecks(wifi::platformSnapshot().state==wifi::State::Connected)' in main
-          +assert 'pollNews();pollStartupChecks()' in main
-          +assert main.count('stopNews();stopStartupChecks();')==3
-          +assert 'startupAppWork.startCheck' in ui and 'startupDataWork.startCheck' in ui
-          +for forbidden in ['startDownload(', 'publishPack(', 'prepareInstall(', 'installedInfo(', 'online::fetch(']:
-          +    assert forbidden not in ui, forbidden
-          +assert model.count('activeDescriptionRevision = descriptionPack.info().revision;')==2
-          +assert 'startupGridIdle()' in ui and 'newsStarted' in ui
-          +assert 'notes=m.changelog' in ui and 'notes=rel.changelog' in ui
-          +assert 'startup_updates::allCurrent' in ui and 'startup_updates::anyUnknown' in ui
-          +assert 'modalAction==Action::StartupUpdate' in main and 'dismissStartupUpdate()' in main
-          +assert 'news::markSeen' in news and 'attempt<2' in news
-          +assert 'response.finalUrl==req.url' in news
-          +print('Startup update source contracts passed (read-only checks, existing news, UI owner snapshot, cancellation, changelog and offline wiring)')
-          RVUPDATES_PATCH
-          git apply --check ../evidence/startup-updates.patch
-          git apply ../evidence/startup-updates.patch
+          {
+            git apply --check --verbose ../evidence/startup-updates.patch
+            git apply --verbose ../evidence/startup-updates.patch
+          } 2>&1 | tee ../evidence/startup-updates.patch.log
 
       - name: Apply cumulative contact and transfer QR changes
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
-          cat > ../evidence/contact-qr.patch <<'RVCONTACT_PATCH'
-          --- /dev/null
-          +++ b/include/contact_qr.hpp
-          @@ -0,0 +1,65 @@
-          +#pragma once
-          +// Small fixed QR encoder: Model 2, version 4, error correction L, byte mode, mask 0.
-          +// Supports the short project URLs and ephemeral local transfer link (max 78 bytes).
-          +#include <array>
-          +#include <algorithm>
-          +#include <cstdint>
-          +#include <string>
-          +#include <vector>
-          +namespace rv { namespace contact_qr {
-          +inline constexpr int Side=33;
-          +struct Matrix {
-          +    std::array<std::array<uint8_t,Side>,Side> cells{};
-          +    bool valid=false;
-          +};
-          +inline uint8_t multiply(uint8_t a,uint8_t b){
-          +    unsigned x=a,y=b,result=0;
-          +    while(y){if(y&1)result^=x;y>>=1;x<<=1;if(x&256)x^=0x11d;}
-          +    return uint8_t(result);
-          +}
-          +inline Matrix encode(const std::string& value){
-          +    Matrix m;if(value.empty()||value.size()>78)return m;
-          +    std::vector<uint8_t> bits;
-          +    auto append=[&](unsigned v,int n){for(int i=n-1;i>=0;--i)bits.push_back((v>>i)&1);};
-          +    append(4,4);append(unsigned(value.size()),8);for(unsigned char c:value)append(c,8);
-          +    append(0,std::min(4,640-int(bits.size())));while(bits.size()%8)bits.push_back(0);
-          +    std::vector<uint8_t> code;for(size_t i=0;i<bits.size();i+=8){unsigned v=0;for(int j=0;j<8;++j)v=v*2+bits[i+j];code.push_back(uint8_t(v));}
-          +    for(bool toggle=false;code.size()<80;toggle=!toggle)code.push_back(toggle?0x11:0xec);
-          +    std::array<uint8_t,20> divisor{};divisor.back()=1;uint8_t root=1;
-          +    for(int i=0;i<20;++i){for(int j=0;j<20;++j){divisor[j]=multiply(divisor[j],root);if(j+1<20)divisor[j]^=divisor[j+1];}root=multiply(root,2);}
-          +    std::array<uint8_t,20> remainder{};
-          +    for(uint8_t b:code){uint8_t f=b^remainder[0];for(int j=0;j<20;++j)remainder[j]=(j+1<20?remainder[j+1]:0)^multiply(divisor[j],f);}
-          +    code.insert(code.end(),remainder.begin(),remainder.end());
-          +    std::array<std::array<bool,Side>,Side> reserved{};
-          +    auto set=[&](int x,int y,bool dark){if(x>=0&&x<Side&&y>=0&&y<Side){m.cells[y][x]=dark;reserved[y][x]=true;}};
-          +    for(int i=0;i<Side;++i){set(6,i,i%2==0);set(i,6,i%2==0);}
-          +    auto finder=[&](int cx,int cy){for(int dy=-4;dy<=4;++dy)for(int dx=-4;dx<=4;++dx){int x=dx<0?-dx:dx,y=dy<0?-dy:dy,d=x>y?x:y;set(cx+dx,cy+dy,d!=2&&d!=4);}};
-          +    finder(3,3);finder(Side-4,3);finder(3,Side-4);
-          +    for(int dy=-2;dy<=2;++dy)for(int dx=-2;dx<=2;++dx){int x=dx<0?-dx:dx,y=dy<0?-dy:dy,d=x>y?x:y;set(26+dx,26+dy,d!=1);}
-          +    // Format word for L + mask 0 (BCH and XOR mask included).
-          +    constexpr unsigned format=0x77c4;
-          +    auto bit=[](unsigned n,int i){return (n>>i)&1;};
-          +    for(int i=0;i<=5;++i)set(8,i,bit(format,i));
-          +    set(8,7,bit(format,6));set(8,8,bit(format,7));set(7,8,bit(format,8));
-          +    for(int i=9;i<15;++i)set(14-i,8,bit(format,i));
-          +    for(int i=0;i<8;++i)set(Side-1-i,8,bit(format,i));
-          +    for(int i=8;i<15;++i)set(8,Side-15+i,bit(format,i));
-          +    set(8,Side-8,true);
-          +    size_t index=0;
-          +    for(int right=Side-1;right>=1;right-=2){if(right==6)right=5;for(int v=0;v<Side;++v){int y=((right+1)&2)==0?Side-1-v:v;for(int j=0;j<2;++j){int x=right-j;if(reserved[y][x])continue;bool dark=index<code.size()*8&&bit(code[index/8],7-int(index%8));m.cells[y][x]=dark^((x+y)%2==0);++index;}}}
-          +    m.valid=index==807;return m;
-          +}
-          +// Do not include the code in the request path or query. The fragment is read
-          +// only by the local transfer page. Keep existing header authentication.
-          +inline std::string pairingUrl(const std::string& address,const std::string& code){
-          +    if(address.rfind("http://",0)!=0||address.size()>32||code.size()!=12)return {};
-          +    for(char c:code)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return {};
-          +    // TransferServer supplies a numeric IPv4 address and its fixed port.
-          +    if(address.size()<15||address.substr(address.size()-5)!=":8080")return {};
-          +    auto host=address.substr(7,address.size()-12);int parts=0,number=0,digits=0;
-          +    for(char c:host+"."){if(c=='.'){if(!digits||number>255)return {};number=digits=0;++parts;}else if(c>='0'&&c<='9'&&digits<3){number=number*10+c-'0';++digits;}else return {};}
-          +    if(parts!=4)return {};
-          +    return address+"/#code="+code;
-          +}
-          +inline constexpr std::array<const char*,3> Links{{"mailto:RetroVault-Vita@proton.me","https://github.com/Humpelfunftel/RetroVault-Vita","https://discord.gg/QzfJcbPyUA"}};
-          +} }
-          --- a/include/help_content.hpp
-          +++ b/include/help_content.hpp
-          @@ -27,11 +27,12 @@
-           inline const std::vector<int>& settingIds(int category) {
-               static const std::array<std::vector<int>, CategoryCount> groups{{
-                   {}, {15,17,18,19,30,32}, {0,1,2,3,13,14,8,9,10,11,12,16},
-          -        {4,5,6,7}, {21,22,23,24,25,31,33}, {28}, {20,29}
-          +        {4,5,6,7}, {21,22,23,24,25,31,33}, {28}, {20,29,34}
-               }};
-               static const std::vector<int> empty;
-               return category >= 0 && category < CategoryCount ? groups[size_t(category)] : empty;
-           }
-          +inline constexpr Local ContactLabel{"Contact & Community", "Kontakt & Community", "Contacto y comunidad"};
-           inline constexpr Local UpdateDatabaseLabel{"Update game database", "Spieldatenbank aktualisieren", "Actualizar base de juegos"};
-           inline constexpr Local ChaptersLabel{"Offline chapters", "Offline-Kapitel", "Capítulos sin conexión"};
-           inline constexpr Local ReadLabel{"X: read chapter", "X: Kapitel lesen", "X: leer capítulo"};
-          --- a/src/main.cpp
-          +++ b/src/main.cpp
-          @@ -23,6 +23,7 @@
-           #include "media_work.hpp"
-           #include "storage.hpp"
-           #include "transfer.hpp"
-          +#include "contact_qr.hpp"
-           #include "catalog.hpp"
-           #include "online_work.hpp"
-           #include "online_art.hpp"
-          @@ -155,7 +156,7 @@
-               Filter filter;
-               std::vector<size_t> visible;
-               detail_text::LayoutCache detailLayout;
-          -    enum class Screen {Grid,Detail,Settings,Options,Edit,About,ManageSaves,CoverViewer,Gallery,FilePicker,Files,Transfers,CoverSearch,Storage,Online,Sources,SettingsItems,TutorialIndex,TutorialChapter,Updates,Profiles,ProfileView,DatabaseUpdates};
-          +    enum class Screen {Grid,Detail,Settings,Options,Edit,About,ManageSaves,CoverViewer,Gallery,FilePicker,Files,Transfers,CoverSearch,Storage,Online,Sources,SettingsItems,TutorialIndex,TutorialChapter,Updates,Profiles,ProfileView,DatabaseUpdates,ContactCommunity};
-               Screen screen = Screen::Grid, previous = Screen::Grid;
-               int selected=0, settingRow=0, optionRow=0, editRow=0;
-               size_t detailIndex=0;
-          @@ -560,6 +561,7 @@
-                   rebuild();
-               }
-               void stopTransfers(bool refresh=true) {
-          +        qrTransferKey.clear();qrTransferMatrix={};
-                   if(!transferSession)return;
-                   transferServer.stop(); // Join before the Library snapshot may be rebuilt or played.
-                   transferDirty=transferServer.takeCompleted()||transferDirty;transferSession=false;
-          @@ -962,6 +964,7 @@
-                   footer("controls_files");
-               }
-               void openTransfers() {
-          +        if(newsStarted||startupAppRunning||startupDataRunning){notice(localHelp({"Startup checks are still running. Please try again.","Startprüfung läuft noch. Bitte erneut versuchen.","Comprobaciones en curso. Inténtalo de nuevo."}));return;}
-                   if(updatesOwnScreen()||databaseOwnScreen()){notice(updateBusyNotice());return;}
-                   // TransferServer can terminate global SceNet. Never start/stop its
-                   // independent lifecycle while the HTTPS client owns an active request.
-          @@ -970,15 +973,24 @@
-                   transferSession=transferServer.start(lib.root,lib.games,transferError);
-                   if(!transferSession)openModal(Action::Notice,tr("transfer_failed"),transferError.empty()?tr("transfer_unavailable"):transferError,{tr("okay")});
-               }
-          -    void closeTransfers() {stopTransfers();restoreView(transfersReturn);}
-          +    void closeTransfers() {stopTransfers();qrTransferKey.clear();qrTransferMatrix={};restoreView(transfersReturn);}
-          +    #include "contact_ui.inc"
-               void transfers() {
-                   header(tr("wifi_transfers"));const TransferStatus status=transferServer.status();
-          -        text(40,112,tr(status.running?"transfer_running":"transfer_stopped"),21,status.running?cyan:muted(),880);
-          -        text(40,161,tr("transfer_address"),15,muted(),880);text(40,199,status.address.empty()?"--":status.address,23,cyan,880);
-          -        text(40,246,tr("transfer_code")+": "+(status.code.empty()?"--":status.code),22,ink(),880);
-          -        wrap(40,290,status.message.empty()?transferError:status.message,880,16,muted(),3);
-          -        text(40,375,tr("transfer_received")+": "+bytes(status.receivedBytes),16,cyan,880);
-          -        wrap(40,415,tr("transfer_note"),880,14,muted(),2);footer("controls_transfers");
-          +        const std::string pairing=status.running?contact_qr::pairingUrl(status.address,status.code):std::string{};
-          +        const bool showQr=!pairing.empty();const float width=showQr?540:880;
-          +        text(40,112,tr(status.running?"transfer_running":"transfer_stopped"),21,status.running?cyan:muted(),width);
-          +        text(40,161,tr("transfer_address"),15,muted(),width);text(40,199,status.address.empty()?"--":status.address,23,cyan,width);
-          +        text(40,246,tr("transfer_code")+": "+(status.code.empty()?"--":status.code),20,ink(),width);
-          +        wrap(40,286,status.message.empty()?transferError:status.message,width,15,muted(),3);
-          +        text(40,375,tr("transfer_received")+": "+bytes(status.receivedBytes),16,cyan,width);
-          +        wrap(40,415,tr("transfer_note"),width,14,muted(),3);
-          +        if(showQr){
-          +            drawContactQr(pairing,657,137,6);
-          +            text(615,406,localHelp({"Scan QR on your phone","QR mit Handy scannen","Escanea el QR con tu móvil"}),16,cyan,305);
-          +            wrap(615,440,localHelp({"Same Wi-Fi; tap Connect. Keep code private.","Gleiches WLAN; Verbinden antippen. Code geheim halten.","Misma Wi-Fi; pulsa Connect. No compartas el código."}),305,12,muted(),2);
-          +        }else if(!qrTransferKey.empty()){qrTransferKey.clear();qrTransferMatrix={};}
-          +        footer("controls_transfers");
-               }
-               void detail() {
-                   if(detailIndex>=lib.games.size()){screen=Screen::Grid;return;}
-          @@ -1030,10 +1042,10 @@
-               }
-               enum Setting {Theme,Language,Font,FontSize,MusicEnabled,MusicTrack,MusicVolume,GameVolume,StateSlot,
-                   PauseHotkey,QuickSaveHotkey,QuickLoadHotkey,RestoreHotkeys,ShowSize,ShowScreenshots,AutoScan,
-          -        ShowFPS,Rescan,ResetFavorites,ClearCache,About,FilesManager,ImportRom,AssignCover,ImportScreenshot,WifiTransfers,UsedStorage,FreeStorage,StorageDetails,Exit,LibraryView,CheckUpdates,Profiles,UpdateDatabase,SettingCount};
-          +        ShowFPS,Rescan,ResetFavorites,ClearCache,About,FilesManager,ImportRom,AssignCover,ImportScreenshot,WifiTransfers,UsedStorage,FreeStorage,StorageDetails,Exit,LibraryView,CheckUpdates,Profiles,UpdateDatabase,Contact,SettingCount};
-               const char* settingKeys[SettingCount]={"theme","language","font","font_size","music","music_track","music_volume",
-                   "game_volume","state_slot","pause_hotkey","quick_save_hotkey","quick_load_hotkey","restore_hotkeys",
-          -        "show_size","show_screenshots","auto_scan","show_fps","rescan","reset_favorites","clear_cache","about","file_manager","import_rom","assign_cover","import_screenshot","wifi_transfers","storage_used","storage_free","storage_details","exit","library_view","check_updates","profiles","update_database"};
-          +        "show_size","show_screenshots","auto_scan","show_fps","rescan","reset_favorites","clear_cache","about","file_manager","import_rom","assign_cover","import_screenshot","wifi_transfers","storage_used","storage_free","storage_details","exit","library_view","check_updates","profiles","update_database","contact_community"};
-               std::string settingValue(int row) {
-                   auto& s=lib.settings;const char* lang[]={"English","Deutsch","Español"};
-                   const char* fs[]={"font_default","font_pixel","font_modern","font_bold"};const char* sizes[]={"small","medium","large","extra_large"};
-          @@ -1087,6 +1099,7 @@
-                       captureRow=settingRow;capture=Capture::WaitRelease;captureMask=0;captureMessage.clear();return;
-                   }
-                   switch(settingRow){
-          +        case Contact:openContact();break;
-                   case Profiles:openProfiles();break;
-                   case CheckUpdates:openUpdates();break;
-                   case UpdateDatabase:openDatabaseUpdates();break;
-          @@ -1366,6 +1379,7 @@
-                   if(databaseUpdatesInput(pressed,nav,pad))return;
-                   if(updatesInput(pressed,nav,pad))return;
-                   if(profilesInput(pressed,nav|analogPulse))return;
-          +        if(contactInput(pressed,nav|analogPulse))return;
-                   if(settingsInput(pressed,nav,analogPulse,pad))return;
-                   if(screen==Screen::ManageSaves){
-                       if(pressed&SCE_CTRL_CIRCLE){if(savesConfirm)cancelSaves();else{cancelSaves();screen=Screen::Detail;}return;}
-          @@ -1472,7 +1486,7 @@
-                       if(pressed&SCE_CTRL_CROSS){editAction();return;}if(pressed&SCE_CTRL_CIRCLE)screen=Screen::Detail;break;
-                   case Screen::About:break; // Routed with Settings/tutorial before START.
-                   case Screen::ManageSaves:break; // Routed before START above.
-          -        case Screen::CoverViewer:case Screen::Gallery:case Screen::FilePicker:case Screen::Files:case Screen::Transfers:case Screen::CoverSearch:case Screen::Storage:case Screen::Online:case Screen::Sources:case Screen::Updates:case Screen::DatabaseUpdates:case Screen::Profiles:case Screen::ProfileView:break;
-          +        case Screen::CoverViewer:case Screen::Gallery:case Screen::FilePicker:case Screen::Files:case Screen::Transfers:case Screen::CoverSearch:case Screen::Storage:case Screen::Online:case Screen::Sources:case Screen::Updates:case Screen::DatabaseUpdates:case Screen::Profiles:case Screen::ProfileView:case Screen::ContactCommunity:break;
-                   }
-               }
-               void touch() {
-          @@ -1490,6 +1504,7 @@
-                       if(screen==Screen::Detail&&touchX>=SavesX&&touchX<SavesX+SavesW&&touchY>=SavesY&&touchY<SavesY+SavesH){openSaves();return;}
-                       if(screen==Screen::Detail&&touchX>=OnlineX&&touchX<OnlineX+OnlineW&&touchY>=OnlineY&&touchY<OnlineY+OnlineH){startOnline(detailIndex);return;}
-                       if(onlineBusy()&&touchX>=690&&touchX<735&&touchY>=20&&touchY<62&&screen!=Screen::Online){onlineReturn=viewState();screen=Screen::Online;return;}
-          +            if(contactTouch(touchX,touchY))return;
-                       if(settingsTouch(touchX,touchY))return;
-                       if(screen==Screen::Online){
-                           if(touchY>=497){browseAfterOnline();return;}
-          @@ -1666,7 +1681,7 @@
-                       if(transferSession)transferDirty=transferServer.takeCompleted()||transferDirty;
-                       updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();pollNews();pollStartupChecks();updateStorage();
-                       beginFrame();
-          -            switch(screen){case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;}
-          +            switch(screen){case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;case Screen::ContactCommunity:contactCommunity();break;}
-                       if(frame<toastUntil&&!toast.empty()){rounded(90,451,780,39,9,accent);text(107,477,toast,16,color(255,255,255),746);}
-                       drawStartupCheckStatus();
-                       if(workPurpose!=WorkPurpose::None)mediaLoading();if(modal)modalDraw();if(capture!=Capture::Closed)captureDraw();vita2d_end_drawing();vita2d_swap_buffers();
-          --- a/src/settings_ui.inc
-          +++ b/src/settings_ui.inc
-          @@ -8,7 +8,7 @@
-                   ShowFPS==16 && Rescan==17 && ResetFavorites==18 && ClearCache==19 && About==20 &&
-                   FilesManager==21 && ImportRom==22 && AssignCover==23 && ImportScreenshot==24 &&
-                   WifiTransfers==25 && UsedStorage==26 && FreeStorage==27 && StorageDetails==28 &&
-          -        Exit==29 && LibraryView==30 && CheckUpdates==31 && Profiles==32 && UpdateDatabase==33 && SettingCount==34, "Keep shipped setting IDs stable");
-          +        Exit==29 && LibraryView==30 && CheckUpdates==31 && Profiles==32 && UpdateDatabase==33 && Contact==34 && SettingCount==35, "Keep shipped setting IDs stable");
-               int settingsCategory=help::Tutorial, tutorialRow=0;
-               float tutorialScroll=0, aboutScroll=0;
-               std::vector<std::string> settingsTextLines;
-          @@ -101,7 +101,7 @@
-                   for(int i=first;i<std::min(int(ids.size()),first+rows);++i){
-                       int id=ids[size_t(i)];float y=SettingsTop+(i-first)*rowH;
-                       const bool adjustable=settingAdjustable(id);
-          -            settingsListRow(y,rowH,id==LibraryView?localHelp(help::ViewLabel):id==CheckUpdates?localHelp(help::CheckUpdatesLabel):id==UpdateDatabase?localHelp(help::UpdateDatabaseLabel):tr(settingKeys[id]),i==focus,adjustable||id==PauseHotkey||id==QuickSaveHotkey||id==QuickLoadHotkey?settingValue(id):localHelp(help::OpenLabel));
-          +            settingsListRow(y,rowH,id==LibraryView?localHelp(help::ViewLabel):id==CheckUpdates?localHelp(help::CheckUpdatesLabel):id==UpdateDatabase?localHelp(help::UpdateDatabaseLabel):id==Contact?localHelp(help::ContactLabel):tr(settingKeys[id]),i==focus,adjustable||id==PauseHotkey||id==QuickSaveHotkey||id==QuickLoadHotkey?settingValue(id):localHelp(help::OpenLabel));
-                       if(adjustable){
-                           float by=y+(rowH-5-34)/2;
-                           rounded(766,by,65,34,6,panel());text(787,by+25,"-",17,cyan,28);
-          --- /dev/null
-          +++ b/src/contact_ui.inc
-          @@ -0,0 +1,51 @@
-          +    // Local contact page and QR rendering; no network calls or persistent credentials.
-          +    int contactRow=0;
-          +    std::string qrTransferKey;
-          +    contact_qr::Matrix qrTransferMatrix;
-          +    void drawContactQr(const std::string& value,int x,int y,int scale) {
-          +        if(value!=qrTransferKey){qrTransferKey=value;qrTransferMatrix=contact_qr::encode(value);}
-          +        if(!qrTransferMatrix.valid)return;
-          +        constexpr int quiet=4;
-          +        vita2d_draw_rectangle(x,y,(contact_qr::Side+quiet*2)*scale,(contact_qr::Side+quiet*2)*scale,color(255,255,255));
-          +        // Coalesce horizontal dark runs. The QR stays a crisp integer-pixel grid.
-          +        for(int row=0;row<contact_qr::Side;++row){
-          +            for(int col=0;col<contact_qr::Side;){
-          +                if(!qrTransferMatrix.cells[row][col]){++col;continue;}
-          +                const int start=col;while(col<contact_qr::Side&&qrTransferMatrix.cells[row][col])++col;
-          +                vita2d_draw_rectangle(x+(quiet+start)*scale,y+(quiet+row)*scale,(col-start)*scale,scale,color(0,0,0));
-          +            }
-          +        }
-          +    }
-          +    void openContact(){contactRow=0;screen=Screen::ContactCommunity;}
-          +    void closeContact(){qrTransferKey.clear();qrTransferMatrix={};screen=Screen::SettingsItems;}
-          +    void contactCommunity(){
-          +        header(localHelp(help::ContactLabel));
-          +        text(40,103,localHelp({"Official RetroVault support and project links","Offizieller RetroVault-Support und Projektlinks","Soporte oficial y enlaces de RetroVault"}),15,muted(),880);
-          +        const std::string labels[]={localHelp({"Email support","E-Mail-Support","Soporte por correo"}),"GitHub","Discord"};
-          +        const char* shortLinks[]={"RetroVault-Vita@proton.me","github.com/Humpelfunftel/RetroVault-Vita","discord.gg/QzfJcbPyUA"};
-          +        for(int i=0;i<3;++i){const int y=128+i*101;
-          +            rounded(36,y,554,87,9,i==contactRow?(lib.settings.dark?color(57,40,84):color(226,214,250)):panel());
-          +            if(i==contactRow)rounded(36,y,5,87,2,accent);
-          +            text(51,y+30,labels[i],20,i==contactRow?cyan:ink(),525);
-          +            text(51,y+63,shortLinks[i],14,muted(),525);
-          +        }
-          +        drawContactQr(contact_qr::Links[size_t(contactRow)],657,137,6);
-          +        text(616,407,localHelp({"Scan with your phone","Mit Handy scannen","Escanea con tu móvil"}),16,cyan,310);
-          +        wrap(615,438,localHelp({"Select a link using Up/Down or touch.","Link mit Hoch/Runter oder Touch wählen.","Selecciona un enlace con las flechas o tocando."}),305,13,muted(),2);
-          +        vita2d_draw_rectangle(0,497,W,47,bg());vita2d_draw_line(28,497,932,497,muted());
-          +        text(28,525,localHelp(help::BackLabel),13,muted(),300);text(550,525,localHelp(help::GridLabel),13,muted(),380);
-          +    }
-          +    bool contactInput(unsigned pressed,unsigned nav){
-          +        if(screen!=Screen::ContactCommunity)return false;
-          +        if(pressed&SCE_CTRL_START){closeContact();screen=Screen::Grid;return true;}
-          +        if(pressed&SCE_CTRL_CIRCLE){closeContact();return true;}
-          +        if(nav&SCE_CTRL_UP)contactRow=std::max(0,contactRow-1);
-          +        if(nav&SCE_CTRL_DOWN)contactRow=std::min(2,contactRow+1);
-          +        return true;
-          +    }
-          +    bool contactTouch(float x,float y){
-          +        if(screen!=Screen::ContactCommunity)return false;
-          +        if(y>=497){closeContact();if(x>=550)screen=Screen::Grid;return true;}
-          +        if(x>=36&&x<590&&y>=128&&y<431){const int i=int(y-128)/101;if(i<3&&int(y-128)%101<87)contactRow=i;}
-          +        return true;
-          +    }
-          --- a/src/transfer.cpp
-          +++ b/src/transfer.cpp
-          @@ -87,7 +87,7 @@
-           bool decode(const std::string& s,std::string& out){out.clear();for(size_t i=0;i<s.size();++i){unsigned char c=s[i];if(c=='%'){if(i+2>=s.size())return false;auto hex=[](char h)->int{return h>='0'&&h<='9'?h-'0':h>='a'&&h<='f'?h-'a'+10:h>='A'&&h<='F'?h-'A'+10:-1;};int a=hex(s[++i]),b=hex(s[++i]);if(a<0||b<0)return false;c=unsigned(a*16+b);}else if(c=='+')c=' ';if(c<32||c==127)return false;out+=char(c);}return out.size()<=1024;}
-           bool query(const std::string& s,std::map<std::string,std::string>& out){out.clear();size_t i=0;while(i<s.size()){size_t e=s.find('&',i);if(e==std::string::npos)e=s.size();size_t eq=s.find('=',i);if(eq==std::string::npos||eq>=e)return false;std::string k,v;if(!decode(s.substr(i,eq-i),k)||!decode(s.substr(eq+1,e-eq-1),v)||k.empty()||out.count(k)||out.size()>=6)return false;out[k]=v;i=e+1;}return true;}
-           bool mkdirSafe(const std::string& p){struct stat s{};if(lstat(p.c_str(),&s)==0)return S_ISDIR(s.st_mode)&&!S_ISLNK(s.st_mode);return errno==ENOENT&&mkdir(p.c_str(),0700)==0;}
-          -const char* page=R"HTML(<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RetroVault transfers</title><style>body{font:16px system-ui;background:#17171e;color:#eee;margin:0;padding:24px}main{max-width:620px;margin:auto}input,select,button{font:inherit;padding:12px;width:100%;box-sizing:border-box;margin:7px 0;background:#292936;color:#fff;border:1px solid #777;border-radius:8px}button{background:#7651bc}small{color:#bcbcc8}label{display:block;margin-top:16px}#msg{white-space:pre-wrap}</style><main><h1>RetroVault file transfers</h1><p>Use a trusted local Wi-Fi network. This temporary HTTP connection is not encrypted. Keep RetroVault's transfer screen open.</p><label>Session code shown on your Vita<input id="code" autocomplete="off" maxlength="12"></label><button id="unlock">Connect</button><section id="form" hidden><label>File type<select id="kind"><option value="rom">ROM</option><option value="cover">Cover</option><option value="screenshot">Screenshot</option></select></label><label>Console<select id="console"><option>nes</option><option>snes</option><option>gb</option><option>gbc</option><option>gba</option><option>nds</option><option>sms</option><option>gg</option><option>md</option></select></label><label id="gameLabel" hidden>Assign to game<select id="game"></select></label><label><input id="replace" type="checkbox" style="width:auto"> Replace this game's manually assigned cover, if present</label><label>Select your own file<input id="file" type="file"></label><button id="send">Upload and import</button><small>ROMs are copied into the selected console folder and are never overwritten. Covers and screenshots are normalized safely. No ROMs or BIOS are provided. New ROMs appear after closing the transfer session on Vita.</small></section><p id="msg" role="status"></p></main><script>const $=id=>document.getElementById(id);let games=[];const auth=()=>({'X-RetroVault-Code':$('code').value.trim()});function update(){const image=$('kind').value!=='rom';$('gameLabel').hidden=!image;$('replace').disabled=$('kind').value!=='cover';$('game').replaceChildren();for(const g of games.filter(g=>g.console===$('console').value)){const o=document.createElement('option');o.value=g.id;o.textContent=g.title+' — '+g.filename;$('game').append(o)}}$('kind').onchange=update;$('console').onchange=update;$('unlock').onclick=async()=>{try{const r=await fetch('/api/games',{headers:auth()});const j=await r.json();if(!r.ok)throw Error(j.error||'Connection failed');games=j.games;$('form').hidden=false;update();$('msg').textContent='Connected. Select destination and file.'}catch(e){$('msg').textContent=e.message}};$('send').onclick=async()=>{const f=$('file').files[0];if(!f){$('msg').textContent='Choose a file first.';return}const q=new URLSearchParams({kind:$('kind').value,console:$('console').value,name:f.name});if($('kind').value!=='rom'){if(!$('game').value){$('msg').textContent='Choose an existing game.';return}q.set('game',$('game').value)}if($('kind').value==='cover'&&$('replace').checked){if(!confirm('Replace the assigned cover for this game?'))return;q.set('replace','yes')}const limit=$('kind').value==='rom'?1073741824:33554432;if(f.size===0||f.size>limit){$('msg').textContent='File is empty or exceeds the safe size limit.';return}$('send').disabled=true;$('msg').textContent='Uploading '+f.name+'…';try{const r=await fetch('/api/upload?'+q,{method:'POST',headers:{...auth(),'Content-Type':'application/octet-stream'},body:f});const j=await r.json();if(!r.ok)throw Error(j.error||'Import failed');$('msg').textContent='Imported: '+j.path+'\nClose the transfer session on Vita to refresh the library.'}catch(e){$('msg').textContent=e.message}finally{$('send').disabled=false}};</script></html>)HTML";
-          +const char* page=R"HTML(<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RetroVault transfers</title><style>body{font:16px system-ui;background:#17171e;color:#eee;margin:0;padding:24px}main{max-width:620px;margin:auto}input,select,button{font:inherit;padding:12px;width:100%;box-sizing:border-box;margin:7px 0;background:#292936;color:#fff;border:1px solid #777;border-radius:8px}button{background:#7651bc}small{color:#bcbcc8}label{display:block;margin-top:16px}#msg{white-space:pre-wrap}</style><main><h1>RetroVault file transfers</h1><p>Use a trusted local Wi-Fi network. This temporary HTTP connection is not encrypted. Keep RetroVault's transfer screen open.</p><label>Session code shown on your Vita<input id="code" autocomplete="off" maxlength="12"></label><button id="unlock">Connect</button><section id="form" hidden><label>File type<select id="kind"><option value="rom">ROM</option><option value="cover">Cover</option><option value="screenshot">Screenshot</option></select></label><label>Console<select id="console"><option>nes</option><option>snes</option><option>gb</option><option>gbc</option><option>gba</option><option>nds</option><option>sms</option><option>gg</option><option>md</option></select></label><label id="gameLabel" hidden>Assign to game<select id="game"></select></label><label><input id="replace" type="checkbox" style="width:auto"> Replace this game's manually assigned cover, if present</label><label>Select your own file<input id="file" type="file"></label><button id="send">Upload and import</button><small>ROMs are copied into the selected console folder and are never overwritten. Covers and screenshots are normalized safely. No ROMs or BIOS are provided. New ROMs appear after closing the transfer session on Vita.</small></section><p id="msg" role="status"></p></main><script>const $=id=>document.getElementById(id);let games=[];const auth=()=>({'X-RetroVault-Code':$('code').value.trim()});const pairing=new URLSearchParams(location.hash.slice(1)).get('code');if(pairing&&/^[0-9a-f]{12}$/.test(pairing)){$('code').value=pairing;try{history.replaceState(null,'',location.pathname)}catch(e){}}function update(){const image=$('kind').value!=='rom';$('gameLabel').hidden=!image;$('replace').disabled=$('kind').value!=='cover';$('game').replaceChildren();for(const g of games.filter(g=>g.console===$('console').value)){const o=document.createElement('option');o.value=g.id;o.textContent=g.title+' — '+g.filename;$('game').append(o)}}$('kind').onchange=update;$('console').onchange=update;$('unlock').onclick=async()=>{try{const r=await fetch('/api/games',{headers:auth()});const j=await r.json();if(!r.ok)throw Error(j.error||'Connection failed');games=j.games;$('form').hidden=false;update();$('msg').textContent='Connected. Select destination and file.'}catch(e){$('msg').textContent=e.message}};$('send').onclick=async()=>{const f=$('file').files[0];if(!f){$('msg').textContent='Choose a file first.';return}const q=new URLSearchParams({kind:$('kind').value,console:$('console').value,name:f.name});if($('kind').value!=='rom'){if(!$('game').value){$('msg').textContent='Choose an existing game.';return}q.set('game',$('game').value)}if($('kind').value==='cover'&&$('replace').checked){if(!confirm('Replace the assigned cover for this game?'))return;q.set('replace','yes')}const limit=$('kind').value==='rom'?1073741824:33554432;if(f.size===0||f.size>limit){$('msg').textContent='File is empty or exceeds the safe size limit.';return}$('send').disabled=true;$('msg').textContent='Uploading '+f.name+'…';try{const r=await fetch('/api/upload?'+q,{method:'POST',headers:{...auth(),'Content-Type':'application/octet-stream'},body:f});const j=await r.json();if(!r.ok)throw Error(j.error||'Import failed');$('msg').textContent='Imported: '+j.path+'\nClose the transfer session on Vita to refresh the library.'}catch(e){$('msg').textContent=e.message}finally{$('send').disabled=false}};</script></html>)HTML";
-           }
-           struct TransferServer::Impl {
-            mutable std::atomic_flag mutex=ATOMIC_FLAG_INIT;
-          @@ -104,7 +104,7 @@
-            void message(const std::string& text){Lock l(mutex);state.message=text;}
-            bool sendAll(int s,const std::string& text){size_t i=0;uint64_t deadline=nowMs()+10000;while(i<text.size()&&!ending){int n=transmit(s,text.data()+i,text.size()-i);if(n>0){i+=unsigned(n);deadline=nowMs()+10000;}else{if(nowMs()>deadline)return false;nap();}}return i==text.size();}
-            void respond(int s,int status,const std::string& body,const char* type="application/json"){
-          -  std::string head="HTTP/1.1 "+std::to_string(status)+" "+(status==200?"OK":"Error")+"\r\nContent-Type: "+type+"\r\nContent-Length: "+std::to_string(body.size())+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n";
-          +  std::string head="HTTP/1.1 "+std::to_string(status)+" "+(status==200?"OK":"Error")+"\r\nContent-Type: "+type+"\r\nContent-Length: "+std::to_string(body.size())+"\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n";
-             sendAll(s,head);sendAll(s,body);
-            }
-            void error(int s,int status,const std::string& text){respond(s,status,Json({{"error",text}}).dump(-1,' ',false,Json::error_handler_t::replace));}
-          @@ -221,7 +221,7 @@
-           #ifdef __vita__
-            if(x.ctlOwned){sceNetCtlTerm();x.ctlOwned=false;}if(x.netOwned){sceNetTerm();x.netOwned=false;}free(x.netMemory);x.netMemory=nullptr;if(x.moduleOwned){sceSysmoduleUnloadModule(SCE_SYSMODULE_NET);x.moduleOwned=false;}
-           #endif
-          - {Lock l(x.mutex);x.state.running=false;}x.games.clear();}
-          + {Lock l(x.mutex);x.state.running=false;x.state.code.clear();x.state.address.clear();}x.code.clear();x.host.clear();x.games.clear();}
-           TransferStatus TransferServer::status()const{Lock l(impl->mutex);return impl->state;}
-           bool TransferServer::takeCompleted(){return impl->completed.exchange(false);}
-           }
-          --- /dev/null
-          +++ b/tests/contact_qr_test.cpp
-          @@ -0,0 +1,25 @@
-          +#include "contact_qr.hpp"
-          +#include <cassert>
-          +#include <iostream>
-          +using namespace rv::contact_qr;
-          +static uint32_t fingerprint(const std::string& value){
-          +    const auto m=encode(value);assert(m.valid);uint32_t h=2166136261u;
-          +    for(const auto& row:m.cells)for(auto b:row)h=(h^b)*16777619u;
-          +    return h;
-          +}
-          +int main(){
-          +    // Reference matrices generated using python-qrcode, version 4-L, byte mode, mask 0.
-          +    assert(fingerprint(Links[0])==0x61363d1du);
-          +    assert(fingerprint(Links[1])==0x2d10c03bu);
-          +    assert(fingerprint(Links[2])==0x538db1e7u);
-          +    auto a=pairingUrl("http://192.168.1.105:8080","012345abcdef");
-          +    auto b=pairingUrl("http://10.0.0.5:8080","abcdef012345");
-          +    assert(a=="http://192.168.1.105:8080/#code=012345abcdef");
-          +    assert(b=="http://10.0.0.5:8080/#code=abcdef012345");
-          +    assert(fingerprint(a)==0xf61e93abu);assert(fingerprint(b)==0xcf89e187u);
-          +    assert(pairingUrl("http://192.168.1.105:8080","abcdef012345")!=a);
-          +    for(const auto& bad:{"https://192.168.1.105:8080","http://example.org:8080","http://256.1.1.1:8080","http://1.2.3:8080","http://1.2.3.4:9090","http://1.2.3.4:8080/?x"})assert(pairingUrl(bad,"012345abcdef").empty());
-          +    for(const auto& bad:{"","012345abcde","012345abcdef0","012345ABCDEF","012345abcd&x"})assert(pairingUrl("http://1.2.3.4:8080",bad).empty());
-          +    assert(!encode("").valid);assert(encode(std::string(78,'a')).valid);assert(!encode(std::string(79,'a')).valid);
-          +    std::cout<<"Contact and transfer QR reference matrices, address validation, session rotation and capacity passed\n";
-          +}
-          --- /dev/null
-          +++ b/tests/contact_pairing_test.js
-          @@ -0,0 +1,13 @@
-          +const fs=require('fs'), assert=require('assert'), vm=require('vm');
-          +const src=fs.readFileSync('src/transfer.cpp','utf8');
-          +const code=src.slice(src.indexOf('const $=id=>'),src.indexOf('function update(){'));
-          +assert(code.includes('location.hash.slice(1)'));assert(code.includes('history.replaceState'));
-          +assert(src.includes('Referrer-Policy: no-referrer'));
-          +for(const [hash,expected] of [['#code=012345abcdef','012345abcdef'],['#code=abcdef012345','abcdef012345'],['#code=invalid',''],['','']]){
-          +  const field={value:''};let replaced=false;
-          +  const ctx={document:{getElementById:()=>field},location:{hash,pathname:'/'},history:{replaceState:(state,title,path)=>{assert.equal(path,'/');replaced=true;}},URLSearchParams};
-          +  vm.runInNewContext(code,ctx);
-          +  assert.equal(field.value,expected);assert.equal(replaced,!!expected);
-          +  assert.equal(vm.runInNewContext("auth()['X-RetroVault-Code']",ctx),expected);
-          +}
-          +console.log('Transfer QR browser prefill, manual fallback, fragment clearing and header authentication passed');
-          --- a/tests/help_settings_test.cpp
-          +++ b/tests/help_settings_test.cpp
-          @@ -34,17 +34,17 @@
-               std::set<int> visible;
-               for(int cat=0;cat<CategoryCount;++cat){
-                   for(int lang=0;lang<3;++lang)assert(*local(CategoryTitles[size_t(cat)],lang));
-          -        for(int id:settingIds(cat)){assert(id>=0&&id<33);assert(visible.insert(id).second);}
-          +        for(int id:settingIds(cat)){assert(id>=0&&id<35);assert(visible.insert(id).second);}
-               }
-          -    assert(visible.size()==31);assert(!visible.count(26)&&!visible.count(27));
-          -    for(int id=0;id<33;++id)assert(visible.count(id)==size_t(id!=26&&id!=27));
-          -    assert(visible.count(29)&&visible.count(30)&&visible.count(31)&&visible.count(32));
-          +    assert(visible.size()==33);assert(!visible.count(26)&&!visible.count(27));
-          +    for(int id=0;id<35;++id)assert(visible.count(id)==size_t(id!=26&&id!=27));
-          +    assert(visible.count(29)&&visible.count(30)&&visible.count(31)&&visible.count(32)&&visible.count(33)&&visible.count(34));
-               assert(settingIds(Tutorial).empty());assert(settingIds(Storage)==std::vector<int>{28});
-               assert(settingIds(Library)==(std::vector<int>{15,17,18,19,30,32}));
-               assert(settingIds(Appearance)==(std::vector<int>{0,1,2,3,13,14,8,9,10,11,12,16}));
-               assert(settingIds(Audio)==(std::vector<int>{4,5,6,7}));
-          -    assert(settingIds(OnlineFiles)==(std::vector<int>{21,22,23,24,25,31}));
-          -    assert(settingIds(AboutLegal)==(std::vector<int>{20,29}));
-          +    assert(settingIds(OnlineFiles)==(std::vector<int>{21,22,23,24,25,31,33}));
-          +    assert(settingIds(AboutLegal)==(std::vector<int>{20,29,34}));
-               assert(settingIds(-1).empty()&&settingIds(7).empty());
-               assert(std::string(local(CategoryTitles[0],99))==local(CategoryTitles[0],0));
-               // Preserve every original chapter ID, not stale positional 14-chapter indexes.
-          @@ -120,6 +120,6 @@
-                       assert(offset>=0);assert(count*step-offset<=338);
-                   }
-               }
-          -    std::cout<<"PASS: 7 categories; 31 unique reachable shipped IDs; aliases 26/27 hidden; "<<Chapters.size()<<" x 3 localized chapters; "
-          +    std::cout<<"PASS: 7 categories; 33 unique reachable shipped IDs; aliases 26/27 hidden; "<<Chapters.size()<<" x 3 localized chapters; "
-                        <<wrapCases<<" lossless measured wrap cases; maximum chapter "<<biggestBytes<<" bytes / "<<biggestLines<<" lines; paging/scroll bounds; settings/DS/corrections/legal coverage\n";
-           }
-          --- a/tests/settings_ui_test.py
-          +++ b/tests/settings_ui_test.py
-          @@ -118,14 +118,14 @@
-           
-           def structure():
-               ui = INC.read_text()
-          -    assert 'static_assert(Theme==0' in ui and 'SettingCount==34' in ui and 'LibraryView==30' in ui and 'CheckUpdates==31' in ui and 'Profiles==32' in ui
-          +    assert 'static_assert(Theme==0' in ui and 'SettingCount==35' in ui and 'LibraryView==30' in ui and 'CheckUpdates==31' in ui and 'Profiles==32' in ui
-               stable_ids = ('Theme', 'Language', 'Font', 'FontSize', 'MusicEnabled', 'MusicTrack', 'MusicVolume', 'GameVolume',
-                             'StateSlot', 'PauseHotkey', 'QuickSaveHotkey', 'QuickLoadHotkey', 'RestoreHotkeys', 'ShowSize',
-                             'ShowScreenshots', 'AutoScan', 'ShowFPS', 'Rescan', 'ResetFavorites', 'ClearCache', 'About',
-                             'FilesManager', 'ImportRom', 'AssignCover', 'ImportScreenshot', 'WifiTransfers', 'UsedStorage',
-          -                  'FreeStorage', 'StorageDetails', 'Exit', 'LibraryView', 'CheckUpdates', 'Profiles', 'UpdateDatabase', 'SettingCount')
-          +                  'FreeStorage', 'StorageDetails', 'Exit', 'LibraryView', 'CheckUpdates', 'Profiles', 'UpdateDatabase', 'Contact', 'SettingCount')
-               contract = re.search(r'static_assert\((.*?)"Keep shipped setting IDs stable"\);', ui, re.S)
-          -    assert contract and dict((name, int(value)) for name, value in re.findall(r'(\w+)\s*==\s*(\d+)', contract[1])) == dict(zip(stable_ids, range(35)))
-          +    assert contract and dict((name, int(value)) for name, value in re.findall(r'(\w+)\s*==\s*(\d+)', contract[1])) == dict(zip(stable_ids, range(36)))
-               assert 'footer("controls_settings")' not in ui, 'No covered/hidden compatibility text'
-               assert 'Screen::SettingsItems' in ui and 'Screen::TutorialIndex' in ui and 'Screen::TutorialChapter' in ui
-               assert re.search(r'void openSettings\(\).*?settingsCategory=help::Tutorial;screen=Screen::Settings;', ui, re.S)
-          --- a/tests/update_ui_test.py
-          +++ b/tests/update_ui_test.py
-          @@ -74,7 +74,7 @@
-                                 "CoverViewer", "Gallery", "FilePicker", "Files", "Transfers", "CoverSearch",
-                                 "Storage", "Online", "Sources", "SettingsItems", "TutorialIndex", "TutorialChapter", "Updates", "Profiles", "ProfileView", "DatabaseUpdates"]
-               settings = (ROOT / "src/settings_ui.inc").read_text()
-          -    assert "Exit==29 && LibraryView==30 && CheckUpdates==31 && Profiles==32 && UpdateDatabase==33 && SettingCount==34" in settings
-          +    assert "Exit==29 && LibraryView==30 && CheckUpdates==31 && Profiles==32 && UpdateDatabase==33 && Contact==34 && SettingCount==35" in settings
-               help_text = (ROOT / "include/help_content.hpp").read_text()
-               assert "{21,22,23,24,25,31,33}" in help_text
-               chapter_ids = re.findall(r'^\{"([^"\n]+)", \{', help_text, re.M)
-          --- a/tests/profiles_ui_test.py
-          +++ b/tests/profiles_ui_test.py
-          @@ -41,8 +41,8 @@
-               main = (ROOT/'src/main.cpp').read_text()
-               ui = (ROOT/'src/profiles_ui.inc').read_text()
-               editor = (ROOT/'src/keyboard_ui.inc').read_text()
-          -    assert 'CheckUpdates,Profiles,SettingCount' in main
-          -    assert 'Profiles==32 && SettingCount==33' in (ROOT/'src/settings_ui.inc').read_text()
-          +    assert 'CheckUpdates,Profiles,UpdateDatabase,Contact,SettingCount' in main
-          +    assert 'Profiles==32 && UpdateDatabase==33 && Contact==34 && SettingCount==35' in (ROOT/'src/settings_ui.inc').read_text()
-               assert '{15,17,18,19,30,32}' in (ROOT/'include/help_content.hpp').read_text()
-               assert 'bool secret=false,bool* acceptedOut=nullptr' in editor
-               assert 'TextEditor editor(initial,size_t(std::clamp(maxChars,1,2048)));' in editor
-          --- a/tests/transfer_test.cpp
-          +++ b/tests/transfer_test.cpp
-          @@ -1,4 +1,5 @@
-           #include "transfer.hpp"
-          +#include "contact_qr.hpp"
-           #include "media.hpp"
-           #include "model.hpp"
-           #include <sys/socket.h>
-          @@ -17,7 +18,7 @@
-           std::string bytes(const fs::path& p){std::ifstream f(p,std::ios::binary);return {std::istreambuf_iterator<char>(f),{}};}
-           int main(){char temp[]="/tmp/rv-transfer-test-XXXXXX";CHECK(mkdtemp(temp));fs::path root=fs::path(temp)/"library";Library lib(root.string());lib.initialize();Game g;g.console=Console::NES;g.filename="Fixture.nes";g.id="nes/Fixture.nes";g.title="Original <test>";TransferServer server;std::string error;std::vector<Game> snapshot{g};
-            for(auto c:{Console::SMS,Console::GG,Console::MD}){Game sega;sega.console=c;sega.filename=c==Console::SMS?"Fixture.sms":c==Console::GG?"Fixture.gg":"Fixture.md";sega.id=std::string(consoleFolder(c))+"/"+sega.filename;sega.title="Original Sega fixture";snapshot.push_back(sega);}
-          - CHECK(server.start(root.string(),snapshot,error));auto state=server.status();CHECK(state.running&&state.code.size()==12);auto page=request("GET","/");CHECK(page.find("200 OK")!=std::string::npos&&page.find("RetroVault file transfers")!=std::string::npos);CHECK(request("GET","/api/games").find("403 Error")!=std::string::npos);CHECK(request("GET","/api/games",state.code).find("Fixture.nes")!=std::string::npos);CHECK(request("GET","/api/games",state.code,"","","evil.example:8080").find("403 Error")!=std::string::npos);CHECK(request("GET","/api/games",state.code,"","Origin: http://evil.example\r\n").find("403 Error")!=std::string::npos);
-          + CHECK(server.start(root.string(),snapshot,error));auto state=server.status();CHECK(state.running&&state.code.size()==12);CHECK(contact_qr::pairingUrl(state.address,state.code)==state.address+"/#code="+state.code);auto page=request("GET","/");CHECK(page.find("200 OK")!=std::string::npos&&page.find("RetroVault file transfers")!=std::string::npos);CHECK(request("GET","/api/games").find("403 Error")!=std::string::npos);CHECK(request("GET","/api/games",state.code).find("Fixture.nes")!=std::string::npos);CHECK(request("GET","/api/games",state.code,"","","evil.example:8080").find("403 Error")!=std::string::npos);CHECK(request("GET","/api/games",state.code,"","Origin: http://evil.example\r\n").find("403 Error")!=std::string::npos);
-            std::string q="/api/upload?kind=rom&console=nes&name=New.nes";CHECK(request("POST",q,state.code,"original test data").find("200 OK")!=std::string::npos);CHECK(bytes(root/"roms/nes/New.nes")=="original test data");CHECK(server.takeCompleted());CHECK(!server.takeCompleted());CHECK(request("POST",q,state.code,"replacement").find("409 Error")!=std::string::npos);CHECK(bytes(root/"roms/nes/New.nes")=="original test data");CHECK(request("POST","/api/upload?kind=rom&console=nes&name=%2E%2E%2Fevil.nes",state.code,"bad").find("400 Error")!=std::string::npos);CHECK(request("POST","/api/upload?kind=rom&console=nes&name=%00bad.nes",state.code,"bad").find("400 Error")!=std::string::npos);CHECK(request("POST",q,state.code,"x","Content-Length: 1\r\n").find("400 Error")!=std::string::npos);CHECK(request("POST",q,state.code,"x","Transfer-Encoding: chunked\r\n").find("403 Error")!=std::string::npos);
-            uint32_t pixels[]={0xff112233,0xffffffff,0xff00ff00,0xff0000ff};auto image=media::writeScreenshot(root.string(),g,pixels,2,2);CHECK(image.ok);auto imageBytes=bytes(image.path);std::string imageq="/api/upload?kind=cover&console=nes&name=image.png&game=nes%2FFixture.nes";CHECK(request("POST",imageq,state.code,imageBytes).find("200 OK")!=std::string::npos);CHECK(!media::assignedCover(root.string(),g.id).empty());CHECK(request("POST",imageq,state.code,imageBytes).find("409 Error")!=std::string::npos);CHECK(request("POST",imageq+"&replace=yes",state.code,imageBytes).find("200 OK")!=std::string::npos);
-            for(auto c:{Console::SMS,Console::GG,Console::MD}) {
-          @@ -36,4 +37,4 @@
-            }
-            CHECK(request("POST","/api/upload?kind=rom&console=32x&name=bad.32x",state.code,"not a rom").find("400 Error")!=std::string::npos);
-            CHECK(request("POST","/api/upload?kind=rom&console=neo&name=bad.bin",state.code,"not a rom").find("400 Error")!=std::string::npos);
-          - int stalled=connectClient();send(stalled,"POST /",6,MSG_NOSIGNAL);auto start=std::chrono::steady_clock::now();server.stop();CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(2));close(stalled);CHECK(!server.status().running);CHECK(server.start(root.string(),{g},error));CHECK(server.status().code!=state.code);server.stop();fs::remove_all(temp);std::cout<<"PASS: "<<checks<<" authenticated HTTP/import/cancellation checks\n";}
-          + int stalled=connectClient();send(stalled,"POST /",6,MSG_NOSIGNAL);auto start=std::chrono::steady_clock::now();server.stop();CHECK(std::chrono::steady_clock::now()-start<std::chrono::seconds(2));close(stalled);CHECK(!server.status().running);CHECK(server.start(root.string(),{g},error));CHECK(server.status().code!=state.code);CHECK(contact_qr::pairingUrl(server.status().address,server.status().code)!=contact_qr::pairingUrl(state.address,state.code));CHECK(request("GET","/api/games",state.code).find("403 Error")!=std::string::npos);CHECK(request("GET","/api/games",server.status().code).find("200 OK")!=std::string::npos);server.stop();CHECK(server.status().code.empty());fs::remove_all(temp);std::cout<<"PASS: "<<checks<<" authenticated HTTP/import/cancellation checks\n";}
-          RVCONTACT_PATCH
-          git apply --check ../evidence/contact-qr.patch
-          git apply ../evidence/contact-qr.patch
+          {
+            git apply --check --verbose ../evidence/contact-qr.patch
+            git apply --verbose ../evidence/contact-qr.patch
+          } 2>&1 | tee ../evidence/contact-qr.patch.log
 
       - name: Apply independent cover index source changes
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
-          base64 -d <<'RVCOVER_B64' | gzip -dc > ../evidence/cover-index.patch
-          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
-          5G+ZnmM
+          {
+            git apply --check --verbose ../evidence/cover-index.patch
+            git apply --verbose ../evidence/cover-index.patch
+          } 2>&1 | tee ../evidence/cover-index.patch.log
+
+      - name: Install host and LLVM 21 tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 \
+            libssl-dev libclang-18-dev ca-certificates gnupg pngquant zlib1g-dev libpng-dev libjpeg-dev libcairo2-dev libfreetype6-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          ln -s "$(command -v clang-format-21)" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W clang-21 llvm-21 lld-21 clang-format-21 libclang-18-dev > evidence/llvm-packages.txt
+
+      - name: Run startup news and update host checks
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iinclude tests/startup_news_test.cpp -o "$RUNNER_TEMP/rv-news-test"
+          "$RUNNER_TEMP/rv-news-test" "$RUNNER_TEMP/rv-news-state" | tee ../evidence/news-tests.log
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iinclude tests/startup_updates_test.cpp -o "$RUNNER_TEMP/rv-startup-updates-test"
+          "$RUNNER_TEMP/rv-startup-updates-test" | tee ../evidence/startup-updates-tests.log
+          python3 tests/startup_updates_source_test.py | tee ../evidence/startup-updates-contract.log
+          g++ -std=c++17 -fsyntax-only -Iinclude src/model.cpp 2>&1 | tee ../evidence/model-syntax.log
+          python3 tests/startup_source_contract_test.py | tee ../evidence/startup-contract.log
+          python3 tests/browsing_performance_source_test.py | tee ../evidence/browsing-contract.log
+          g++ -DRV_HOST_PREVIEW -DRV_ONLINE_WORK_TESTING -DRV_DESCRIPTION_UPDATE_TESTING -std=c++17 -fsyntax-only -Itools/host-preview/include -Iinclude src/main.cpp 2>&1 | tee ../evidence/news-ui-syntax.log
+
+      - name: Test contact QR and authenticated file transfers
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Iinclude tests/contact_qr_test.cpp -o "$RUNNER_TEMP/rv-contact-qr-test"
+          "$RUNNER_TEMP/rv-contact-qr-test" | tee ../evidence/contact-qr-tests.log
+          node tests/contact_pairing_test.js | tee ../evidence/contact-pairing-tests.log
+          g++ -std=c++17 -O2 -Iinclude tests/help_settings_test.cpp -o "$RUNNER_TEMP/rv-help-settings-test"
+          "$RUNNER_TEMP/rv-help-settings-test" | tee ../evidence/help-settings-tests.log
+          cmake -S . -B build-contact-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE=/usr/bin/python3 2>&1 | tee ../evidence/contact-host-configure.log
+          cmake --build build-contact-host --target transfer_test --parallel 2 2>&1 | tee ../evidence/contact-host-build.log
+          ctest --test-dir build-contact-host -R '^transfer_test$' --output-on-failure --timeout 120 2>&1 | tee ../evidence/transfer-regression.log
+
+      - name: Test independent cover index and existing cover behavior
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake --build build-contact-host --target cover_update_test cover_index_pack_test online_art_test --parallel 2 2>&1 | tee ../evidence/cover-host-build.log
+          python3 tools/cover_index_fixture.py "$PWD" "$RUNNER_TEMP/rv-cover-fixture" | tee ../evidence/cover-fixture.log
+          build-contact-host/cover_index_pack_test "$PWD" "$RUNNER_TEMP/rv-cover-fixture" | tee ../evidence/cover-pack-tests.log
+          ctest --test-dir build-contact-host -R '^(cover_update_test|online_art_test)$' --output-on-failure --timeout 180 2>&1 | tee ../evidence/cover-regression.log
+          python3 tests/settings_ui_test.py | tee ../evidence/settings-contract.log
+          python3 tests/profiles_ui_test.py | tee ../evidence/profiles-contract.log
+
+      - name: Install VitaSDK 2026.08
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+
+      - name: Install Vita libraries and record toolchain
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+
+      - name: Install pinned Rust and cargo-vita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+
+      - name: Build Nintendo DS helper from source
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+
+      - name: Compile native app and all remaining cores
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+
+      - name: Verify complete native VPK
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          # Preserve the old release pin for historical checks, but explicitly
+          # compare a fresh build against its independently built DS helper.
+          /usr/bin/python3 - <<'PY' 2>&1 | tee ../evidence/verifier-patch.log
+          from pathlib import Path
+          p = Path("tools/verify_online_release.py")
+          text = p.read_text()
+          def replace_once(old, new):
+              global text
+              if text.count(old) != 1:
+                  raise SystemExit("Unexpected verifier source; refusing patch")
+              text = text.replace(old, new, 1)
+          replace_once("    args = parser.parse_args()", "    parser.add_argument('--ds-helper', type=Path, help='Fresh independently built DS SELF')\n    args = parser.parse_args()\n    expected_ds_sha = DS_SHA256\n    if args.ds_helper is not None:\n        helper = args.ds_helper.read_bytes()\n        if len(helper) < 256 or helper[:4] != b'SCE\\x00':\n            raise ValueError('Fresh DS helper is not a valid SELF header')\n        expected_ds_sha = digest(helper)")
+          replace_once('if digest(package.read("player_nds.self")) != DS_SHA256:', 'if digest(package.read("player_nds.self")) != expected_ds_sha:')
+          replace_once('The unchanged source-built DS helper was unexpectedly replaced', 'Packaged DS helper differs from expected build input')
+          compile(text, str(p), 'exec')
+          p.write_text(text)
+          print('Updated verifier to support independent DS helper comparison.')
+          PY
+          sha256sum build-ds/player_nds.self | tee ../evidence/fresh-ds-sha256.txt
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds 2>&1 | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self 2>&1 | tee ../evidence/online-verification.json
+          /usr/bin/python3 - <<'PY' > ../evidence/package-file-sha256.json
+          import hashlib, json, zipfile
+          with zipfile.ZipFile('build-vita-clean/RetroVault.vpk') as z:
+              print(json.dumps({i.filename: {'bytes': i.file_size, 'sha256': hashlib.sha256(z.read(i)).hexdigest()} for i in z.infolist() if not i.is_dir()}, indent=2, sort_keys=True))
+          PY
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVault-1.25-betaA-cover-index-test.vpk
+          cp ../evidence/startup-news.patch ../evidence/startup-updates.patch ../evidence/contact-qr.patch ../evidence/cover-index.patch ../output/
+          (cd ../output && sha256sum RetroVault-1.25-betaA-cover-index-test.vpk startup-news.patch startup-updates.patch contact-qr.patch cover-index.patch > SHA256SUMS.txt)
+
+      - name: Upload verified test VPK (not a public release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.25-betaA-cover-index-test-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Retain native build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.25-betaA-cover-index-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+            RetroVaultVita/build-vita-clean/CMakeCache.txt
+          retention-days: 7
+          if-no-files-found: warn

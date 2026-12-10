@@ -1,0 +1,11 @@
+{
+  "kind": "rv-cover-feed",
+  "schema": 1,
+  "revision": 2,
+  "minimum_app": "1.25",
+  "cover_count": 14,
+  "bytes": 45056,
+  "sha256": "c513cb9b4bcb6f4079797da9b52aa16a989c0e8f2c71529aab43c4c6df39b062",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-2/RetroVault-cover-r2.sqlite",
+  "changelog": "Cover-2 candidate: 9 additional validated references; 5 retained from Cover-1.\nGB: +0\nGBA: +0\nGBC: +3\nGG: +0\nMD: +2\nNDS: +3\nNES: +1\nSMS: +0\nSNES: +0\nGBC: Austin Powers - Welcome to my Underground Lair! (USA)\nGBC: Driver - You are the Wheelman (USA) (En,Fr,De,Es,It)\nGBC: Survival Kids 2 - Dasshutsu!! Futago-Jima! (Japan) (SGB Enhanced) (GB Compatible)\nMD: Newman Haas IndyCar featuring Nigel Mansell (World)\nMD: WWF Raw (World)\nNDS: Das Weiss Doch Jedes Kind! (Germany)\nNDS: Sonic Rush Adventure (Europe) (En,Ja,Fr,De,Es,It)\nNDS: WWE SmackDown vs Raw 2010 featuring ECW (USA) (En,Fr,Es)\nNES: WWF Wrestlemania - Steel Cage Challenge (USA)"
+}

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 3,
+  "revision": 4,
   "enabled": true,
-  "title": "RetroVault Development Update",
-  "body": "The new automatic startup update checker is now being tested. Developer announcements and update notifications are part of the upcoming v1.25 release!"
+  "title": "v1.25 - Development Changelog",
+  "body": "INTERNAL TEST UPDATE\n\nWhat's new:\n\n- Developer announcements\n- Automatic startup update checks\n- Detailed update changelogs\n- Contact & Community menu\n- Email, GitHub and Discord QR codes\n- Dynamic Wi-Fi file transfer QR codes\n\nMore features are coming soon!"
 }

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 2,
+  "revision": 3,
   "enabled": true,
-  "title": "Announcement Test Successful!",
-  "body": "This message was published remotely through GitHub without installing a new VPK. RetroVault's announcement system is working!"
+  "title": "RetroVault Development Update",
+  "body": "The new automatic startup update checker is now being tested. Developer announcements and update notifications are part of the upcoming v1.25 release!"
 }

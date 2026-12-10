@@ -1,0 +1,847 @@
+name: RetroVault 1.25 Beta A - Startup updates
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retrovault-native-beta-a-updates
+  cancel-in-progress: false
+
+jobs:
+  native-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
+    steps:
+      - name: Fetch and verify original v1.24 source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence output
+          curl --fail --location --retry 3 \
+            'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' \
+            -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c | tee evidence/source-check.txt
+          unzip -q source.zip
+          test -f RetroVaultVita/CMakeLists.txt
+
+      - name: Apply versioned startup news source changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > ../evidence/startup-news.patch <<'RVNEWS_PATCH'
+          --- a/src/main.cpp
+          +++ b/src/main.cpp
+          @@ -32,6 +32,9 @@
+           #include "update.hpp"
+           #include "update_install.hpp"
+           #include "description_update.hpp"
+          +#include "startup_news.hpp"
+          +#include "update_worker.hpp"
+          +#include "online_http.hpp"
+           #include <atomic>
+           #include <exception>
+           #include <stdexcept>
+          @@ -171,7 +174,7 @@
+               bool charging=false;
+               std::string localClock="--:--";
+               bool modal=false;
+          -    enum class Action {Notice,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
+          +    enum class Action {Notice,StartupNews,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
+               size_t removalIndex=0;
+               int removalTab=0;
+               Action modalAction=Action::Notice;
+          @@ -1251,6 +1254,7 @@
+                       onlineCancelling=true;onlineWork.cancel();screen=Screen::Online;return;
+                   }
+                   stopTransfers();
+          +        stopNews(); // Cancel pending startup request before gameplay/exec.
+                   if(detailIndex>=lib.games.size())return;
+                   music.pause();
+                   const auto priorNavigation=navigation();
+          @@ -1304,7 +1308,9 @@
+                   else openModal(Action::Notice,tr("launch_failed"),tr(result.error.empty()?"player_load_failed_rom":result.error.c_str()),{tr("okay")});
+                   if(!profileRecorded)profileFailure("profile_stats_failed");
+               }
+          +    #include "startup_news_ui.inc"
+               void modalDraw() {
+          +        if(modalAction==Action::StartupNews){drawNews();return;}
+                   vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,99,848,345,17,panel());
+                   float y=wrap(83,135,modalTitle,790,21,ink(),3)+10;
+                   int bodyLines=std::max(1,int((365-y)/(size(17)+8)));
+          @@ -1314,6 +1320,7 @@
+               }
+               void modalAccept() {
+                   auto action=modalAction;int choice=modalChoice;int count=modalButtons.size();modal=false;
+          +        if(action==Action::StartupNews){dismissNews();return;}
+                   if(action==Action::Launch && choice<count-1)launch(choice==0);
+                   else if(action==Action::ConfirmDatabaseDownload && choice==1)confirmDatabaseDownload();
+                   else if(action==Action::ConfirmDatabaseApply && choice==1)confirmDatabaseApply();
+          @@ -1347,6 +1354,11 @@
+                   unsigned nav=pressed|repeat;
+                   if(workPurpose!=WorkPurpose::None){if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START))cancelMediaWork();return;}
+                   if(capture!=Capture::Closed){captureInput(pressed,pad.buttons);return;}
+          +        if(modal&&modalAction==Action::StartupNews){
+          +            if((nav|analogPulse)&SCE_CTRL_UP)newsScroll(-1);
+          +            if((nav|analogPulse)&SCE_CTRL_DOWN)newsScroll(1);
+          +            if(pressed&(SCE_CTRL_CROSS|SCE_CTRL_CIRCLE))dismissNews();return;
+          +        }
+                   if(modal){if((pressed&SCE_CTRL_CIRCLE)&&modalAction!=Action::LegalNotice)modal=false;if(nav&SCE_CTRL_LEFT)modalChoice=(modalChoice+int(modalButtons.size())-1)%modalButtons.size();if(nav&SCE_CTRL_RIGHT)modalChoice=(modalChoice+1)%modalButtons.size();if(pressed&SCE_CTRL_CROSS)modalAccept();return;}
+                   if(databaseUpdatesInput(pressed,nav,pad))return;
+                   if(updatesInput(pressed,nav,pad))return;
+          @@ -1561,7 +1573,7 @@
+                   for(int i=0;i<4;++i){std::string p="app0:/assets/fonts/"+std::string(names[i])+".ttf";fonts[i]=vita2d_load_font_file(p.c_str());}
+                   fallback=vita2d_load_default_pgf();logo=vita2d_load_PNG_file("app0:/assets/logo.png");
+               }
+          -    ~App() {finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
+          +    ~App() {stopNews();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
+               bool hasUpdateHandoff() const {return updateHandoff;}
+               bool wantsUpdateRecovery() const {return updateRecoveryHandoff;}
+               std::string updateDataRoot() const {return lib.root;}
+          @@ -1609,7 +1621,7 @@
+                   // No artificial minimum splash. Retain a short, completion-fenced fade.
+                   for(int i=0;i<6;++i){beginFrame();grid();vita2d_draw_rectangle(0,0,W,H,color(18,18,18,255-i*51));vita2d_end_drawing();vita2d_swap_buffers();}
+                   // One local health acknowledgement only AFTER the new grid was drawn.
+          -        // No startup check/download/install/restart is performed here.
+          +        // No automatic app/database download, install or restart is performed here.
+                   acknowledgeUpdateHealth();
+                   char boot[2048]={};sceAppMgrGetAppParam(boot);
+                   if(std::string(boot).find("param=settings")!=std::string::npos)openSettings();
+          @@ -1618,6 +1630,14 @@
+                   if(fastReturn){
+                       if(attempt.result.okay)notice(tr("play_time_measured"));
+                       if(!attempt.result.error.empty())openModal(Action::Notice,tr(attempt.result.okay?"okay":"launch_failed"),tr(attempt.result.error.c_str()),{tr("okay")});
+          +        }
+          +        // Never delay the first rendered library or interrupt a helper return.
+          +        if(!returned){
+          +#ifdef __vita__
+          +            if(wifi::platformSnapshot().state==wifi::State::Connected)startNews();
+          +#else
+          +            if(std::getenv("RV_PREVIEW_NEWS_FIXTURE"))startNews();
+          +#endif
+                   }
+                   bool legalNoticePending=!lib.settings.legalNoticeAccepted;
+                   while(running) {
+          @@ -1641,13 +1661,13 @@
+                       oldAnalogDirections=analogDirections;oldButtons=pad.buttons;
+                       // Completion is polled only on this main thread, never from drawing or emulation.
+                       if(transferSession)transferDirty=transferServer.takeCompleted()||transferDirty;
+          -            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();updateStorage();
+          +            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();pollNews();updateStorage();
+                       beginFrame();
+                       switch(screen){case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;}
+                       if(frame<toastUntil&&!toast.empty()){rounded(90,451,780,39,9,accent);text(107,477,toast,16,color(255,255,255),746);}
+                       if(workPurpose!=WorkPurpose::None)mediaLoading();if(modal)modalDraw();if(capture!=Capture::Closed)captureDraw();vita2d_end_drawing();vita2d_swap_buffers();
+                   }
+          -        finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
+          +        stopNews();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
+               }
+           };
+           
+          --- a/include/version.hpp
+          +++ b/include/version.hpp
+          @@ -1,6 +1,6 @@
+           #pragma once
+           // Private description-updater test build, based on repaired 1.23.
+           // Used directly by the UI and parsed by packaging/verification scripts.
+          -#define RV_VERSION "1.24"
+          -#define RV_APP_VERSION "01.24"
+          +#define RV_VERSION "1.25"
+          +#define RV_APP_VERSION "01.25"
+           #define RV_TITLE_ID "RETROVLT1"
+          --- /dev/null
+          +++ b/include/startup_news.hpp
+          @@ -0,0 +1,63 @@
+          +#pragma once
+          +// Read-only startup announcement feed. No account data, scripting or links.
+          +#include "json.hpp"
+          +#include <cstdint>
+          +#include <cstddef>
+          +#include <utility>
+          +#include <cstdio>
+          +#include <fstream>
+          +#include <string>
+          +
+          +namespace rv { namespace news {
+          +constexpr std::size_t MaxFeedBytes = 8192;
+          +constexpr uint32_t MaxRevision = 2147483647u;
+          +constexpr const char* FeedUrl = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/news/announcement.json";
+          +struct Message { uint32_t revision=0; bool enabled=false; std::string title,body; };
+          +inline bool safeText(const std::string& s, std::size_t limit, bool multiline) {
+          +    if(s.empty()||s.size()>limit||s.find_first_not_of(" \n") == std::string::npos) return false;
+          +    unsigned lines=1;
+          +    for(unsigned char c:s) {
+          +        if(c=='\n'&&multiline) { if(++lines>32) return false; continue; }
+          +        if(c<32||c==127) return false;
+          +    }
+          +    return true; // JSON parser validates UTF-8 before this check.
+          +}
+          +inline bool parse(const std::string& raw, Message& out) {
+          +    out={};
+          +    if(raw.empty()||raw.size()>MaxFeedBytes) return false;
+          +    try {
+          +        auto j=nlohmann::json::parse(raw);
+          +        if(!j.is_object()||j.size()!=5||!j.contains("schema")||!j["schema"].is_number_integer()||j["schema"]!=1||
+          +           !j.contains("revision")||!j["revision"].is_number_unsigned()||!j.contains("enabled")||!j["enabled"].is_boolean()||
+          +           !j.contains("title")||!j["title"].is_string()||!j.contains("body")||!j["body"].is_string()) return false;
+          +        auto revision=j["revision"].get<uint64_t>();
+          +        if(revision==0||revision>MaxRevision) return false;
+          +        Message m{static_cast<uint32_t>(revision),j["enabled"].get<bool>(),j["title"].get<std::string>(),j["body"].get<std::string>()};
+          +        if(m.enabled&&(!safeText(m.title,120,false)||!safeText(m.body,1600,true))) return false;
+          +        if(!m.enabled&&(m.title.size()>120||m.body.size()>1600)) return false;
+          +        out=std::move(m);return true;
+          +    } catch(...) {return false;}
+          +}
+          +inline bool shouldShow(const Message& m,uint32_t seen) {return m.enabled&&m.revision>seen;}
+          +inline uint32_t readSeen(const std::string& root) {
+          +    std::ifstream f(root+"/startup-news-seen.txt",std::ios::binary);
+          +    uint64_t n=0;unsigned digits=0;char c;
+          +    while(f.get(c)) {
+          +        if(c=='\n') {if(f.get(c))return 0;return digits?static_cast<uint32_t>(n):0;}
+          +        if(c<'0'||c>'9'||++digits>10)return 0;
+          +        n=n*10+unsigned(c-'0');if(n>MaxRevision)return 0;
+          +    }
+          +    return 0;
+          +}
+          +inline bool markSeen(const std::string& root,uint32_t revision) {
+          +    if(revision==0||revision>MaxRevision)return false;
+          +    if(revision<=readSeen(root))return true;
+          +    const auto path=root+"/startup-news-seen.txt",tmp=path+".tmp";
+          +    const auto data=std::to_string(revision)+"\n";
+          +    std::ofstream f(tmp,std::ios::binary|std::ios::trunc);
+          +    if(!f)return false;
+          +    f.write(data.data(),static_cast<std::streamsize>(data.size()));f.flush();f.close();
+          +    if(!f||std::rename(tmp.c_str(),path.c_str())!=0){std::remove(tmp.c_str());return false;}
+          +    return true;
+          +}
+          +} }
+          --- /dev/null
+          +++ b/src/startup_news_ui.inc
+          @@ -0,0 +1,73 @@
+          +    // One small HTTPS request per cold launch. No network or SQLite on the UI thread.
+          +    update::detail::Worker newsWorker;
+          +    std::atomic<bool> newsCancel{false},newsDone{false};
+          +    news::Message newsResult,newsPending;
+          +    bool newsStarted=false;
+          +    std::vector<std::string> newsLines;
+          +    int newsTop=0;
+          +    void startNews() {
+          +        if(newsStarted)return;
+          +        newsStarted=true;
+          +        std::string error;
+          +        if(!newsWorker.start([this]{
+          +            try {
+          +#ifdef __vita__
+          +                online::HttpRequest req;
+          +                req.url=news::FeedUrl;req.allowedHosts={"raw.githubusercontent.com"};
+          +                req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
+          +                req.maxBytes=news::MaxFeedBytes;req.timeoutMs=5000;req.maxRedirects=0;
+          +                const auto response=online::fetch(req,[this]{return newsCancel.load();});
+          +                if(response.ok&&response.httpStatus==200&&!newsCancel.load())
+          +                    news::parse(std::string(response.body.begin(),response.body.end()),newsResult);
+          +#else
+          +                // Host preview is offline unless explicitly given a local test fixture.
+          +                if(const char* fixture=std::getenv("RV_PREVIEW_NEWS_FIXTURE")) {
+          +                    std::ifstream f(fixture,std::ios::binary|std::ios::ate);
+          +                    const auto length=f.tellg();
+          +                    if(f&&length>0&&uint64_t(length)<=news::MaxFeedBytes){
+          +                        std::string bytes(size_t(length),'\0');f.seekg(0);
+          +                        if(f.read(&bytes[0],length))news::parse(bytes,newsResult);
+          +                    }
+          +                }
+          +#endif
+          +            }catch(...){newsResult={};}
+          +            newsDone.store(true,std::memory_order_release);
+          +        },error))newsDone.store(true,std::memory_order_release);
+          +    }
+          +    void stopNews() {
+          +        newsCancel.store(true);
+          +        std::string error;newsWorker.join(error);
+          +        newsStarted=false;newsDone=false;newsPending={};
+          +    }
+          +    void pollNews() {
+          +        if(newsStarted&&newsDone.load(std::memory_order_acquire)) {
+          +            std::string error;
+          +            if(!newsWorker.join(error))return;
+          +            newsStarted=false;newsDone=false;
+          +            if(news::shouldShow(newsResult,news::readSeen(lib.root)))newsPending=std::move(newsResult);
+          +        }
+          +        if(!newsPending.enabled||modal||capture!=Capture::Closed||workPurpose!=WorkPurpose::None||
+          +           screen!=Screen::Grid||onlineBusy()||updateBusy()||transferSession||touchDown||!lib.settings.legalNoticeAccepted)return;
+          +        const std::string combined=newsPending.title+"\n\n"+newsPending.body;
+          +        if(!help::wrapText(combined,780,[this](const std::string& s){return textWidth(s,size(17));},newsLines)){
+          +            newsPending={};return;
+          +        }
+          +        newsTop=0;
+          +        openModal(Action::StartupNews,localHelp({"Developer announcement","Mitteilung des Entwicklers","Aviso del desarrollador"}),"",
+          +                  {localHelp({"X: Close","X: Schließen","X: Cerrar"})});
+          +    }
+          +    int newsRows() const {return std::max(1,int(244/(size(17)+8)));}
+          +    void newsScroll(int delta) {newsTop=std::clamp(newsTop+delta,0,std::max(0,int(newsLines.size())-newsRows()));}
+          +    void drawNews() {
+          +        vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,74,848,396,17,panel());
+          +        text(83,116,modalTitle,21,cyan,790);
+          +        for(int i=0;i<newsRows()&&newsTop+i<int(newsLines.size());++i)
+          +            text(83,151+i*(size(17)+8),newsLines[size_t(newsTop+i)],17,ink(),780);
+          +        // Keep the standard modal button hit region; scroll with D-pad/stick.
+          +        rounded(83,382,240,42,8,accent);text(96,410,modalButtons[0],17,color(255,255,255),214);
+          +        if(int(newsLines.size())>newsRows())text(350,410,localHelp({"Up / Down to scroll","Hoch / Runter scrollen","Arriba / Abajo para leer"}),14,muted(),520);
+          +    }
+          +    void dismissNews() {
+          +        if(!news::markSeen(lib.root,newsPending.revision))notice(localHelp({"Could not save dismissed message","Meldung konnte nicht gespeichert werden","No se pudo guardar el aviso"}));
+          +        newsPending={};newsLines.clear();modal=false;
+          +    }
+          --- /dev/null
+          +++ b/tests/startup_news_test.cpp
+          @@ -0,0 +1,25 @@
+          +#include "startup_news.hpp"
+          +#include <cassert>
+          +#include <filesystem>
+          +#include <iostream>
+          +int main(int argc,char** argv){
+          +    using namespace rv::news;
+          +    assert(argc==2);const std::string root=argv[1];std::filesystem::create_directories(root);
+          +    Message m;
+          +    auto valid=R"({"schema":1,"revision":1,"enabled":true,"title":"RetroVault News","body":"Hallo\nHola"})";
+          +    assert(parse(valid,m)&&shouldShow(m,0));assert(!shouldShow(m,1));
+          +    assert(readSeen(root)==0);assert(markSeen(root,1));assert(readSeen(root)==1);
+          +    assert(markSeen(root,2)&&readSeen(root)==2);assert(markSeen(root,1)&&readSeen(root)==2);
+          +    assert(!markSeen(root,0));
+          +    assert(!parse("{}",m));assert(!parse(std::string(8193,'a'),m));
+          +    assert(!parse(R"({"schema":1,"revision":-1,"enabled":true,"title":"a","body":"b"})",m));
+          +    assert(!parse(R"({"schema":1,"revision":3,"enabled":true,"title":"a","body":"\u0000"})",m));
+          +    assert(!parse(R"({"schema":1,"revision":3,"enabled":true,"title":"a","body":"   "})",m));
+          +    assert(parse(R"({"schema":1,"revision":3,"enabled":false,"title":"","body":""})",m)&&!shouldShow(m,2));
+          +    auto j=nlohmann::json::parse(valid);j["body"]=std::string(1601,'x');assert(!parse(j.dump(),m));
+          +    j["body"]="Grüße, Español";j["revision"]=3;assert(parse(j.dump(),m)&&shouldShow(m,readSeen(root)));
+          +    j["schema"]=2;assert(!parse(j.dump(),m));
+          +    {std::ofstream f(root+"/startup-news-seen.txt");f<<"999999999999999\n";}assert(readSeen(root)==0);
+          +    std::filesystem::remove(root+"/startup-news-seen.txt");
+          +    std::cout<<"Startup news feed validation, dismissal and revision tests passed\n";
+          +}
+          RVNEWS_PATCH
+          git apply --check ../evidence/startup-news.patch
+          git apply ../evidence/startup-news.patch
+
+      - name: Apply cumulative startup update notification changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > ../evidence/startup-updates.patch <<'RVUPDATES_PATCH'
+          --- a/include/model.hpp
+          +++ b/include/model.hpp
+          @@ -87,6 +87,9 @@
+               // Separate optional-pack status: missing DB does not make old JSON/ROM operations fail.
+               // Present this alongside warning in the frontend. Never contains untrusted DB text.
+               std::string catalogWarning;
+          +    // UI-owner snapshot from the same existing enrichment pass; no second SQLite scan at startup.
+          +    uint64_t activeDescriptionRevision = 0;
+          +    std::string activeDescriptionDiagnostic;
+           
+               explicit Library(std::string rootPath);
+               // Creates folders/default files and loads persisted data, but never scans ROM folders.
+          --- a/src/model.cpp
+          +++ b/src/model.cpp
+          @@ -602,6 +602,8 @@
+               Catalog catalog(root);
+               offline::CatalogSupplement supplement;
+               descriptions::Reader descriptionPack(root);
+          +    activeDescriptionRevision = descriptionPack.info().revision;
+          +    activeDescriptionDiagnostic = descriptionPack.diagnostic();
+               catalogWarning = catalog.diagnostic();
+               std::vector<Game> found;
+               const int64_t now = static_cast<int64_t>(std::time(nullptr));
+          @@ -982,6 +984,8 @@
+               Catalog catalog(root);
+               offline::CatalogSupplement supplement;
+               descriptions::Reader descriptionPack(root);
+          +    activeDescriptionRevision = descriptionPack.info().revision;
+          +    activeDescriptionDiagnostic = descriptionPack.diagnostic();
+               catalogWarning = catalog.diagnostic();
+               for (Game& game : games) {
+                   const auto entry = metadata.find(game.id);
+          --- a/src/main.cpp
+          +++ b/src/main.cpp
+          @@ -33,6 +33,7 @@
+           #include "update_install.hpp"
+           #include "description_update.hpp"
+           #include "startup_news.hpp"
+          +#include "startup_updates.hpp"
+           #include "update_worker.hpp"
+           #include "online_http.hpp"
+           #include <atomic>
+          @@ -174,7 +175,7 @@
+               bool charging=false;
+               std::string localClock="--:--";
+               bool modal=false;
+          -    enum class Action {Notice,StartupNews,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
+          +    enum class Action {Notice,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply};
+               size_t removalIndex=0;
+               int removalTab=0;
+               Action modalAction=Action::Notice;
+          @@ -1254,7 +1255,7 @@
+                       onlineCancelling=true;onlineWork.cancel();screen=Screen::Online;return;
+                   }
+                   stopTransfers();
+          -        stopNews(); // Cancel pending startup request before gameplay/exec.
+          +        stopNews();stopStartupChecks(); // Cancel pending read-only startup requests before gameplay/exec.
+                   if(detailIndex>=lib.games.size())return;
+                   music.pause();
+                   const auto priorNavigation=navigation();
+          @@ -1309,8 +1310,9 @@
+                   if(!profileRecorded)profileFailure("profile_stats_failed");
+               }
+               #include "startup_news_ui.inc"
+          +    #include "startup_updates_ui.inc"
+               void modalDraw() {
+          -        if(modalAction==Action::StartupNews){drawNews();return;}
+          +        if(modalAction==Action::StartupNews||modalAction==Action::StartupUpdate){drawNews();return;}
+                   vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,99,848,345,17,panel());
+                   float y=wrap(83,135,modalTitle,790,21,ink(),3)+10;
+                   int bodyLines=std::max(1,int((365-y)/(size(17)+8)));
+          @@ -1321,6 +1323,7 @@
+               void modalAccept() {
+                   auto action=modalAction;int choice=modalChoice;int count=modalButtons.size();modal=false;
+                   if(action==Action::StartupNews){dismissNews();return;}
+          +        if(action==Action::StartupUpdate){dismissStartupUpdate();return;}
+                   if(action==Action::Launch && choice<count-1)launch(choice==0);
+                   else if(action==Action::ConfirmDatabaseDownload && choice==1)confirmDatabaseDownload();
+                   else if(action==Action::ConfirmDatabaseApply && choice==1)confirmDatabaseApply();
+          @@ -1354,10 +1357,10 @@
+                   unsigned nav=pressed|repeat;
+                   if(workPurpose!=WorkPurpose::None){if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START))cancelMediaWork();return;}
+                   if(capture!=Capture::Closed){captureInput(pressed,pad.buttons);return;}
+          -        if(modal&&modalAction==Action::StartupNews){
+          +        if(modal&&(modalAction==Action::StartupNews||modalAction==Action::StartupUpdate)){
+                       if((nav|analogPulse)&SCE_CTRL_UP)newsScroll(-1);
+                       if((nav|analogPulse)&SCE_CTRL_DOWN)newsScroll(1);
+          -            if(pressed&(SCE_CTRL_CROSS|SCE_CTRL_CIRCLE))dismissNews();return;
+          +            if(pressed&(SCE_CTRL_CROSS|SCE_CTRL_CIRCLE)){if(modalAction==Action::StartupNews)dismissNews();else dismissStartupUpdate();}return;
+                   }
+                   if(modal){if((pressed&SCE_CTRL_CIRCLE)&&modalAction!=Action::LegalNotice)modal=false;if(nav&SCE_CTRL_LEFT)modalChoice=(modalChoice+int(modalButtons.size())-1)%modalButtons.size();if(nav&SCE_CTRL_RIGHT)modalChoice=(modalChoice+1)%modalButtons.size();if(pressed&SCE_CTRL_CROSS)modalAccept();return;}
+                   if(databaseUpdatesInput(pressed,nav,pad))return;
+          @@ -1573,7 +1576,7 @@
+                   for(int i=0;i<4;++i){std::string p="app0:/assets/fonts/"+std::string(names[i])+".ttf";fonts[i]=vita2d_load_font_file(p.c_str());}
+                   fallback=vita2d_load_default_pgf();logo=vita2d_load_PNG_file("app0:/assets/logo.png");
+               }
+          -    ~App() {stopNews();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
+          +    ~App() {stopNews();stopStartupChecks();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
+               bool hasUpdateHandoff() const {return updateHandoff;}
+               bool wantsUpdateRecovery() const {return updateRecoveryHandoff;}
+               std::string updateDataRoot() const {return lib.root;}
+          @@ -1634,9 +1637,9 @@
+                   // Never delay the first rendered library or interrupt a helper return.
+                   if(!returned){
+           #ifdef __vita__
+          -            if(wifi::platformSnapshot().state==wifi::State::Connected)startNews();
+          +            startStartupChecks(wifi::platformSnapshot().state==wifi::State::Connected);
+           #else
+          -            if(std::getenv("RV_PREVIEW_NEWS_FIXTURE"))startNews();
+          +            if(std::getenv("RV_PREVIEW_NEWS_FIXTURE")||std::getenv("RV_PREVIEW_UPDATE_FIXTURE")||std::getenv("RV_PREVIEW_DATABASE_MANIFEST"))startStartupChecks(true);
+           #endif
+                   }
+                   bool legalNoticePending=!lib.settings.legalNoticeAccepted;
+          @@ -1661,13 +1664,14 @@
+                       oldAnalogDirections=analogDirections;oldButtons=pad.buttons;
+                       // Completion is polled only on this main thread, never from drawing or emulation.
+                       if(transferSession)transferDirty=transferServer.takeCompleted()||transferDirty;
+          -            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();pollNews();updateStorage();
+          +            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();input(pressed,repeat,pad,analogPulse);touch();pollNews();pollStartupChecks();updateStorage();
+                       beginFrame();
+                       switch(screen){case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;}
+                       if(frame<toastUntil&&!toast.empty()){rounded(90,451,780,39,9,accent);text(107,477,toast,16,color(255,255,255),746);}
+          +            drawStartupCheckStatus();
+                       if(workPurpose!=WorkPurpose::None)mediaLoading();if(modal)modalDraw();if(capture!=Capture::Closed)captureDraw();vita2d_end_drawing();vita2d_swap_buffers();
+                   }
+          -        stopNews();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
+          +        stopNews();stopStartupChecks();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
+               }
+           };
+           
+          --- a/src/startup_news_ui.inc
+          +++ b/src/startup_news_ui.inc
+          @@ -1,4 +1,4 @@
+          -    // One small HTTPS request per cold launch. No network or SQLite on the UI thread.
+          +    // Bounded read-only HTTPS attempts per cold launch. No network or SQLite on the UI thread.
+               update::detail::Worker newsWorker;
+               std::atomic<bool> newsCancel{false},newsDone{false};
+               news::Message newsResult,newsPending;
+          @@ -13,12 +13,17 @@
+                       try {
+           #ifdef __vita__
+                           online::HttpRequest req;
+          -                req.url=news::FeedUrl;req.allowedHosts={"raw.githubusercontent.com"};
+          +                req.allowedHosts={"raw.githubusercontent.com"};
+                           req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
+                           req.maxBytes=news::MaxFeedBytes;req.timeoutMs=5000;req.maxRedirects=0;
+          -                const auto response=online::fetch(req,[this]{return newsCancel.load();});
+          -                if(response.ok&&response.httpStatus==200&&!newsCancel.load())
+          -                    news::parse(std::string(response.body.begin(),response.body.end()),newsResult);
+          +                for(int attempt=0;attempt<2&&!newsCancel.load();++attempt){
+          +                    // A public timestamp is only a cache hint, never a user/device identifier.
+          +                    req.url=std::string(news::FeedUrl)+"?rv_check="+std::to_string(std::time(nullptr))+"-"+std::to_string(attempt);
+          +                    const auto response=online::fetch(req,[this]{return newsCancel.load();});
+          +                    if(response.ok&&response.httpStatus==200&&response.finalUrl==req.url&&
+          +                       !newsCancel.load()&&news::parse(std::string(response.body.begin(),response.body.end()),newsResult))break;
+          +                    if(response.httpStatus==404||response.httpStatus==403||response.httpStatus==429||response.cancelled)break;
+          +                }
+           #else
+                           // Host preview is offline unless explicitly given a local test fixture.
+                           if(const char* fixture=std::getenv("RV_PREVIEW_NEWS_FIXTURE")) {
+          @@ -60,7 +65,7 @@
+               void newsScroll(int delta) {newsTop=std::clamp(newsTop+delta,0,std::max(0,int(newsLines.size())-newsRows()));}
+               void drawNews() {
+                   vita2d_draw_rectangle(0,0,W,H,color(0,0,0,175));rounded(56,74,848,396,17,panel());
+          -        text(83,116,modalTitle,21,cyan,790);
+          +        updateFitText(83,116,modalTitle,21,cyan,790);
+                   for(int i=0;i<newsRows()&&newsTop+i<int(newsLines.size());++i)
+                       text(83,151+i*(size(17)+8),newsLines[size_t(newsTop+i)],17,ink(),780);
+                   // Keep the standard modal button hit region; scroll with D-pad/stick.
+          --- /dev/null
+          +++ b/include/startup_updates.hpp
+          @@ -0,0 +1,21 @@
+          +#pragma once
+          +// Read-only startup summary. Download/apply is exclusively the existing Settings flow.
+          +#include "update.hpp"
+          +#include "description_update.hpp"
+          +namespace rv { namespace startup_updates {
+          +enum class Result { Unknown, Current, Available };
+          +inline Result classify(const update::Status& s) {
+          +    if(!s.done||s.running)return Result::Unknown;
+          +    if(s.phase==update::Phase::Available&&!s.release.version.empty())return Result::Available;
+          +    if(s.phase==update::Phase::Current&&!s.release.version.empty())return Result::Current;
+          +    return Result::Unknown; // No eligible release / malformed response is not proof of being up to date.
+          +}
+          +inline Result classify(const descriptions::Status& s) {
+          +    if(!s.done||s.running||!s.manifest.pack.revision)return Result::Unknown;
+          +    if(s.phase==descriptions::Phase::Available)return Result::Available;
+          +    if(s.phase==descriptions::Phase::Current)return Result::Current;
+          +    return Result::Unknown;
+          +}
+          +inline bool allCurrent(Result app,Result data) {return app==Result::Current&&data==Result::Current;}
+          +inline bool anyUnknown(Result app,Result data) {return app==Result::Unknown||data==Result::Unknown;}
+          +} }
+          --- /dev/null
+          +++ b/src/startup_updates_ui.inc
+          @@ -0,0 +1,131 @@
+          +    // Independent check-only workers, never reused for downloading or applying.
+          +    // Run sequentially after news to avoid competing for the HTTPS transport.
+          +#if defined(RV_HOST_PREVIEW) && !defined(__vita__)
+          +    update::UpdateWork startupAppWork{previewUpdateFetch()};
+          +    descriptions::Work startupDataWork{previewDatabaseFetch()};
+          +#else
+          +    update::UpdateWork startupAppWork;
+          +    descriptions::Work startupDataWork;
+          +#endif
+          +    enum class StartupCheckStage { Idle, News, Data, App, Complete, Offline };
+          +    StartupCheckStage startupStage=StartupCheckStage::Idle;
+          +    startup_updates::Result startupAppResult=startup_updates::Result::Unknown;
+          +    startup_updates::Result startupDataResult=startup_updates::Result::Unknown;
+          +    update::Status startupAppStatus;
+          +    descriptions::Status startupDataStatus;
+          +    bool startupAppRunning=false,startupDataRunning=false;
+          +    bool startupAppPending=false,startupDataPending=false;
+          +    uint64_t startupResultUntil=0;
+          +    void startStartupChecks(bool connected) {
+          +        if(startupStage!=StartupCheckStage::Idle)return;
+          +        if(!connected){startupStage=StartupCheckStage::Offline;startupResultUntil=frame+180;return;}
+          +        startupStage=StartupCheckStage::News;
+          +        startNews();
+          +    }
+          +    void stopStartupChecks() {
+          +        if(startupDataRunning){startupDataWork.cancel();startupDataWork.finish();startupDataRunning=false;}
+          +        if(startupAppRunning){startupAppWork.cancel();startupAppWork.finish();startupAppRunning=false;}
+          +        startupStage=StartupCheckStage::Idle;startupAppPending=false;startupDataPending=false;startupResultUntil=0;
+          +    }
+          +    bool startupCanCheck() const {
+          +        return screen==Screen::Grid&&capture==Capture::Closed&&workPurpose==WorkPurpose::None&&
+          +            !onlineBusy()&&!updateBusy()&&!transferSession&&lib.settings.legalNoticeAccepted;
+          +    }
+          +    bool startupGridIdle() const {return startupCanCheck()&&!modal&&!touchDown;}
+          +    void startStartupApp() {
+          +        startupStage=StartupCheckStage::App;
+          +        startupAppRunning=startupAppWork.startCheck(lib.root,RV_VERSION);
+          +        if(!startupAppRunning){startupAppStatus=startupAppWork.status();finishStartupChecks();}
+          +    }
+          +    void finishStartupChecks() {
+          +        startupAppResult=startup_updates::classify(startupAppStatus);
+          +        startupAppPending=startupAppResult==startup_updates::Result::Available;
+          +        startupStage=StartupCheckStage::Complete;
+          +        startupResultUntil=frame+210;
+          +    }
+          +    void pollStartupChecks() {
+          +        using R=startup_updates::Result;
+          +        // A manual network task always has priority over the passive check.
+          +        if(startupStage==StartupCheckStage::Idle||startupStage==StartupCheckStage::Offline)return;
+          +        if((startupAppRunning||startupDataRunning)&&(onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None)){
+          +            if(startupAppRunning)startupAppWork.cancel();
+          +            if(startupDataRunning)startupDataWork.cancel();
+          +        }
+          +        if(startupStage==StartupCheckStage::News&&!newsStarted&&startupCanCheck()){
+          +            startupStage=StartupCheckStage::Data;
+          +            // Use the already validated UI-owner snapshot; never call SQLite from a worker.
+          +            if(lib.activeDescriptionRevision||lib.activeDescriptionDiagnostic.empty())
+          +                startupDataRunning=startupDataWork.startCheck(lib.root,RV_VERSION,lib.activeDescriptionRevision);
+          +            if(!startupDataRunning){startupDataStatus=startupDataWork.status();startStartupApp();}
+          +        }
+          +        if(startupStage==StartupCheckStage::Data&&startupDataRunning){
+          +            const auto s=startupDataWork.status();
+          +            if(s.done){startupDataWork.finish();startupDataRunning=false;startupDataStatus=startupDataWork.status();
+          +                startupDataResult=startup_updates::classify(startupDataStatus);
+          +                startupDataPending=startupDataResult==R::Available;}
+          +        }
+          +        // Show each available result as soon as the grid is free, even if the other check is pending.
+          +        if(startupDataPending&&startupDataStatus.manifest.pack.revision<=lib.activeDescriptionRevision)startupDataPending=false;
+          +        if(startupGridIdle()&&(startupDataPending||startupAppPending)){
+          +            const bool app=startupAppPending;
+          +            if(app)startupAppPending=false;else startupDataPending=false;
+          +            showStartupUpdate(app);
+          +        }
+          +        if(startupStage==StartupCheckStage::Data&&!startupDataRunning&&startupCanCheck())startStartupApp();
+          +        if(startupStage==StartupCheckStage::App&&startupAppRunning){
+          +            const auto s=startupAppWork.status();
+          +            if(s.done){startupAppWork.finish();startupAppRunning=false;startupAppStatus=startupAppWork.status();finishStartupChecks();}
+          +        }
+          +    }
+          +    void showStartupUpdate(bool app) {
+          +        std::string header,notes,heading;
+          +        const auto installed=updateLocal("Installed: ","Installiert: ","Instalado: ");
+          +        const auto available=updateLocal("Available: ","Verfügbar: ","Disponible: ");
+          +        const auto path=updateLocal("Settings > ","Einstellungen > ","Ajustes > ")+localHelp(help::CategoryTitles[help::OnlineFiles])+" > ";
+          +        if(app){
+          +            heading=updateLocal("New application update available!","Neues App-Update verfügbar!","¡Nueva actualización de la app!");
+          +            const auto& rel=startupAppStatus.release;
+          +            header=installed+RV_VERSION+"   /   "+available+rel.version+"\n"+bytes(rel.size)+"\n"+path+localHelp(help::CheckUpdatesLabel);
+          +            notes=rel.changelog;
+          +        }else{
+          +            heading=updateLocal("New description database available!","Neue Beschreibungsdatenbank verfügbar!","¡Nueva base de descripciones!");
+          +            const auto& m=startupDataStatus.manifest;
+          +            header=installed+std::to_string(lib.activeDescriptionRevision)+"   /   "+available+std::to_string(m.pack.revision)+"\n"+
+          +                updateLocal("Total entries in pack: ","Einträge im Paket: ","Entradas totales del paquete: ")+std::to_string(m.pack.descriptionCount)+"   /   "+bytes(m.pack.bytes)+"\n"+path+localHelp(help::UpdateDatabaseLabel);
+          +            notes=m.changelog;
+          +        }
+          +        // Wrap summary separately from bounded changelog to retain all published text,
+          +        // including the API parser's 16 KiB maximum (header must not consume that limit).
+          +        const auto measure=[this](const std::string& s){return textWidth(s,size(17));};
+          +        if(!help::wrapText(header,780,measure,newsLines))return;
+          +        std::vector<std::string> wrapped;
+          +        if(notes.empty())notes=updateLocal("No changelog provided. See the update screen.","Kein Änderungsprotokoll. Siehe Update-Menü.","Sin notas de cambios. Consulta el menú de actualización.");
+          +        if(!help::wrapText(notes,780,measure,wrapped))wrapped={updateLocal("Changelog too long to display. See the update screen.","Änderungsprotokoll zu lang. Siehe Update-Menü.","Notas demasiado largas. Consulta el menú de actualización.")};
+          +        newsLines.emplace_back();
+          +        newsLines.push_back(updateLocal("Changelog:","Änderungsprotokoll:","Cambios:"));
+          +        newsLines.insert(newsLines.end(),wrapped.begin(),wrapped.end());
+          +        newsTop=0;
+          +        openModal(Action::StartupUpdate,heading,"",{updateLocal("X: Close","X: Schließen","X: Cerrar")});
+          +    }
+          +    void dismissStartupUpdate() {newsLines.clear();newsTop=0;modal=false;}
+          +    void drawStartupCheckStatus() {
+          +        if(screen!=Screen::Grid||modal||capture!=Capture::Closed||workPurpose!=WorkPurpose::None||
+          +            startupStage==StartupCheckStage::Idle||(!toast.empty()&&frame<toastUntil))return;
+          +        std::string status;
+          +        switch(startupStage){
+          +        case StartupCheckStage::News:status=updateLocal("Checking developer announcements...","Suche nach Mitteilungen...","Buscando avisos del desarrollador...");break;
+          +        case StartupCheckStage::Data:status=updateLocal("Checking description database updates...","Suche nach Datenbank-Updates...","Buscando actualizaciones de descripciones...");break;
+          +        case StartupCheckStage::App:status=updateLocal("Checking for application updates...","Suche nach App-Updates...","Buscando actualizaciones de la app...");break;
+          +        case StartupCheckStage::Offline:
+          +            if(frame<startupResultUntil)status=updateLocal("Offline - update check skipped","Offline - Update-Prüfung übersprungen","Sin conexión - comprobación omitida");break;
+          +        case StartupCheckStage::Complete:
+          +            if(frame>=startupResultUntil)return;
+          +            if(startup_updates::allCurrent(startupAppResult,startupDataResult))
+          +                status=updateLocal("No newer app or description database found","Keine neuere App oder Datenbank gefunden","No se encontró una app o base más reciente");
+          +            else if(startup_updates::anyUnknown(startupAppResult,startupDataResult))
+          +                status=updateLocal("Some update checks unavailable - retry in Settings","Update-Prüfung unvollständig - Einstellungen","Comprobación incompleta - reintenta en Ajustes");
+          +            else status=updateLocal("Updates available - see Settings","Updates verfügbar - siehe Einstellungen","Actualizaciones disponibles - consulta Ajustes");break;
+          +        default:break;
+          +        }
+          +        if(!status.empty()){rounded(90,451,780,39,9,accent);updateFitText(107,477,status,16,color(255,255,255),746);}
+          +    }
+          --- /dev/null
+          +++ b/tests/startup_updates_test.cpp
+          @@ -0,0 +1,33 @@
+          +#include "startup_updates.hpp"
+          +#include <cassert>
+          +#include <iostream>
+          +using namespace rv;
+          +using startup_updates::Result;
+          +int main() {
+          +    update::Status app;
+          +    descriptions::Status data;
+          +    assert(startup_updates::classify(app)==Result::Unknown);
+          +    assert(startup_updates::classify(data)==Result::Unknown);
+          +    app.done=true; app.phase=update::Phase::Current;
+          +    assert(startup_updates::classify(app)==Result::Unknown);
+          +    app.release.version="1.24";
+          +    assert(startup_updates::classify(app)==Result::Current);
+          +    data.done=true; data.phase=descriptions::Phase::Current;
+          +    assert(startup_updates::classify(data)==Result::Unknown);
+          +    data.manifest.pack.revision=14;
+          +    assert(startup_updates::allCurrent(startup_updates::classify(app),startup_updates::classify(data)));
+          +    data.phase=descriptions::Phase::Available;
+          +    assert(startup_updates::classify(data)==Result::Available);
+          +    assert(!startup_updates::allCurrent(startup_updates::classify(app),startup_updates::classify(data)));
+          +    app.release.version="1.26"; app.phase=update::Phase::Available;
+          +    assert(startup_updates::classify(app)==Result::Available);
+          +    app.phase=update::Phase::Error; data.phase=descriptions::Phase::Error;
+          +    assert(startup_updates::anyUnknown(startup_updates::classify(app),startup_updates::classify(data)));
+          +    app.phase=update::Phase::Cancelled; data.phase=descriptions::Phase::Cancelled;
+          +    assert(startup_updates::classify(app)==Result::Unknown && startup_updates::classify(data)==Result::Unknown);
+          +    app.running=true; app.phase=update::Phase::Available;
+          +    assert(startup_updates::classify(app)==Result::Unknown);
+          +    data.running=true; data.phase=descriptions::Phase::Available;
+          +    assert(startup_updates::classify(data)==Result::Unknown);
+          +    std::cout << "Startup status tests passed: available/current/unknown, cancellation, invalid and in-progress results\n";
+          +}
+          --- /dev/null
+          +++ b/tests/startup_updates_source_test.py
+          @@ -0,0 +1,20 @@
+          +from pathlib import Path
+          +r=Path(__file__).resolve().parents[1]
+          +main=(r/'src/main.cpp').read_text()
+          +ui=(r/'src/startup_updates_ui.inc').read_text()
+          +news=(r/'src/startup_news_ui.inc').read_text()
+          +model=(r/'src/model.cpp').read_text()
+          +assert 'if(!returned)' in main and 'startStartupChecks(wifi::platformSnapshot().state==wifi::State::Connected)' in main
+          +assert 'pollNews();pollStartupChecks()' in main
+          +assert main.count('stopNews();stopStartupChecks();')==3
+          +assert 'startupAppWork.startCheck' in ui and 'startupDataWork.startCheck' in ui
+          +for forbidden in ['startDownload(', 'publishPack(', 'prepareInstall(', 'installedInfo(', 'online::fetch(']:
+          +    assert forbidden not in ui, forbidden
+          +assert model.count('activeDescriptionRevision = descriptionPack.info().revision;')==2
+          +assert 'startupGridIdle()' in ui and 'newsStarted' in ui
+          +assert 'notes=m.changelog' in ui and 'notes=rel.changelog' in ui
+          +assert 'startup_updates::allCurrent' in ui and 'startup_updates::anyUnknown' in ui
+          +assert 'modalAction==Action::StartupUpdate' in main and 'dismissStartupUpdate()' in main
+          +assert 'news::markSeen' in news and 'attempt<2' in news
+          +assert 'response.finalUrl==req.url' in news
+          +print('Startup update source contracts passed (read-only checks, existing news, UI owner snapshot, cancellation, changelog and offline wiring)')
+          RVUPDATES_PATCH
+          git apply --check ../evidence/startup-updates.patch
+          git apply ../evidence/startup-updates.patch
+
+      - name: Install host and LLVM 21 tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 \
+            libssl-dev libclang-18-dev ca-certificates gnupg
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          ln -s "$(command -v clang-format-21)" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W clang-21 llvm-21 lld-21 clang-format-21 libclang-18-dev > evidence/llvm-packages.txt
+
+      - name: Run startup news and update host checks
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iinclude tests/startup_news_test.cpp -o "$RUNNER_TEMP/rv-news-test"
+          "$RUNNER_TEMP/rv-news-test" "$RUNNER_TEMP/rv-news-state" | tee ../evidence/news-tests.log
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iinclude tests/startup_updates_test.cpp -o "$RUNNER_TEMP/rv-startup-updates-test"
+          "$RUNNER_TEMP/rv-startup-updates-test" | tee ../evidence/startup-updates-tests.log
+          python3 tests/startup_updates_source_test.py | tee ../evidence/startup-updates-contract.log
+          g++ -std=c++17 -fsyntax-only -Iinclude src/model.cpp 2>&1 | tee ../evidence/model-syntax.log
+          python3 tests/startup_source_contract_test.py | tee ../evidence/startup-contract.log
+          python3 tests/browsing_performance_source_test.py | tee ../evidence/browsing-contract.log
+          g++ -DRV_HOST_PREVIEW -DRV_ONLINE_WORK_TESTING -DRV_DESCRIPTION_UPDATE_TESTING -std=c++17 -fsyntax-only -Itools/host-preview/include -Iinclude src/main.cpp 2>&1 | tee ../evidence/news-ui-syntax.log
+
+      - name: Install VitaSDK 2026.08
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+
+      - name: Install Vita libraries and record toolchain
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+
+      - name: Install pinned Rust and cargo-vita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+
+      - name: Build Nintendo DS helper from source
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+
+      - name: Compile native app and all remaining cores
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+
+      - name: Verify complete native VPK
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          # Preserve the old release pin for historical checks, but explicitly
+          # compare a fresh build against its independently built DS helper.
+          /usr/bin/python3 - <<'PY' 2>&1 | tee ../evidence/verifier-patch.log
+          from pathlib import Path
+          p = Path("tools/verify_online_release.py")
+          text = p.read_text()
+          def replace_once(old, new):
+              global text
+              if text.count(old) != 1:
+                  raise SystemExit("Unexpected verifier source; refusing patch")
+              text = text.replace(old, new, 1)
+          replace_once("    args = parser.parse_args()", "    parser.add_argument('--ds-helper', type=Path, help='Fresh independently built DS SELF')\n    args = parser.parse_args()\n    expected_ds_sha = DS_SHA256\n    if args.ds_helper is not None:\n        helper = args.ds_helper.read_bytes()\n        if len(helper) < 256 or helper[:4] != b'SCE\\x00':\n            raise ValueError('Fresh DS helper is not a valid SELF header')\n        expected_ds_sha = digest(helper)")
+          replace_once('if digest(package.read("player_nds.self")) != DS_SHA256:', 'if digest(package.read("player_nds.self")) != expected_ds_sha:')
+          replace_once('The unchanged source-built DS helper was unexpectedly replaced', 'Packaged DS helper differs from expected build input')
+          compile(text, str(p), 'exec')
+          p.write_text(text)
+          print('Updated verifier to support independent DS helper comparison.')
+          PY
+          sha256sum build-ds/player_nds.self | tee ../evidence/fresh-ds-sha256.txt
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds 2>&1 | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self 2>&1 | tee ../evidence/online-verification.json
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVault-1.25-betaA-updates-test.vpk
+          cp ../evidence/startup-news.patch ../evidence/startup-updates.patch ../output/
+          (cd ../output && sha256sum RetroVault-1.25-betaA-updates-test.vpk startup-news.patch startup-updates.patch > SHA256SUMS.txt)
+
+      - name: Upload verified test VPK (not a public release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.25-betaA-updates-test-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Retain native build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.25-betaA-updates-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+            RetroVaultVita/build-vita-clean/CMakeCache.txt
+          retention-days: 7
+          if-no-files-found: warn

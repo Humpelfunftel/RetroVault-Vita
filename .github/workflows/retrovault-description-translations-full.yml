@@ -1,0 +1,286 @@
+name: RetroVault - Full description translations
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: "All-authorized includes all 6630 records; documented-rights excludes unresolved source rights"
+        type: choice
+        options:
+          - documented-rights
+          - all-authorized
+        default: documented-rights
+      confirm_remaining_rights:
+        description: "I have verified translation and artifact distribution rights for the remaining GameTDB and unknown-source texts"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: retrovault-translation-generation
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check scope authorization
+        env:
+          SCOPE: ${{ inputs.scope }}
+          CONFIRMED: ${{ inputs.confirm_remaining_rights }}
+        run: |
+          if [ "$SCOPE" = all-authorized ] && [ "$CONFIRMED" != true ]; then
+            echo "Full scope requires confirmation of remaining source rights." >&2
+            exit 1
+          fi
+      - name: Fetch and verify inputs
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c
+          unzip -q source.zip 'RetroVaultVita/database/catalog.sqlite' 'RetroVaultVita/database/description-sources.jsonl' 'RetroVaultVita/database/LICENSE-CC-BY-SA-4.0.txt'
+          curl -fL --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-8/RetroVault-descriptions-r14.sqlite' -o r14.sqlite
+          echo '2c7b18a7856505402fe75e62cbfe606c84943896fb9ea67a23bf19369dcaec9b  r14.sqlite' | sha256sum -c
+          curl -fL --retry 3 "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/${GITHUB_SHA}/RetroVault-translations-private-test.zip" -o previous.zip
+          echo '1c7c8f270950c77b24c4ce38e4516e64c0630fb5f427c465b822ffe005943bca  previous.zip' | sha256sum -c
+          unzip -q previous.zip translations-test.sqlite
+      - name: Prepare deduplicated translation work
+        env:
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cat > work/generate.py <<'RV_TRANSLATE_PY'
+          import sys, pathlib, sqlite3, hashlib, json, collections, re, time
+          ROOT=pathlib.Path('.')
+          LANGS=('en','de','es')
+          MODEL='facebook/m2m100_418M'
+          REV='55c2e61bbf05dfb8d7abccdc3fae6fc8512fd636'
+          CAT='024113b44e5d4e207451543ba558b3bba02e2bd98847489c2b100c8be2f27391'
+          R14='2c7b18a7856505402fe75e62cbfe606c84943896fb9ea67a23bf19369dcaec9b'
+          SHARDS=16
+
+          def digest(s): return hashlib.sha256(s.encode('utf-8')).hexdigest()
+          def filehash(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          def write(p,x): pathlib.Path(p).write_text(json.dumps(x,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          def read(p): return json.loads(pathlib.Path(p).read_text(encoding='utf-8'))
+          def prepare(db,pack,scope,out,seed):
+              db=pathlib.Path(db); pack=pathlib.Path(pack); out=pathlib.Path(out); out.mkdir(parents=True,exist_ok=True)
+              assert filehash(db/'catalog.sqlite')==CAT and filehash(pack)==R14
+              c=sqlite3.connect(db/'catalog.sqlite'); c.execute('ATTACH DATABASE ? AS r',(str(pack),))
+              assert c.execute('PRAGMA main.quick_check').fetchone()==('ok',) and c.execute('PRAGMA r.quick_check').fetchone()==('ok',)
+              originals=[]; third=[]; prov=collections.defaultdict(list)
+              for line in (db/'description-sources.jsonl').read_text(encoding='utf-8').splitlines():
+                  x=json.loads(line)
+                  if 'description' in x.get('applied_fields',[]) and x.get('description'):
+                      prov[x['console'],x['id'],digest(x['description'])].append({k:v for k,v in x.items() if k!='description'})
+              for co,ident,title,txt,url,lic in c.execute('SELECT console,id,title,description,source_url,license FROM r.descriptions ORDER BY console,id'):
+                  assert txt.strip() and c.execute('SELECT title FROM games WHERE console=? AND id=?',(co,ident)).fetchone()==(title,)
+                  originals.append(dict(console=co,id=ident,title=title,text=txt,source_hash=digest(txt),source_kind='database-8',rights_group='project-original',attribution={'source_url':url,'license':lic}))
+              for co,ident,title,txt,src in c.execute("SELECT console,id,title,description,source FROM games WHERE length(trim(coalesce(description,'')))>0 ORDER BY console,id"):
+                  records=prov[co,ident,digest(txt)]
+                  wiki=bool(records) and all(r.get('source')=='wikipedia' and r.get('attribution',{}).get('license')=='CC-BY-SA-4.0' for r in records)
+                  group='wikipedia-cc-by-sa' if wiki else ('gametdb' if 'GameTDB' in src or any(r.get('source') in ('gametdb','libretro') for r in records) else 'unresolved')
+                  third.append(dict(console=co,id=ident,title=title,text=txt,source_hash=digest(txt),source_kind='base-catalog',rights_group=group,attribution={'catalog_source':src,'records':records,'translation_notice':'Translated from the attributed source; machine draft unless marked manually corrected.','license':'CC-BY-SA-4.0' if wiki else 'Retain constituent source terms; do not assume CC license'}))
+              assert len(originals)==1769 and len(third)==4861 and not ({(r['console'],r['id']) for r in originals}&{(r['console'],r['id']) for r in third})
+              assert scope in ('documented-rights','all-authorized')
+              groups=collections.Counter(r['rights_group'] for r in originals+third)
+              assert groups=={'project-original':1769,'wikipedia-cc-by-sa':3299,'gametdb':1548,'unresolved':14},groups
+              rows=sorted(originals+[r for r in third if scope=='all-authorized' or r['rights_group']=='wikipedia-cc-by-sa'],key=lambda r:(r['console'],r['id']))
+              uniq={r['source_hash']:r['text'] for r in rows}
+              # Reuse the exact corrected private test pack; verify every original and identity.
+              seeddb=sqlite3.connect(pathlib.Path(seed).resolve().as_uri()+'?mode=ro',uri=True)
+              assert seeddb.execute('PRAGMA quick_check').fetchone()==('ok',)
+              seedrows={(r['console'],r['id']):r for r in originals}
+              reused={}; seen=set()
+              for co,ident,title,lang,h,src,txt,method,flags in seeddb.execute('SELECT console,id,title,language,source_sha256,source_language,description,method,review_flags_json FROM translations'):
+                  r=seedrows[co,ident]; assert title==r['title'] and h==r['source_hash'] and src=='en' and lang in LANGS
+                  assert json.loads(flags)==[] and txt.strip() and len(txt.encode())<=32768
+                  assert lang!='en' or txt==r['text']
+                  assert (co,ident,lang) not in seen; seen.add((co,ident,lang))
+                  entry=reused.setdefault(h,{'source_language':src,'source_confidence':1.0,'translations':{},'review_flags':[]})
+                  prior=entry['translations'].get(lang)
+                  assert not prior or prior['text']==txt
+                  entry['translations'][lang]={'text':txt,'method': 'manual-correction' if method=='manual-correction' or (prior and prior['method']=='manual-correction') else method}
+              assert len(seen)==5307 and len(reused)==1469 and all(set(r['translations'])==set(LANGS) for r in reused.values())
+              pending={h:t for h,t in uniq.items() if h not in reused}
+              for i in range(SHARDS): write(out/f'shard-{i}.json',dict(list(sorted(pending.items()))[i::SHARDS]))
+              write(out/'reused.json',reused)
+              write(out/'rows.json',rows)
+              (out/'LICENSE-CC-BY-SA-4.0.txt').write_bytes((db/'LICENSE-CC-BY-SA-4.0.txt').read_bytes())
+              write(out/'audit.json',{'scope':scope,'catalog_games':26542,'original_pack_records':len(originals),'base_records':len(third),'all_unique_texts':len({r['source_hash'] for r in originals+third}),'selected_records':len(rows),'selected_unique_texts':len(uniq),'reused_unique_texts':len(reused),'new_unique_texts':len(pending),'source_groups':dict(groups),'excluded_records':6630-len(rows),'target_languages':LANGS,'catalog_sha256':CAT,'description_pack_sha256':R14,'model':MODEL,'model_revision':REV,'source_notes':'Wikipedia translations remain CC BY-SA 4.0 with original contributor and revision attribution, and translation changes indicated. Remaining source groups included only after explicit rights confirmation. No remote-only or local custom descriptions included.'})
+              print(read(out/'audit.json'),flush=True)
+
+          def chunks(text,tok):
+              # Split long passages without discarding any characters; whitespace normalized only at joins.
+              todo=text.strip(); out=[]
+              while todo:
+                  if len(tok.encode(todo,add_special_tokens=True))<=220: out.append(todo); break
+                  lo,hi=1,len(todo)
+                  while lo<hi:
+                      m=(lo+hi+1)//2
+                      if len(tok.encode(todo[:m],add_special_tokens=True))<=220:lo=m
+                      else:hi=m-1
+                  cut=lo
+                  choices=[m.end() for m in re.finditer(r'[.!?。！？](?:\s+|$)',todo[:lo]) if m.end()>lo//2]
+                  if choices:cut=choices[-1]
+                  elif ' ' in todo[:lo]:
+                      at=todo.rfind(' ',0,lo)
+                      if at>lo//2:cut=at
+                  out.append(todo[:cut].strip());todo=todo[cut:].lstrip()
+              return out
+
+          def translate(input_path,output_path):
+              import ctranslate2, transformers, langid
+              from langid.langid import LanguageIdentifier, model
+              detector=LanguageIdentifier.from_modelstring(model,norm_probs=True)
+              tok=transformers.M2M100Tokenizer.from_pretrained('hf-model',local_files_only=True)
+              engine=ctranslate2.Translator('ct2-model',device='cpu',compute_type='int8',intra_threads=4,inter_threads=1)
+              data=read(input_path); output_path=pathlib.Path(output_path);output_path.parent.mkdir(parents=True,exist_ok=True)
+              result={}; errors=[]; start=time.monotonic()
+              for h,t in data.items():
+                  assert digest(t)==h
+                  src,confidence=detector.classify(t)
+                  result[h]={'source_language':src,'source_confidence':confidence,'translations':{},'review_flags':[]}
+                  r=result[h]
+                  if confidence<0.90:r['review_flags'].append('uncertain source language')
+                  if src in LANGS:r['translations'][src]={'text':t,'method':'original'}
+                  if src not in tok.lang_code_to_token:
+                      r['review_flags'].append('unsupported source language');continue
+              tasks=collections.defaultdict(list)
+              for h,r in result.items():
+                  if r['source_language'] not in tok.lang_code_to_token:continue
+                  for target in LANGS:
+                      if target not in r['translations']:tasks[r['source_language'],target].append(h)
+              for (src,target),keys in sorted(tasks.items()):
+                  tok.src_lang=src; prefix=[tok.lang_code_to_token[target]]
+                  for k in range(0,len(keys),12):
+                      batch=keys[k:k+12]; pieces=[]; owners=[]
+                      for h in batch:
+                          for part in chunks(data[h],tok):pieces.append(tok.convert_ids_to_tokens(tok.encode(part)));owners.append(h)
+                      decoded=collections.defaultdict(list); invalid=set()
+                      try:
+                          translations=engine.translate_batch(pieces,target_prefix=[prefix]*len(pieces),beam_size=2,max_batch_size=16,max_input_length=0,max_decoding_length=420,return_end_token=True)
+                          for h,entry in zip(owners,translations,strict=True):
+                              seq=entry.hypotheses[0]
+                              if not seq or seq[0]!=prefix[0] or seq[-1]!=tok.eos_token:invalid.add(h);continue
+                              txt=tok.decode(tok.convert_tokens_to_ids(seq[1:]),skip_special_tokens=True).strip()
+                              if not txt:invalid.add(h)
+                              decoded[h].append(txt)
+                      except Exception as e:
+                          errors.append({'source':src,'target':target,'batch':k,'error':str(e)[:300]});invalid.update(batch)
+                      for h in batch:
+                          r=result[h];txt=' '.join(decoded[h]).strip()
+                          if h in invalid or not txt or '\x00' in txt or len(txt.encode())>32768:
+                              r['review_flags'].append('missing or incomplete '+target);continue
+                          if txt==data[h] or len(txt)<len(data[h])*0.35 or len(txt)>len(data[h])*3.5:
+                              r['review_flags'].append('length or unchanged output '+target)
+                          outlang,prob=detector.classify(txt)
+                          if outlang!=target:r['review_flags'].append('language check '+target+': '+outlang)
+                          r['translations'][target]={'text':txt,'method':'machine-candidate'}
+                      write(output_path,{'results':result,'errors':errors,'elapsed_seconds':round(time.monotonic()-start,1)})
+                      print(f'{src}->{target}: {min(k+12,len(keys))}/{len(keys)}',flush=True)
+              write(output_path,{'results':result,'errors':errors,'elapsed_seconds':round(time.monotonic()-start,1)})
+
+          def merge(prep,parts,out):
+              prep=pathlib.Path(prep);parts=pathlib.Path(parts);out=pathlib.Path(out);out.mkdir(parents=True,exist_ok=True)
+              rows=read(prep/'rows.json'); audit=read(prep/'audit.json'); results=read(prep/'reused.json'); elapsed=[]; errors=[]
+              for i in range(SHARDS):
+                  files=list(parts.rglob(f'result-{i}.json'));assert len(files)==1,f'Missing or duplicate shard {i}'
+                  p=read(files[0]); expect=set(read(prep/f'shard-{i}.json'));assert set(p['results'])==expect and not(set(results)&expect)
+                  results.update(p['results']);elapsed.append(p['elapsed_seconds']);errors.extend(p['errors'])
+              assert len(results)==audit['selected_unique_texts']
+              counts=collections.Counter(); flags=collections.Counter(); complete=0; displayable=collections.Counter(); complete_unflagged=0
+              path=out/'RetroVault-translations-candidate.sqlite'; path.unlink(missing_ok=True)
+              with sqlite3.connect(path) as c:
+                  c.executescript('CREATE TABLE translation_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE translations(console TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,language TEXT NOT NULL,source_sha256 TEXT NOT NULL,source_language TEXT NOT NULL,description TEXT NOT NULL,method TEXT NOT NULL,attribution_json TEXT NOT NULL,review_flags_json TEXT NOT NULL,PRIMARY KEY(console,id,language));')
+                  c.executemany('INSERT INTO translation_meta VALUES(?,?)',[('kind','rv-translation-candidate'),('schema','1'),('catalog_sha256',CAT),('description_pack_sha256',R14),('model',MODEL),('model_revision',REV),('status','candidate machine drafts; quality review required')])
+                  for r in rows:
+                      x=results[r['source_hash']]; flags.update(x['review_flags']); complete+=all(l in x['translations'] for l in LANGS)
+                      complete_unflagged+=not x['review_flags'] and all(l in x['translations'] for l in LANGS)
+                      if x['source_language']=='en' and not x['review_flags']:
+                          displayable.update(l for l in ('de','es') if l in x['translations'])
+                      for lang,v in x['translations'].items():
+                          assert lang in LANGS and v['text'].strip() and '\x00' not in v['text'] and len(v['text'].encode())<=32768
+                          if v['method']=='original':assert digest(v['text'])==r['source_hash'] and lang==x['source_language']
+                          c.execute('INSERT INTO translations VALUES(?,?,?,?,?,?,?,?,?,?)',(r['console'],r['id'],r['title'],lang,r['source_hash'],x['source_language'],v['text'],v['method'],json.dumps(r['attribution'],ensure_ascii=False),json.dumps(x['review_flags'],ensure_ascii=False)))
+                          counts[lang]+=1
+                  assert c.execute('PRAGMA quick_check').fetchone()==('ok',)
+              (out/'LICENSE-CC-BY-SA-4.0.txt').write_bytes((prep/'LICENSE-CC-BY-SA-4.0.txt').read_bytes())
+              write(out/'report.json',dict(audit,language_counts=dict(counts),complete_game_records=complete,complete_unflagged_records=complete_unflagged,preview_displayable_by_language=dict(displayable),review_flags=dict(flags),errors=errors,shard_seconds=elapsed,sqlite_bytes=path.stat().st_size,sqlite_sha256=filehash(path),status='Candidate machine translations; human review required. Preview runtime only displays unflagged translations of English originals. Do not publish a release automatically.'))
+              print(read(out/'report.json'),flush=True)
+
+          if __name__=='__main__':
+              cmd,*args=sys.argv[1:]
+              {'prepare':prepare,'translate':translate,'merge':merge}[cmd](*args)
+          RV_TRANSLATE_PY
+          python3 work/generate.py prepare RetroVaultVita/database r14.sqlite "$SCOPE" work translations-test.sqlite
+      - uses: actions/upload-artifact@v4
+        with:
+          name: translation-inputs
+          path: work/
+          retention-days: 2
+  translate:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: translation-inputs
+          path: work
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU translation engine
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.6.0'
+          python -m pip install 'numpy==1.26.4' 'transformers==4.52.4' 'huggingface_hub==0.32.4' 'ctranslate2==4.6.0' 'sentencepiece==0.2.0' 'langid==1.1.6'
+      - name: Fetch pinned multilingual model and convert to INT8
+        run: |
+          python - <<'PYMODEL'
+          from huggingface_hub import snapshot_download
+          snapshot_download('facebook/m2m100_418M', revision='55c2e61bbf05dfb8d7abccdc3fae6fc8512fd636', local_dir='hf-model', allow_patterns=['*.json','*.model','pytorch_model.bin','README.md'])
+          PYMODEL
+          ct2-transformers-converter --model hf-model --output_dir ct2-model --quantization int8
+      - name: Translate this shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          OMP_NUM_THREADS: '4'
+          OPENBLAS_NUM_THREADS: '1'
+          HF_HUB_OFFLINE: '1'
+        run: |
+          python work/generate.py translate "work/shard-$SHARD.json" "results/result-$SHARD.json"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: translation-result-${{ matrix.shard }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 3
+  merge:
+    needs: [prepare, translate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: translation-inputs
+          path: work
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: translation-result-*
+          path: parts
+      - name: Merge and verify candidate database
+        run: |
+          python3 work/generate.py merge work parts evidence
+          cat evidence/report.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RetroVault-full-translation-candidate-evidence
+          path: evidence/
+          retention-days: 3

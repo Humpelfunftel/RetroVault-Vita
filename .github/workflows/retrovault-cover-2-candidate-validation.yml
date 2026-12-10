@@ -1,0 +1,190 @@
+name: RetroVault Cover-2 - Expanded candidate validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: retrovault-cover-candidate-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Fetch and verify original catalog source
+        run: |
+          set -euo pipefail
+          mkdir -p cover-evidence
+          curl --fail --location --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c
+          unzip -q source.zip
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
+      - name: Validate expanded matches (up to 50 new per console)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > cover_candidates.py <<'RV_CANDIDATES_PY'
+          import base64, zlib, collections, hashlib, io, json, os, pathlib, re, sqlite3, sys, urllib.parse, urllib.request, urllib.error, time
+          from PIL import Image
+          ROOT=pathlib.Path(sys.argv[1]).resolve(); OUT=pathlib.Path(sys.argv[2]).resolve(); OUT.mkdir(parents=True,exist_ok=True)
+          AUDIT='--audit-only' in sys.argv
+          DB=ROOT/'database'; CAT='024113b44e5d4e207451543ba558b3bba02e2bd98847489c2b100c8be2f27391'; IDENTITY='17d65baec40b7ee72f2fa807f2c08fd603368c902719295c3e3e5899f9e1dc89'
+          assert hashlib.sha256((DB/'catalog.sqlite').read_bytes()).hexdigest()==CAT
+          c=sqlite3.connect(DB/'catalog.sqlite'); c.execute('ATTACH DATABASE ? AS enrich',(str(DB/'enrichment.sqlite'),)); c.execute('ATTACH DATABASE ? AS tgdb',(str(DB/'tgdb121.sqlite'),))
+          maps=json.loads((DB/'cover-map.json').read_text())['games']; owners=collections.defaultdict(set)
+          for r in maps:
+           for n in r['candidate_names']: owners[r['console'],n.casefold()].add(r['id'])
+          byid={r['id']:r for r in maps}; existing=set(c.execute('SELECT console,catalog_id FROM enrich.artwork_links')); existing|=set(c.execute('SELECT r.console,r.catalog_id FROM tgdb."references" r JOIN games g ON g.id=r.catalog_id AND g.console=r.console AND g.title=r.original_title WHERE r.cover_filename!=\'\''))
+          # Preserve revision 1: the app selects one newest complete independent index.
+          seed=OUT/'baseline-r1.sqlite'; seed.write_bytes(zlib.decompress(base64.b64decode('eNrtnE1v3MYZx3e1ktU0cZiXuq5RuKDXNWrVknY4Qw457sFVHEVQ/ZJUUuK6cEHMG7WMd8kNyZWsBjm4QA72LUY+QQv02i/QWw/9AAX6DXrpvUCAHtpndleRLK311iSo4/lJ3OXbPPPMDOe/z8xyufrLm2ml3SQvurxySe21Wr1e+7nr1mq1KVimaztMwDK5a7s+WmorH1x/rzaeqdr8xqPTzhe1yVc/rTmx85dXP3VwzWKxWCwWi8VisVgsLyYPf9qYPnvuXP13rYqLjpb5hi7K4evk9ZXFhbVFd23hrZuL7nDfZZlnZd7R7trir9bc2+/C8v7Nm7Op2rOjSqt9Jw0s7NnHi2ozL+7v2fveyvKthZW77o3Fu9sZQhYzM1cmT529dq5eSzOlH5QfdWD4HPN+lQ+246GHsTd8nxL16bMXLtQfOjsFi7u64jtrE/sLONh/+b7eGnq0y5HZDd7p7ynSDJk4dXbpwoEODSyOnBqsN6DWv2Oq/jQsp179T835p/N3Z9P5kfMabFgsFovFYrFYLBaLxfLtwjnVuOgMh8Uy72dV8MpU47xT6I20TPPMuzM5SR6eTpXOqrTaiktdxWWb44B6oaKB4Fr6SIRahzjBCY9QmGCJokRRRAiNJEM49BhmgSSa6CBiLGHaUzJiv2lMXnt4WubdHq9S0dGx5BXv5Osj8wj7nkeE7+tA+Rqj0A+8wCeCB0EkiBAcYY2FYlHkh37EJBYeQjISGvwICfPemGjMOKVs6y6PzTyEKcv36o0zP7mfZqrYmBuUeK7H5f3vmvG/86Tm/NV54vzJ+cL5vfMPe1lYLBaLxWKxWCwWi8XytU9JNC7Wd81InHqlcb6+PSExdbZB6mOmIybPN67Vnzmb0HijMVN/ejZgYrpx5iUzGWBu8q87/zYZTw/fLBaLxWKxWCwWi8VisXy7ONUw3/9POY/N/f9/c/7s/AFWLRaLxWKxWCwWi8VisXxt/GDyzbl6pkv4jwPEIow8gjRKpoYHVAn/MaI8En7EfRGoye9Pvn6l3lVdFQsdUI690IsEa+zsxpzKhJOQwLGJM7D7pXUg1l6QICak8pPE/P6/Ub9Te/nu1L/gzfLV8OiHjenXr1xa+mxhX/us5Fy5K7xsu8vLw6dEtLqqteek+Q976x83e0WaF2m11byKZpsbvEh5VjWvNi//gvd4NtOcbfaLDmy3q6pXXm21Cr45v55W7b7ol7qQeVbprJqXebfVSUWhqyKfg4NdkfG0U7ZW9TqP5+Jb5u3tIt3QsLGk4epLy5ZUXBOEqQh9xgShEnkUC8J87mmJdYIjEeEQBa3bvKtV/Fb+gBdV2TJFu4SRKRy8LS/DyyUcDby9hNl8L1sHn8GfblrFeRGXGe+V7dwU6agZQvoy7xdSxz1etSHhfge269YdVdMo21Ey0ckFJGOIUBQkIpAsIaEfUBTxMAlUwDzoXNRLUEJFgtVOwuGtNJDU85hEkkYiDCQnmkOXDAKVEEUpocTDFCuFIoop5UyFWtOERJ7wFZcqkYqRXb5sVbpsXqUMBxGdbW6myhQp8PBss63T9TZUTIiD2Wber3r9ascDsNDllWzHesPcCwSWPizzDA58fK+ZZ50007HupOvmTqB7zatV0dez957K09wFlCapVvsO99IHugPHeSdVvNp9wvYtRflmpou4n6Uf9XdZH/rT1VU7N2nuNfUDLqtY8kwNDN1rmjx0R0swGu9qi8HJR22NsVbMhTCwcrRLYWBjl1+QcNypg9Og862nGe/ERzn/E2iWwrRauas5srxK5TDVWjst1FwPnNtyR0+cmXdv6YqDXe4WOtGFaUsXWnDrZ25PF920NLdqmWezur2+6KTSVWlZFanoV7C/BZ3cBfsuL6G3Q4XMu8vQ4wvw19XmOTHcnAWGwPVs3TW3kOnNeePnJ4/5BKiTXvr89L6PiXfmMB7akbpXQc5z7oLa4OCYctegSVMJ5t8xxTQKs0u9dht5PtXLFN3I1k7hYWsOlu0KgNXtKoDVUSV84xp3nBY6UAM1JqBSDFwINPQz5PsokL5mHkUSU6l9cFRozsZoYEJDGkVRiDCSTPiCewnxICbR0IN9LwGp83kUgAJCp6Z+wkAJfS09JSnyOCfJPg30Ah8H5EsNhFx2NBC8fAE08KitcRwNPOmlMkYjT2LqIA09mb3nSGMf/bgOGjuz9Nm7+2LumybNDUgw6661R087a62vt/acdrCKLvaLvKe/IhldgssG5JMXLS4ZJSrCLNQhkn6CaCIY9yR8LkeSYC+JQso49fdopykSKKEp1CV83QhlWw+VcejnIdJ41FwPkcanK9bdrqOx6kexZoRESjEUYKQxCzD1fB8kOYDII6ERQkQRGY5RP6UxlxibX3j7CHSQ6jBBxPwWGxRO+T4RIWEYCZVgiGR8oaSPQS05SiBgjEJ/fwSIIx/jZ0WA6AVQv6O2xnHU74CrYYzAPePsgzTsmUmeI5ky4/+JqT/WXr4ILxaLxWL5P+Pxb6em35xLb3xOxkwQ3+pXEBO6H6RFvxx+Es2514sURsJumrncvZ53IXiAMPpOXnTUKNwEI629hg4OON9fXfhfo83bqTmucog4v1xdNB9UFU+zLqSMV7fKSndbmFEUel6oQqUIRwqio5AoGQSMcRWAxzIJtGDenih0WBMQdw7qYncgaobxwzqBldSEqtzsGdUMrA7qZhixQkEPCVeP6t4h4erxGs4dtMDYWDaEQWPAIEJGREoRhpJTBWNxPyQRQZ6XYCa5CqNxs5k0ogI8DqUOzYODMPMYl5FPsYgi7FOkAp8q5TOpMGMy8iIYqWs/5IxDnoKE+2JZjKIgws8YyQfeCxDLHrU1jhPLnvRSGRPonsTUQVHwyew9TyP5X0+C+LIbTy6O+RLuttZqkOdqz6zNubdTEL1tkVWD5akE38Dc6DiZfXu1xT2PKclFlHDkS8ZCXzAYxjKtOHR14kWKYUIw3iOqpoQgjMlgOnRQypGeDkp69OnPo2Z/iGiOr/ADJzo5U0p7hFItPKEC4UmmNYhdJBPiixBJKjT8jRvqaxi8ExXKiJkvcAISIOjOypcqEuZ7oCAQEmzzJIDRKknAISZhB4ePUw9rLNE+eSQhDGrJ+KG+T18EeTxqaxxHHg+/KMYI4cGJDpK8w1I+R+L2X9BifdM=')))
+          assert hashlib.sha256(seed.read_bytes()).hexdigest()=='d97c6a36f218a415bfca84d1c697575772a422618c931942f04a22a405041e82'
+          with sqlite3.connect(seed) as b:
+           assert b.execute('PRAGMA quick_check').fetchone()==('ok',)
+           prior=b.execute('SELECT console,id,title,cover,artwork FROM covers ORDER BY console,id').fetchall()
+           assert len(prior)==5
+          existing.update((r[0],r[1]) for r in prior)
+          seed.unlink()
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+           def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+
+          def get_once(url,cap,api=False):
+           headers={'User-Agent':'RetroVault-cover-index-validation/1.0','Accept':'application/vnd.github+json' if api else 'image/png'}
+           if api and os.environ.get('GH_TOKEN'): headers['Authorization']='Bearer '+os.environ['GH_TOKEN']
+           req=urllib.request.Request(url,headers=headers)
+           with opener.open(req,timeout=25) as response:
+            if response.status!=200 or response.geturl()!=url: raise ValueError('Unexpected response URL or status')
+            raw=response.read(cap+1)
+            if len(raw)>cap: raise ValueError('Response too large')
+            if not api and response.headers.get_content_type() not in ('image/png','application/octet-stream'): raise ValueError('Not image content')
+           return raw
+
+          def get(url,cap,api=False):
+           for i in range(3):
+            try:return get_once(url,cap,api)
+            except urllib.error.HTTPError as e:
+             if e.code not in (500,502,503,504) or i==2:raise
+            except (TimeoutError,urllib.error.URLError):
+             if i==2:raise
+            time.sleep(1+i)
+
+          def current_inventory(old):
+           repo=old['repository'].removeprefix('https://github.com/')
+           if not re.fullmatch(r'libretro-thumbnails/[A-Za-z0-9_-]+',repo): raise ValueError('Unexpected repository')
+           api='https://api.github.com/repos/'+repo
+           meta=json.loads(get(api,2_000_000,True)); branch=urllib.parse.quote(meta['default_branch'],safe='')
+           commit=json.loads(get(api+'/commits/'+branch,2_000_000,True)); pin=commit['sha']; assert re.fullmatch('[a-f0-9]{40}',pin)
+           tree=json.loads(get(api+'/git/trees/'+pin+'?recursive=1',24_000_000,True)); assert not tree['truncated']
+           return dict(old,revision=pin,files=[e for e in tree['tree'] if e['type']=='blob' and e['path'].startswith('Named_Boxarts/') and e['path'].count('/')==1])
+
+          region=set('usa|europe|japan|world|korea|australia|brazil|france|germany|spain|italy|canada|taiwan|china|uk|united kingdom|netherlands|argentina|asia|denmark|hong kong|mexico|norway|russia|sweden|brazil, portugal|brazil, spain|europe, asia|europe, australia|europe, brazil|japan, europe|japan, europe, brazil|japan, korea|japan, usa|japan, usa, brazil|usa, australia|usa, brazil|usa, europe|usa, europe, brazil|usa, europe, korea|usa, korea'.split('|')); lang=set('da de el en en-gb en-us es fi fr it ja ko nl no pl pt sv tr zh'.split())
+          def fold(s):return re.sub(r'[ \t\n]+',' ',s).strip(' ').translate(str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz'))
+          def suffix(s,co):
+           while s:
+            m=re.match(r' \(([^()]*)\)',s)
+            if not m:return False
+            tag=m[1]; ls=tag.split(',');
+            if tag not in region and not (len(ls)==len(set(ls))<=12 and set(ls)<=lang) and not(co in ('gb','gbc') and tag in ('sgb enhanced','gb compatible')):return False
+            s=s[m.end():]
+           return True
+          def compatible(stem,title,co):
+           a,b=fold(stem),fold(title);return a==b or (a.startswith(b) and suffix(a[len(b):],co))
+          def candidates(inv):
+           co=inv['console']; paths=collections.defaultdict(list)
+           for e in inv['files']: paths[e['path'].casefold()].append(e)
+           rows=[]; review=[]
+           for row in c.execute('SELECT console,id,title,cover FROM games WHERE console=? ORDER BY title,id',(co,)):
+            _,id,t,_=row
+            if (co,id) in existing or id not in byid: continue
+            for n in byid[id]['candidate_names']:
+             path='Named_Boxarts/'+n+'.png'; entries=paths[path.casefold()]
+             if len(entries)!=1 or owners[co,n.casefold()]!={id}:continue
+             entry=entries[0]; path=entry['path']; stem=path[14:-4]
+             if not path.startswith('Named_Boxarts/') or not path.endswith('.png') or path.count('/')!=1 or entry['mode']!='100644' or not 0<entry['size']<=2097152:continue
+             if len((stem+'.png').encode())>240 or any(x in stem for x in ('/',chr(92),':','%')) or not stem:continue
+             if not compatible(stem,t,co):
+              review.append({'console':co,'id':id,'title':t,'source_name':stem,'reason':'runtime semantic-title guard; not auto-added'});continue
+             repo=inv['repository'].removeprefix('https://github.com/'); pin=inv['revision']; assert re.fullmatch('[a-f0-9]{40}',pin)
+             url='https://raw.githubusercontent.com/'+repo+'/'+pin+'/Named_Boxarts/'+urllib.parse.quote(stem+'.png',safe='')
+             rows.append((row,stem,path,entry,url,pin))
+           return rows,review
+
+          def verify(item):
+           row,stem,path,entry,url,pin=item
+           raw=get(url,2097152)
+           if len(raw)!=entry['size'] or hashlib.sha1(f'blob {len(raw)}\0'.encode()+raw).hexdigest()!=entry['sha']: raise ValueError('Git blob mismatch')
+           if raw[:8]!=b'\x89PNG\r\n\x1a\n':raise ValueError('Blob has no PNG signature; prefix='+raw[:8].hex())
+           with Image.open(io.BytesIO(raw)) as im:
+            w,h=im.size
+            if im.format!='PNG' or not (0<w<=1024 and 0<h<=1024 and w*h<=1048576):raise ValueError('Image format or Vita size limits')
+            im.verify()
+           with Image.open(io.BytesIO(raw)) as im: im.load()
+           sha=hashlib.sha256(raw).hexdigest(); region=fold(stem)[len(fold(row[2])):].strip() or 'Exact title'
+           proof={'online_eligible':True,'source_bytes_verified':True,'source_pixels_validated':True,'catalog_owner_unique':True,'match_method':'exact_candidate','selected_source_blob':entry['sha'],'selected_source_path':path,'candidate':stem,'original_candidate':stem}
+           art={'priority':0,'variant':region,'url':url,'commit_or_snapshot':pin,'source_path':path,'source_blob':entry['sha'],'source_sha256':sha,'source_bytes':len(raw),'width':w,'height':h,'output_sha256':'','match_evidence_json':json.dumps(proof,separators=(',',':')),'rights_json':json.dumps({'notice':'Third-party artwork. Metadata reference only; permission for public distribution/use not asserted. Internal evaluation pending review.'},separators=(',',':'))}
+           result={'console':row[0],'id':row[1],'title':row[2],'source_name':stem,'region':region,'source_url':url,'source_sha256':sha,'source_bytes':len(raw),'width':w,'height':h}
+           return (*row,json.dumps(art,separators=(',',':'),ensure_ascii=False)),result
+
+          rows=[];results=[];stats={};errors=[];audit=[];review=[]
+          for f in sorted((DB/'source/artwork109').glob('*inventory.json')):
+           old=json.loads(f.read_text());co=old['console'];inv=old
+           if not AUDIT:
+            try: inv=current_inventory(old)
+            except Exception as e: errors.append({'console':co,'stage':'current inventory','reason':str(e)});print(co,'current inventory unavailable; using retained pin',flush=True)
+           pool,manual=candidates(inv)
+           if inv['revision']!=old['revision']:
+            fallback,extra=candidates(old);pool+=fallback;manual+=extra
+           unique={}
+           for item in pool:unique.setdefault((item[0][1],item[4]),item)
+           pool=list(unique.values()); by_game=collections.defaultdict(list)
+           for item in pool:by_game[item[0][1]].append(item)
+           review.extend(manual)
+           stats[co]={'inventory_revision':inv['revision'],'candidate_games':len(by_game),'candidate_files':len(pool),'review_only_games':len({r['id'] for r in manual}),'verified':0,'target':50,'attempted':0}
+           audit.extend({'console':co,'id':x[0][1],'title':x[0][2],'source_name':x[1],'source_url':x[4]} for x in pool)
+           if not AUDIT:
+            stop=False
+            for id,options in by_game.items():
+             if stats[co]['verified']>=50 or stats[co]['attempted']>=200 or stop:break
+             for item in options[:5]:
+              if stats[co]['attempted']>=200:break
+              stats[co]['attempted']+=1
+              try:
+               row,result=verify(item);rows.append(row);results.append(result);stats[co]['verified']+=1;print(co,'verified',result['source_name'],flush=True);break
+              except Exception as e:
+               errors.append({'console':co,'id':id,'source_url':item[4],'stage':'image','reason':str(e)})
+               if isinstance(e,urllib.error.HTTPError) and e.code in (403,429): print('Provider rate limit/access restriction; stop this console',flush=True);stop=True;break
+              time.sleep(.2)
+             time.sleep(.2)
+           print(co,stats[co],flush=True)
+          report={'mode':'retained inventory audit' if AUDIT else 'live validation','target_new':450,'verified_new_references':len(rows),'prior_independent_references':len(prior),'prior_combined_candidates':16552+len(prior),'combined_candidates_if_approved':16552+len(prior)+len(rows),'total_catalog_records':26542,'image_files_in_pack':0,'by_console':stats,'errors':errors,'verified_items':results,'eligible_candidates':audit,'review_only_unique_games':len({(r['console'],r['id']) for r in review})}
+          (OUT/'validation.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
+          (OUT/'review-only.json').write_text(json.dumps(review,indent=2,ensure_ascii=False)+'\n')
+          if rows:
+           pack=OUT/'RetroVault-cover-r2.sqlite'; assert not pack.exists()
+           with sqlite3.connect(pack) as db:
+            db.execute(f'PRAGMA application_id={0x52564350}');db.execute('PRAGMA user_version=1')
+            db.execute('CREATE TABLE cover_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)');db.execute('CREATE TABLE covers(console TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,cover TEXT NOT NULL,artwork TEXT NOT NULL,PRIMARY KEY(console,id))')
+            db.executemany('INSERT INTO cover_meta VALUES (?,?)',{'kind':'rv-cover-pack','schema_version':'1','compatible_catalog_sha256':CAT,'identity_set_sha256':IDENTITY,'revision':'2','cover_count':str(len(prior)+len(rows))}.items());db.executemany('INSERT INTO covers VALUES (?,?,?,?,?)',prior+rows); assert db.execute('PRAGMA quick_check').fetchone()==('ok',)
+           sha=hashlib.sha256(pack.read_bytes()).hexdigest(); changelog='Cover-2 candidate: '+str(len(rows))+' additional validated references; '+str(len(prior))+' retained from Cover-1.\n'+'\n'.join(k.upper()+': +'+str(v['verified']) for k,v in stats.items())+'\n'+'\n'.join(x['console'].upper()+': '+x['source_name'] for x in results)
+           if len(changelog.encode())>8192:changelog='Cover-2 candidate: '+str(len(rows))+' additional validated references. Full list in game-list.txt.\n'+'\n'.join(k.upper()+': +'+str(v['verified']) for k,v in stats.items())
+           manifest={'kind':'rv-cover-feed','schema':1,'revision':2,'minimum_app':'1.25','cover_count':len(prior)+len(rows),'bytes':pack.stat().st_size,'sha256':sha,'url':'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-2/RetroVault-cover-r2.sqlite','changelog':changelog}
+           (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+           (OUT/'game-list.txt').write_text('\n'.join(x['console'].upper()+': '+x['source_name'] for x in results)+'\n')
+           tests=[]
+           for co in stats:
+            match=next((x for x in results if x['console']==co),None)
+            if match: tests.append(match['console'].upper()+': '+match['source_name'])
+           (OUT/'test-games.txt').write_text('\n'.join(tests)+'\n')
+           print('Metadata-only candidate pack:',pack.stat().st_size,'bytes; runtime and permissions review pending')
+          RV_CANDIDATES_PY
+          /usr/bin/python3 cover_candidates.py RetroVaultVita cover-evidence | tee cover-evidence/run.log
+      - name: Upload evidence only - no publishing
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetroVault-Cover-2-candidate-evidence
+          path: cover-evidence/
+          if-no-files-found: warn
+          retention-days: 7

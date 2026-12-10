@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "enabled": true,
-  "title": "Welcome to RetroVault-Vita!",
-  "body": "Welcome to the next generation of RetroVault-Vita! We are working on exciting new features, database expansions and performance improvements. Thank you for supporting the project!"
+  "title": "Announcement Test Successful!",
+  "body": "This message was published remotely through GitHub without installing a new VPK. RetroVault's announcement system is working!"
 }

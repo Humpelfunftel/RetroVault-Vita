@@ -1,0 +1,148 @@
+name: RetroVault Cover-1 - Candidate validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: retrovault-cover-candidate-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch and verify original catalog source
+        run: |
+          set -euo pipefail
+          mkdir -p cover-evidence
+          curl --fail --location --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c
+          unzip -q source.zip
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
+      - name: Validate up to 50 new matches per console
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > cover_candidates.py <<'RV_CANDIDATES_PY'
+          import collections, hashlib, io, json, os, pathlib, re, sqlite3, sys, urllib.parse, urllib.request, urllib.error, time
+          from PIL import Image
+          ROOT=pathlib.Path(sys.argv[1]).resolve(); OUT=pathlib.Path(sys.argv[2]).resolve(); OUT.mkdir(parents=True,exist_ok=True)
+          AUDIT='--audit-only' in sys.argv
+          DB=ROOT/'database'; CAT='024113b44e5d4e207451543ba558b3bba02e2bd98847489c2b100c8be2f27391'; IDENTITY='17d65baec40b7ee72f2fa807f2c08fd603368c902719295c3e3e5899f9e1dc89'
+          assert hashlib.sha256((DB/'catalog.sqlite').read_bytes()).hexdigest()==CAT
+          c=sqlite3.connect(DB/'catalog.sqlite'); c.execute('ATTACH DATABASE ? AS enrich',(str(DB/'enrichment.sqlite'),)); c.execute('ATTACH DATABASE ? AS tgdb',(str(DB/'tgdb121.sqlite'),))
+          maps=json.loads((DB/'cover-map.json').read_text())['games']; owners=collections.defaultdict(set)
+          for r in maps:
+           for n in r['candidate_names']: owners[r['console'],n.casefold()].add(r['id'])
+          byid={r['id']:r for r in maps}; existing=set(c.execute('SELECT console,catalog_id FROM enrich.artwork_links')); existing|=set(c.execute('SELECT r.console,r.catalog_id FROM tgdb."references" r JOIN games g ON g.id=r.catalog_id AND g.console=r.console AND g.title=r.original_title WHERE r.cover_filename!=\'\''))
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+           def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+
+          def get(url,cap,api=False):
+           headers={'User-Agent':'RetroVault-cover-index-validation/1.0','Accept':'application/vnd.github+json' if api else 'image/png'}
+           if api and os.environ.get('GH_TOKEN'): headers['Authorization']='Bearer '+os.environ['GH_TOKEN']
+           req=urllib.request.Request(url,headers=headers)
+           with opener.open(req,timeout=25) as response:
+            if response.status!=200 or response.geturl()!=url: raise ValueError('Unexpected response URL or status')
+            raw=response.read(cap+1)
+            if len(raw)>cap: raise ValueError('Response too large')
+            if not api and response.headers.get_content_type() not in ('image/png','application/octet-stream'): raise ValueError('Not image content')
+           return raw
+
+          def current_inventory(old):
+           repo=old['repository'].removeprefix('https://github.com/')
+           if not re.fullmatch(r'libretro-thumbnails/[A-Za-z0-9_-]+',repo): raise ValueError('Unexpected repository')
+           api='https://api.github.com/repos/'+repo
+           meta=json.loads(get(api,2_000_000,True)); branch=urllib.parse.quote(meta['default_branch'],safe='')
+           commit=json.loads(get(api+'/commits/'+branch,2_000_000,True)); pin=commit['sha']; assert re.fullmatch('[a-f0-9]{40}',pin)
+           tree=json.loads(get(api+'/git/trees/'+pin+'?recursive=1',24_000_000,True)); assert not tree['truncated']
+           return dict(old,revision=pin,files=[e for e in tree['tree'] if e['type']=='blob' and e['path'].startswith('Named_Boxarts/') and e['path'].count('/')==1])
+
+          suffix=re.compile(r'(?: \((?:Japan|USA|Europe|World|Germany|France|Spain|Italy|Korea|Brazil|Australia|Canada|Sweden|Netherlands|UK|Asia|China|Taiwan|Hong Kong|Russia|USA, Europe|Japan, USA|Europe, Australia)\))+')
+          def candidates(inv):
+           co=inv['console']; paths=collections.defaultdict(list)
+           for e in inv['files']: paths[e['path'].casefold()].append(e)
+           rows=[]
+           for row in c.execute('SELECT console,id,title,cover FROM games WHERE console=? ORDER BY title,id',(co,)):
+            _,id,t,_=row
+            if (co,id) in existing or id not in byid: continue
+            for n in byid[id]['candidate_names']:
+             # No fuzzy matching, revision/hack stripping or cross-region title substitution.
+             if n!=t and not(n.startswith(t+' (') and suffix.fullmatch(n[len(t):])): continue
+             if len((n+'.png').encode())>240: continue
+             path='Named_Boxarts/'+n+'.png'; entries=paths[path.casefold()]
+             if len(entries)!=1 or entries[0]['path']!=path or entries[0]['mode']!='100644' or not 0<entries[0]['size']<=2097152 or owners[co,n.casefold()]!={id}:continue
+             entry=entries[0]; repo=inv['repository'].removeprefix('https://github.com/'); pin=inv['revision']; assert re.fullmatch('[a-f0-9]{40}',pin)
+             url='https://raw.githubusercontent.com/'+repo+'/'+pin+'/Named_Boxarts/'+urllib.parse.quote(n+'.png',safe='')
+             rows.append((row,n,path,entry,url,pin));break
+           return rows
+
+          def verify(item):
+           row,stem,path,entry,url,pin=item
+           raw=get(url,2097152)
+           if len(raw)!=entry['size'] or hashlib.sha1(f'blob {len(raw)}\0'.encode()+raw).hexdigest()!=entry['sha']: raise ValueError('Git blob mismatch')
+           with Image.open(io.BytesIO(raw)) as im:
+            w,h=im.size
+            if im.format!='PNG' or not (0<w<=1024 and 0<h<=1024 and w*h<=1048576):raise ValueError('Image format or Vita size limits')
+            im.verify()
+           with Image.open(io.BytesIO(raw)) as im: im.load()
+           sha=hashlib.sha256(raw).hexdigest(); region=stem[len(row[2]):].strip() or 'Exact title'
+           proof={'online_eligible':True,'source_bytes_verified':True,'source_pixels_validated':True,'catalog_owner_unique':True,'match_method':'exact_candidate','selected_source_blob':entry['sha'],'selected_source_path':path,'candidate':stem,'original_candidate':stem}
+           art={'priority':0,'variant':region,'url':url,'commit_or_snapshot':pin,'source_path':path,'source_blob':entry['sha'],'source_sha256':sha,'source_bytes':len(raw),'width':w,'height':h,'output_sha256':'','match_evidence_json':json.dumps(proof,separators=(',',':')),'rights_json':json.dumps({'notice':'Third-party artwork. Metadata reference only; permission for public distribution/use not asserted. Internal evaluation pending review.'},separators=(',',':'))}
+           result={'console':row[0],'id':row[1],'title':row[2],'source_name':stem,'region':region,'source_url':url,'source_sha256':sha,'source_bytes':len(raw),'width':w,'height':h}
+           return (*row,json.dumps(art,separators=(',',':'),ensure_ascii=False)),result
+
+          rows=[];results=[];stats={};errors=[];audit=[]
+          for f in sorted((DB/'source/artwork109').glob('*inventory.json')):
+           old=json.loads(f.read_text());co=old['console'];inv=old
+           if not AUDIT:
+            try: inv=current_inventory(old)
+            except Exception as e: errors.append({'console':co,'stage':'current inventory','reason':str(e)});print(co,'current inventory unavailable; using retained pin',flush=True)
+           pool=candidates(inv)
+           # If latest inventory lacks an earlier exact candidate, keep the immutable retained reference as a fallback.
+           known={x[0][1] for x in pool}
+           if inv['revision']!=old['revision']: pool += [x for x in candidates(old) if x[0][1] not in known]
+           stats[co]={'inventory_revision':inv['revision'],'exact_candidates':len(pool),'verified':0,'target':50,'attempted':0}
+           audit.extend({'console':co,'id':x[0][1],'title':x[0][2],'source_name':x[1],'source_url':x[4]} for x in pool)
+           if not AUDIT:
+            for item in pool[:100]:
+             if stats[co]['verified']>=50:break
+             stats[co]['attempted']+=1
+             try:
+              row,result=verify(item);rows.append(row);results.append(result);stats[co]['verified']+=1;print(co,'verified',result['source_name'],flush=True)
+             except Exception as e:
+              errors.append({'console':co,'id':item[0][1],'stage':'image','reason':str(e)})
+              if isinstance(e,urllib.error.HTTPError) and e.code in (403,429): print('Provider rate limit/access restriction; stop this console',flush=True);break
+             time.sleep(.15)
+           print(co,stats[co],flush=True)
+          report={'mode':'retained inventory audit' if AUDIT else 'live validation','target':450,'verified_new_references':len(rows),'prior_combined_candidates':16552,'combined_candidates_if_approved':16552+len(rows),'total_catalog_records':26542,'image_files_in_pack':0,'by_console':stats,'errors':errors,'verified_items':results,'exact_candidates':audit}
+          (OUT/'validation.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n')
+          if rows:
+           pack=OUT/'RetroVault-cover-r1.sqlite'; assert not pack.exists()
+           with sqlite3.connect(pack) as db:
+            db.execute(f'PRAGMA application_id={0x52564350}');db.execute('PRAGMA user_version=1')
+            db.execute('CREATE TABLE cover_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)');db.execute('CREATE TABLE covers(console TEXT NOT NULL,id TEXT NOT NULL,title TEXT NOT NULL,cover TEXT NOT NULL,artwork TEXT NOT NULL,PRIMARY KEY(console,id))')
+            db.executemany('INSERT INTO cover_meta VALUES (?,?)',{'kind':'rv-cover-pack','schema_version':'1','compatible_catalog_sha256':CAT,'identity_set_sha256':IDENTITY,'revision':'1','cover_count':str(len(rows))}.items());db.executemany('INSERT INTO covers VALUES (?,?,?,?,?)',rows); assert db.execute('PRAGMA quick_check').fetchone()==('ok',)
+           sha=hashlib.sha256(pack.read_bytes()).hexdigest(); changelog='Cover-1: '+str(len(rows))+' new validated source references.\n'+'\n'.join(k.upper()+': +'+str(v['verified']) for k,v in stats.items())+'\nFull title list in the release notes.'
+           manifest={'kind':'rv-cover-feed','schema':1,'revision':1,'minimum_app':'1.25','cover_count':len(rows),'bytes':pack.stat().st_size,'sha256':sha,'url':'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-1/RetroVault-cover-r1.sqlite','changelog':changelog}
+           (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+           (OUT/'game-list.txt').write_text('\n'.join(x['console'].upper()+': '+x['source_name'] for x in results)+'\n')
+           tests=[]
+           for co in stats:
+            match=next((x for x in results if x['console']==co),None)
+            if match: tests.append(match['console'].upper()+': '+match['source_name'])
+           (OUT/'test-games.txt').write_text('\n'.join(tests)+'\n')
+           print('Metadata-only candidate pack:',pack.stat().st_size,'bytes; runtime and permissions review pending')
+          RV_CANDIDATES_PY
+          /usr/bin/python3 cover_candidates.py RetroVaultVita cover-evidence | tee cover-evidence/run.log
+      - name: Upload evidence only - no publishing
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetroVault-Cover-1-candidate-evidence
+          path: cover-evidence/
+          if-no-files-found: warn
+          retention-days: 7

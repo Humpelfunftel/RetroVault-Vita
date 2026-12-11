@@ -1,0 +1,11 @@
+{
+  "kind": "rv-translation-feed",
+  "schema": 1,
+  "revision": 1,
+  "minimum_app": "1.25",
+  "entry_count": 19890,
+  "bytes": 44130304,
+  "sha256": "314838b2734fd99eedb166ceec3311d8f812e23a499e561fa6ca51eb4def57c9",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-1/RetroVault-translations-r1.sqlite",
+  "changelog": "Translation-1 (Editorial Pass 3): English, German and Spanish descriptions for 6,630 game records (19,890 entries). Includes editorial improvements; translation and factual review continues."
+}

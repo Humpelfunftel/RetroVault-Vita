@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 6,
+  "revision": 7,
   "enabled": true,
-  "title": "RetroVault v1.25 RC2",
-  "body": "Welcome to the final release candidate of RetroVault v1.25! Developer announcements, database statistics, update history, improved game recognition and new library filters are ready for final testing."
+  "title": "Welcome to RetroVault v1.25!",
+  "body": "Thank you for downloading and supporting RetroVault!\n\nWelcome to our biggest update yet!\n\nWHAT'S NEW IN 1.25:\n- Faster startup and smoother scrolling\n- Improved artwork loading and caching\n- English, German and Spanish descriptions\n- 19,890 downloadable translation entries\n- Independent database and cover updates\n- Developer announcements\n- Database statistics and update history\n- Improved regional game recognition\n- New library filters\n- Contact & Community\n- Wi-Fi transfer QR codes\n- Updated tutorial\n\nIMPORTANT:\nVisit Settings > Update Center to download the latest description, cover and translation databases.\n\nThank you for being part of the RetroVault community. Enjoy your games!\n\nMore exciting updates are coming!"
 }

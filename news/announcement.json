@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 4,
+  "revision": 3,
   "enabled": true,
-  "title": "v1.25 - Development Changelog",
-  "body": "INTERNAL TEST UPDATE\n\nWhat's new:\n\n- Developer announcements\n- Automatic startup update checks\n- Detailed update changelogs\n- Contact & Community menu\n- Email, GitHub and Discord QR codes\n- Dynamic Wi-Fi file transfer QR codes\n\nMore features are coming soon!"
+  "title": "RetroVault v1.25 RC1",
+  "body": "The final testing phase has begun! Improved performance, multilingual descriptions and independent database updates are working. Thank you for supporting RetroVault!"
 }

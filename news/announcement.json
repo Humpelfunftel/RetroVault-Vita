@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 3,
+  "revision": 5,
   "enabled": true,
-  "title": "RetroVault v1.25 RC1",
-  "body": "The final testing phase has begun! Improved performance, multilingual descriptions and independent database updates are working. Thank you for supporting RetroVault!"
+  "title": "RC1 Announcement Test",
+  "body": "Developer announcements are working successfully!"
 }

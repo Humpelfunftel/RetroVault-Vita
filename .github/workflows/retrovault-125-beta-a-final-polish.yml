@@ -1,0 +1,322 @@
+name: RetroVault 1.25 Beta A - Final Polish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retrovault-native-beta-a-final-polish
+  cancel-in-progress: false
+
+jobs:
+  native-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
+    steps:
+      - name: Fetch and verify original v1.24 source
+        run: |
+          set -euo pipefail
+          mkdir -p evidence output
+          curl --fail --location --retry 3 \
+            'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' \
+            -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c | tee evidence/source-check.txt
+          unzip -q source.zip
+          test -f RetroVaultVita/CMakeLists.txt
+
+      - name: Fetch and verify cumulative source patch bundle
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/retrovault-125-beta-a-cover-patches.zip" \
+            -o evidence/cover-patches.zip
+          echo '9c62d831da14f1bd052a0fad0cf4a59c0e2a13fa7c0c4ae7947048dc1de3e1dd  evidence/cover-patches.zip' | sha256sum -c | tee evidence/patch-bundle-check.txt
+          unzip -t evidence/cover-patches.zip | tee evidence/patch-archive-check.txt
+          unzip -p evidence/cover-patches.zip startup-news.patch > evidence/startup-news.patch
+          unzip -p evidence/cover-patches.zip startup-updates.patch > evidence/startup-updates.patch
+          unzip -p evidence/cover-patches.zip contact-qr.patch > evidence/contact-qr.patch
+          unzip -p evidence/cover-patches.zip cover-index.patch > evidence/cover-index.patch
+
+      - name: Apply versioned startup news source changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          {
+            git apply --check --verbose ../evidence/startup-news.patch
+            git apply --verbose ../evidence/startup-news.patch
+          } 2>&1 | tee ../evidence/startup-news.patch.log
+
+      - name: Apply cumulative startup update notification changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          {
+            git apply --check --verbose ../evidence/startup-updates.patch
+            git apply --verbose ../evidence/startup-updates.patch
+          } 2>&1 | tee ../evidence/startup-updates.patch.log
+
+      - name: Apply cumulative contact and transfer QR changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          {
+            git apply --check --verbose ../evidence/contact-qr.patch
+            git apply --verbose ../evidence/contact-qr.patch
+          } 2>&1 | tee ../evidence/contact-qr.patch.log
+
+      - name: Apply independent cover index source changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          {
+            git apply --check --verbose ../evidence/cover-index.patch
+            git apply --verbose ../evidence/cover-index.patch
+          } 2>&1 | tee ../evidence/cover-index.patch.log
+
+      - name: Fetch and verify translation source patch
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/retrovault-125-beta-a-translation-patch.zip" \
+            -o evidence/translation-patch.zip
+          echo 'e361713ffc2cf95b9f7041e59410c84f7c264785ceca4734d756fbc2eb073b48  evidence/translation-patch.zip' | sha256sum -c | tee evidence/translation-patch-check.txt
+          unzip -t evidence/translation-patch.zip | tee evidence/translation-archive-check.txt
+          unzip -p evidence/translation-patch.zip translation-preview.patch > evidence/translation-preview.patch
+          unzip -p evidence/translation-patch.zip translation-fixture.sqlite > evidence/translation-fixture.sqlite
+
+      - name: Apply multilingual description source changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          {
+            git apply --check --verbose ../evidence/translation-preview.patch
+            git apply --verbose ../evidence/translation-preview.patch
+          } 2>&1 | tee ../evidence/translation-preview.patch.log
+
+      - name: Fetch and verify performance patch archive
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/retrovault-125-beta-a-performance-patch.zip" \
+            -o evidence/performance-patch.zip
+          echo 'd94945acd58f221e75d59bb7d0e36503f066e239e30169d2aab006c5c9f41d7a  evidence/performance-patch.zip' | sha256sum -c | tee evidence/performance-patch-check.txt
+          unzip -t evidence/performance-patch.zip | tee evidence/performance-archive-check.txt
+          unzip -p evidence/performance-patch.zip performance-first.patch > evidence/performance-first.patch
+
+      - name: Apply performance and flag button changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          {
+            git apply --check --verbose ../evidence/performance-first.patch
+            git apply --verbose ../evidence/performance-first.patch
+          } 2>&1 | tee ../evidence/performance-first.patch.log
+
+      - name: Fetch and verify final polish patch archive
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/retrovault-125-beta-a-final-polish-patch.zip" \
+            -o evidence/final-polish-patch.zip
+          echo 'e8d81e217436c6d43a9884f86a5034e2472d5507d5bcf0e14f96f6d798e1e2c9  evidence/final-polish-patch.zip' | sha256sum -c | tee evidence/final-polish-patch-check.txt
+          unzip -t evidence/final-polish-patch.zip | tee evidence/final-polish-archive-check.txt
+          unzip -p evidence/final-polish-patch.zip final-polish.patch > evidence/final-polish.patch
+
+      - name: Apply final polish and translation installer
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          {
+            git apply --check --verbose ../evidence/final-polish.patch
+            git apply --verbose ../evidence/final-polish.patch
+          } 2>&1 | tee ../evidence/final-polish.patch.log
+
+      - name: Install host and LLVM 21 tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 \
+            libssl-dev libclang-18-dev ca-certificates gnupg pngquant zlib1g-dev libpng-dev libjpeg-dev libcairo2-dev libfreetype6-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          ln -s "$(command -v clang-format-21)" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W clang-21 llvm-21 lld-21 clang-format-21 libclang-18-dev > evidence/llvm-packages.txt
+
+      - name: Run startup news and update host checks
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iinclude tests/startup_news_test.cpp -o "$RUNNER_TEMP/rv-news-test"
+          "$RUNNER_TEMP/rv-news-test" "$RUNNER_TEMP/rv-news-state" | tee ../evidence/news-tests.log
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -Iinclude tests/startup_updates_test.cpp -o "$RUNNER_TEMP/rv-startup-updates-test"
+          "$RUNNER_TEMP/rv-startup-updates-test" | tee ../evidence/startup-updates-tests.log
+          python3 tests/startup_updates_source_test.py | tee ../evidence/startup-updates-contract.log
+          g++ -std=c++17 -fsyntax-only -Iinclude src/model.cpp 2>&1 | tee ../evidence/model-syntax.log
+          python3 tests/startup_source_contract_test.py | tee ../evidence/startup-contract.log
+          python3 tests/browsing_performance_source_test.py | tee ../evidence/browsing-contract.log
+          g++ -DRV_HOST_PREVIEW -DRV_ONLINE_WORK_TESTING -DRV_DESCRIPTION_UPDATE_TESTING -std=c++17 -fsyntax-only -Itools/host-preview/include -Iinclude src/main.cpp 2>&1 | tee ../evidence/news-ui-syntax.log
+
+      - name: Test contact QR and authenticated file transfers
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Iinclude tests/contact_qr_test.cpp -o "$RUNNER_TEMP/rv-contact-qr-test"
+          "$RUNNER_TEMP/rv-contact-qr-test" | tee ../evidence/contact-qr-tests.log
+          node tests/contact_pairing_test.js | tee ../evidence/contact-pairing-tests.log
+          g++ -std=c++17 -O2 -Iinclude tests/help_settings_test.cpp -o "$RUNNER_TEMP/rv-help-settings-test"
+          "$RUNNER_TEMP/rv-help-settings-test" | tee ../evidence/help-settings-tests.log
+          cmake -S . -B build-contact-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Debug -DPython3_EXECUTABLE=/usr/bin/python3 2>&1 | tee ../evidence/contact-host-configure.log
+          cmake --build build-contact-host --target transfer_test --parallel 2 2>&1 | tee ../evidence/contact-host-build.log
+          ctest --test-dir build-contact-host -R '^transfer_test$' --output-on-failure --timeout 120 2>&1 | tee ../evidence/transfer-regression.log
+
+      - name: Test independent cover index and existing cover behavior
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake --build build-contact-host --target cover_update_test cover_index_pack_test online_art_test --parallel 2 2>&1 | tee ../evidence/cover-host-build.log
+          python3 tools/cover_index_fixture.py "$PWD" "$RUNNER_TEMP/rv-cover-fixture" | tee ../evidence/cover-fixture.log
+          build-contact-host/cover_index_pack_test "$PWD" "$RUNNER_TEMP/rv-cover-fixture" | tee ../evidence/cover-pack-tests.log
+          ctest --test-dir build-contact-host -R '^(cover_update_test|online_art_test)$' --output-on-failure --timeout 180 2>&1 | tee ../evidence/cover-regression.log
+          python3 tests/settings_ui_test.py | tee ../evidence/settings-contract.log
+          python3 tests/profiles_ui_test.py | tee ../evidence/profiles-contract.log
+
+      - name: Test offline multilingual descriptions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake --build build-contact-host --target translation_preview_test --parallel 2 2>&1 | tee ../evidence/translation-host-build.log
+          build-contact-host/translation_preview_test "$RUNNER_TEMP/rv-translation-state" "$PWD/../evidence/translation-fixture.sqlite" | tee ../evidence/translation-preview-tests.log
+          # This script also has a rendered UI matrix requiring a separately built
+          # host-preview executable. Run its source contract explicitly here.
+          # Full rendered UI regression is a separate release qualification task.
+          python3 - <<'PY' | tee ../evidence/update-ui-contract.log
+          import runpy
+          checks = runpy.run_path("tests/update_ui_test.py")
+          checks["source_contract"]()
+          print("PASS: update UI source contract (rendered UI matrix not run)")
+          PY
+
+      - name: Verify performance and deferred artwork regressions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake --build build-contact-host --target startup_scan_test description_pack_test model_test library_performance_test --parallel 2 2>&1 | tee ../evidence/performance-host-build.log
+          ctest --test-dir build-contact-host -R '^(startup_scan_test|description_pack_test|model_test|library_performance_test|startup_source_contract|browsing_source_contract)$' --output-on-failure --timeout 180 2>&1 | tee ../evidence/performance-regression.log
+          build-contact-host/library_performance_test > ../evidence/library-host-benchmark.json
+
+      - name: Test persistent thumbnails and translation installer
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake --build build-contact-host --target media_test translation_update_test translation_pack_test --parallel 2 2>&1 | tee ../evidence/final-polish-host-build.log
+          ctest --test-dir build-contact-host -R '^(media_test|translation_update_test)$' --output-on-failure --timeout 180 2>&1 | tee ../evidence/final-polish-regression.log
+          build-contact-host/translation_pack_test "$RUNNER_TEMP/rv-translation-activation" "$PWD/database/catalog.sqlite" "$PWD/../evidence/translation-fixture.sqlite" 3 | tee ../evidence/translation-install-tests.log
+
+      - name: Install VitaSDK 2026.08
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+
+      - name: Install Vita libraries and record toolchain
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+
+      - name: Install pinned Rust and cargo-vita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+
+      - name: Build Nintendo DS helper from source
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+
+      - name: Compile native app and all remaining cores
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+
+      - name: Verify complete native VPK
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          # Preserve the old release pin for historical checks, but explicitly
+          # compare a fresh build against its independently built DS helper.
+          /usr/bin/python3 - <<'PY' 2>&1 | tee ../evidence/verifier-patch.log
+          from pathlib import Path
+          p = Path("tools/verify_online_release.py")
+          text = p.read_text()
+          def replace_once(old, new):
+              global text
+              if text.count(old) != 1:
+                  raise SystemExit("Unexpected verifier source; refusing patch")
+              text = text.replace(old, new, 1)
+          replace_once("    args = parser.parse_args()", "    parser.add_argument('--ds-helper', type=Path, help='Fresh independently built DS SELF')\n    args = parser.parse_args()\n    expected_ds_sha = DS_SHA256\n    if args.ds_helper is not None:\n        helper = args.ds_helper.read_bytes()\n        if len(helper) < 256 or helper[:4] != b'SCE\\x00':\n            raise ValueError('Fresh DS helper is not a valid SELF header')\n        expected_ds_sha = digest(helper)")
+          replace_once('if digest(package.read("player_nds.self")) != DS_SHA256:', 'if digest(package.read("player_nds.self")) != expected_ds_sha:')
+          replace_once('The unchanged source-built DS helper was unexpectedly replaced', 'Packaged DS helper differs from expected build input')
+          compile(text, str(p), 'exec')
+          p.write_text(text)
+          print('Updated verifier to support independent DS helper comparison.')
+          PY
+          sha256sum build-ds/player_nds.self | tee ../evidence/fresh-ds-sha256.txt
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds 2>&1 | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self 2>&1 | tee ../evidence/online-verification.json
+          /usr/bin/python3 - <<'PY' > ../evidence/package-file-sha256.json
+          import hashlib, json, zipfile
+          with zipfile.ZipFile('build-vita-clean/RetroVault.vpk') as z:
+              print(json.dumps({i.filename: {'bytes': i.file_size, 'sha256': hashlib.sha256(z.read(i)).hexdigest()} for i in z.infolist() if not i.is_dir()}, indent=2, sort_keys=True))
+          PY
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVault-1.25-betaA-final-polish-test.vpk
+          cp ../evidence/startup-news.patch ../evidence/startup-updates.patch ../evidence/contact-qr.patch ../evidence/cover-index.patch ../evidence/translation-preview.patch ../evidence/performance-first.patch ../evidence/final-polish.patch ../output/
+          (cd ../output && sha256sum RetroVault-1.25-betaA-final-polish-test.vpk startup-news.patch startup-updates.patch contact-qr.patch cover-index.patch translation-preview.patch performance-first.patch final-polish.patch > SHA256SUMS.txt)
+
+      - name: Upload verified test VPK (not a public release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.25-betaA-final-polish-test-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Retain native build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.25-betaA-final-polish-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+            RetroVaultVita/build-vita-clean/CMakeCache.txt
+          retention-days: 7
+          if-no-files-found: warn

@@ -1,0 +1,61 @@
+name: RetroVault 1.25 RC - Layout source capture
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch and verify tested source and patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl -fL --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.24/RetroVault-Vita-1.24.source.code.zip' -o source.zip
+          echo '84f1b8a72c55b9fea9ae08f48c0b60a11542a575cb42609de33a26edf6063fa6  source.zip' | sha256sum -c
+          unzip -q source.zip
+          fetch() {
+            local name="$1" hash="$2"
+            curl -fL --retry 3 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/$name" -o "evidence/$name"
+            echo "$hash  evidence/$name" | sha256sum -c
+            unzip -tq "evidence/$name"
+          }
+          fetch retrovault-125-beta-a-cover-patches.zip 9c62d831da14f1bd052a0fad0cf4a59c0e2a13fa7c0c4ae7947048dc1de3e1dd
+          fetch retrovault-125-beta-a-translation-patch.zip e361713ffc2cf95b9f7041e59410c84f7c264785ceca4734d756fbc2eb073b48
+          fetch retrovault-125-beta-a-performance-patch.zip d94945acd58f221e75d59bb7d0e36503f066e239e30169d2aab006c5c9f41d7a
+          fetch retrovault-125-beta-a-final-polish-patch.zip e8d81e217436c6d43a9884f86a5034e2472d5507d5bcf0e14f96f6d798e1e2c9
+          fetch retrovault-125-beta-a-artwork-fix-patch.zip 4634b7bd59f4d13ae7a5a5630ce900302ac769d2a27bbd04abce5deb9e8e6dc9
+          for patch in startup-news startup-updates contact-qr cover-index; do
+            unzip -p evidence/retrovault-125-beta-a-cover-patches.zip "$patch.patch" > "evidence/$patch.patch"
+          done
+          unzip -p evidence/retrovault-125-beta-a-translation-patch.zip translation-preview.patch > evidence/translation-preview.patch
+          unzip -p evidence/retrovault-125-beta-a-performance-patch.zip performance-first.patch > evidence/performance-first.patch
+          unzip -p evidence/retrovault-125-beta-a-final-polish-patch.zip final-polish.patch > evidence/final-polish.patch
+          unzip -p evidence/retrovault-125-beta-a-artwork-fix-patch.zip artwork-fix.patch > evidence/artwork-fix.patch
+          cd RetroVaultVita
+          for patch in startup-news startup-updates contact-qr cover-index translation-preview performance-first final-polish artwork-fix; do
+            git apply --check "../evidence/$patch.patch"
+            git apply "../evidence/$patch.patch"
+          done
+          test -s src/main.cpp
+      - name: Collect current UI source and regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p capture
+          cd RetroVaultVita
+          cp -r src include tests ../capture/
+          cp CMakeLists.txt ../capture/
+          git rev-parse --show-toplevel > /dev/null 2>&1 || true
+          sha256sum src/main.cpp > ../capture/main-sha256.txt
+          printf '%s\n' "$GITHUB_SHA" > ../capture/repository-commit.txt
+          cp ../evidence/*.patch ../capture/
+      - name: Upload source capture (no VPK or release changes)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.25-RC-layout-source
+          path: capture/
+          retention-days: 7
+          if-no-files-found: error

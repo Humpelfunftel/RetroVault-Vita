@@ -16,6 +16,9 @@ jobs:
   alpha-b2:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       LIBCLANG_PATH: /usr/lib/llvm-18/lib
@@ -29,1564 +32,453 @@ jobs:
           echo '6debf13d77a1037e1fe9d3984542e01aa8667b0bba418991a745a47ac97b239c  source.zip' | sha256sum -c | tee evidence/baseline-check.txt
           unzip -tq source.zip
           unzip -q source.zip
-          cat > evidence/alpha-a1.patch <<'RV_ALPHA_A1_PATCH'
-          diff --git a/include/description_pack.hpp b/include/description_pack.hpp
-          index 316a097..e80551e 100644
-          --- a/include/description_pack.hpp
-          +++ b/include/description_pack.hpp
-          @@ -4,8 +4,12 @@
-           #include <memory>
-           #include <string>
-           namespace rv { namespace descriptions {
-          -constexpr uint64_t MaxPackBytes = 16ull * 1024 * 1024;
-          -constexpr unsigned MaxDescriptionRows = 4096;
-          +// Preserve the v1.24/v1.25 feed contract; larger packs require >=1.26.
-          +constexpr uint64_t LegacyMaxPackBytes = 16ull * 1024 * 1024;
-          +constexpr unsigned LegacyMaxDescriptionRows = 4096;
-          +// Alpha A candidate limits. Keep the existing SQLite heap/cache bounds.
-          +constexpr uint64_t MaxPackBytes = 32ull * 1024 * 1024;
-          +constexpr unsigned MaxDescriptionRows = 8192;
-           constexpr const char* CatalogSha256 = "024113b44e5d4e207451543ba558b3bba02e2bd98847489c2b100c8be2f27391";
-           constexpr const char* IdentitySha256 = "17d65baec40b7ee72f2fa807f2c08fd603368c902719295c3e3e5899f9e1dc89";
-           struct Info {
-          diff --git a/include/version.hpp b/include/version.hpp
-          index 93367fd..8051713 100644
-          --- a/include/version.hpp
-          +++ b/include/version.hpp
-          @@ -1,6 +1,6 @@
-           #pragma once
-          -// Private description-updater test build, based on repaired 1.23.
-          +// Private v1.26 Alpha A1 database capacity test; do not publish as stable.
-           // Used directly by the UI and parsed by packaging/verification scripts.
-          -#define RV_VERSION "1.25"
-          -#define RV_APP_VERSION "01.25"
-          +#define RV_VERSION "1.26"
-          +#define RV_APP_VERSION "01.26"
-           #define RV_TITLE_ID "RETROVLT1"
-          diff --git a/src/description_pack.cpp b/src/description_pack.cpp
-          index 7eaaa0e..0747090 100644
-          --- a/src/description_pack.cpp
-          +++ b/src/description_pack.cpp
-          @@ -347,7 +347,8 @@ bool row(sqlite3_stmt* s, Console& console, CatalogRecord& record) {
-           }
-           bool rows(Database& db, const Info& expected, Catalog& canonical, bool verifyIdentities) {
-               Statement s;
-          -    if (!db.prepare(s, "SELECT console,id,title,cover,description,source_url,license FROM descriptions INDEXED BY sqlite_autoindex_descriptions_1 ORDER BY console,id LIMIT 4097")) return false;
-          +    if (!db.prepare(s, "SELECT console,id,title,cover,description,source_url,license FROM descriptions INDEXED BY sqlite_autoindex_descriptions_1 ORDER BY console,id LIMIT ?1") ||
-          +        sqlite3_bind_int(s.value, 1, int(MaxDescriptionRows + 1)) != SQLITE_OK) return false;
-               unsigned count = 0;
-               std::string previous;
-               int rc;
-          diff --git a/src/description_update.cpp b/src/description_update.cpp
-          index c600c04..51ed5e3 100644
-          --- a/src/description_update.cpp
-          +++ b/src/description_update.cpp
-          @@ -74,8 +74,11 @@ bool validManifest(const Manifest& m, const std::string& current, std::string& e
-               unsigned minimum = 0, running = 0;
-               if(!version(current, running) || !version(m.minimumApp, minimum) || minimum < 124 || minimum > running)
-                   return fail(e, "Description pack requires a supported numeric app version >=1.24 and not newer than the running app");
-          -    if(!m.pack.revision || m.pack.revision > MaxRevision || !m.pack.descriptionCount || m.pack.descriptionCount > MaxDescriptionRows
-          -       || m.pack.bytes < 100 || m.pack.bytes > MaxPackBytes || !hex(m.pack.sha256) || !m.pack.path.empty())
-          +    // A larger pack must declare the newer minimum even on a newer client.
-          +    const auto rowLimit = minimum >= 126 ? MaxDescriptionRows : LegacyMaxDescriptionRows;
-          +    const auto byteLimit = minimum >= 126 ? MaxPackBytes : LegacyMaxPackBytes;
-          +    if(!m.pack.revision || m.pack.revision > MaxRevision || !m.pack.descriptionCount || m.pack.descriptionCount > rowLimit
-          +       || m.pack.bytes < 100 || m.pack.bytes > byteLimit || !hex(m.pack.sha256) || !m.pack.path.empty())
-                   return fail(e, "Invalid description revision, row count, bounded byte size, lowercase SHA-256 or manifest path");
-               if(!text(m.changelog, 8192) || !originalAsset(m.url)) return fail(e, "Invalid bounded changelog or exact database asset repository route");
-               online::ValidatedUrl u;
-          @@ -489,7 +492,7 @@ bool parseManifest(const std::string& body, const std::string& current, Manifest
-                   if(j.at("kind") != "rv-description-feed" || j.at("schema").get<uint64_t>() != 1) return fail(e,"Wrong description feed kind or schema");
-                   Manifest m; m.pack.revision=j.at("revision").get<uint64_t>(); m.pack.bytes=j.at("bytes").get<uint64_t>();
-                   const auto count=j.at("description_count").get<uint64_t>();
-          -        if(!count || count > MaxDescriptionRows) return fail(e,"Description count must be 1..4096");
-          +        if(!count || count > MaxDescriptionRows) return fail(e,"Description count exceeds supported bounds");
-                   m.pack.descriptionCount=static_cast<unsigned>(count); m.minimumApp=j.at("minimum_app").get<std::string>();
-                   m.pack.sha256=j.at("sha256").get<std::string>(); m.url=j.at("url").get<std::string>(); m.changelog=j.at("changelog").get<std::string>();
-                   if(!validManifest(m,current,e)) return false;
-          diff --git a/tests/description_pack_test.cpp b/tests/description_pack_test.cpp
-          index f7b47e7..2f5b538 100644
-          --- a/tests/description_pack_test.cpp
-          +++ b/tests/description_pack_test.cpp
-          @@ -281,7 +281,7 @@ void textAndAllRows(Fixture& f, Catalog& cat) {
-               for (unsigned i = 0; i < MaxDescriptionRows; ++i) rows.push_back(bulkRow(i));
-               good = f.build(9999999999ull, rows); CHECK(validatePack(good.path, good, cat, error));
-               rows.push_back(bulkRow(MaxDescriptionRows));
-          -    auto tooMany = f.build(1, rows, "UPDATE description_meta SET value='4096' WHERE key='description_count';");
-          +    auto tooMany = f.build(1, rows, "UPDATE description_meta SET value='" + std::to_string(MaxDescriptionRows) + "' WHERE key='description_count';");
-               tooMany.descriptionCount = MaxDescriptionRows; reject(cat, tooMany);
-               fs::remove_all(f.directory()); fs::create_directories(f.directory());
-           }
-          @@ -365,7 +365,33 @@ int main() {
-               try {
-                   CHECK(sqlite3_threadsafe() == 0); // Must link the project's bundled SQLite.
-                   Fixture fixture;
-          +        // Construct the large test fixture before the runtime Catalog establishes
-          +        // its 8 MiB SQLite heap limit. Runtime validation must remain bounded.
-          +        Info large;
-          +        {
-          +            std::vector<Row> rows;
-          +            for (unsigned i = 0; i < 5000; ++i) {
-          +                auto r = bulkRow(i); r.description = std::string(4000, 'x');
-          +                rows.push_back(std::move(r));
-          +            }
-          +            large = fixture.build(21, rows);
-          +            CHECK(large.bytes > LegacyMaxPackBytes && large.bytes <= MaxPackBytes);
-          +            CHECK(large.descriptionCount > LegacyMaxDescriptionRows);
-          +        }
-                   Catalog cat("app0:", "app0:/database/catalog.sqlite"); CHECK(cat.available());
-          +        {
-          +            std::string error;
-          +            CHECK(validatePack(large.path, large, cat, error));
-          +            fixture.commit(large);
-          +            CHECK(installedInfo(fixture.base()).revision == 21);
-          +            Reader lazy(fixture.base(), true); CHECK(lazy.available());
-          +            auto game = canonical(cat, Console::NES, "bulk-4999");
-          +            CHECK(lazy.fillMissing(Console::NES, game)); CHECK(game.description == std::string(4000, 'x'));
-          +            CHECK(sqlite3_hard_heap_limit64(-1) == 8 * 1024 * 1024);
-          +            CHECK(sqlite3_memory_used() < 8 * 1024 * 1024);
-          +            std::cout << "Expanded pack validated: " << large.descriptionCount << " rows, " << large.bytes << " bytes; 8 MiB SQLite heap cap retained\n";
-          +        }
-          +        fs::remove_all(fixture.directory()); fs::create_directories(fixture.directory());
-                   validAndMerging(fixture, cat);
-                   deferredIdentityChecks(fixture, cat);
-                   metadataAndBounds(fixture, cat);
-          diff --git a/tests/description_update_test.cpp b/tests/description_update_test.cpp
-          index 5679a75..83e45f7 100644
-          --- a/tests/description_update_test.cpp
-          +++ b/tests/description_update_test.cpp
-          @@ -85,6 +85,16 @@ void parser() {
-               for(uint64_t v:{0ull,99ull,16777217ull}) { j=good; j["bytes"]=v; CHECK(!parseManifest(j.dump(),"1.24",m,e)); }
-               j=good; j["revision"]=9999999999ull; j["description_count"]=4096; j["bytes"]=16777216; j["changelog"]=std::string(8192,'a'); CHECK(parseManifest(j.dump(),"1.24",m,e));
-               j["changelog"]=std::string(8193,'a'); CHECK(!parseManifest(j.dump(),"1.24",m,e));
-          +    // Capacity extension must be explicitly opted into by the manifest.
-          +    j=good; j["description_count"]=LegacyMaxDescriptionRows+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
-          +    j=good; j["bytes"]=LegacyMaxPackBytes+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
-          +    j["minimum_app"]="1.25"; CHECK(!parseManifest(j.dump(),"1.26",m,e));
-          +    j=good; j["minimum_app"]="1.26"; j["description_count"]=MaxDescriptionRows; j["bytes"]=MaxPackBytes;
-          +    CHECK(parseManifest(j.dump(),"1.26",m,e)); CHECK(m.pack.descriptionCount==MaxDescriptionRows); CHECK(m.pack.bytes==MaxPackBytes);
-          +    CHECK(!parseManifest(j.dump(),"1.25",m,e)); CHECK(!parseManifest(j.dump(),"1.24",m,e));
-          +    j["description_count"]=MaxDescriptionRows+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
-          +    j["description_count"]=MaxDescriptionRows; j["bytes"]=MaxPackBytes+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
-          +    CHECK(parseManifest(good.dump(),"1.26",m,e));
-               for(auto hash:{std::string(64,'A'),std::string(64,'g'),std::string(63,'a'),"sha256:"+std::string(64,'a')}) { j=good; j["sha256"]=hash; CHECK(!parseManifest(j.dump(),"1.24",m,e)); }
-               for(const auto& url:{"http://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-a/a.sqlite",
-                   "https://github.com/evil/RetroVault-Vita/releases/download/database-a/a.sqlite",
-          diff --git a/tools/verify_online_release.py b/tools/verify_online_release.py
-          index 000cee3..84ef64f 100644
-          --- a/tools/verify_online_release.py
-          +++ b/tools/verify_online_release.py
-          @@ -31,7 +31,14 @@ def main():
-               parser.add_argument("vpk", type=Path)
-               parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
-               parser.add_argument("--nm", type=Path, default=Path("/home/ubuntu/vitasdk/bin/arm-vita-eabi-nm"))
-          +    parser.add_argument("--ds-helper", type=Path, help="Fresh independently built DS SELF")
-               args = parser.parse_args()
-          +    expected_ds_sha = DS_SHA256
-          +    if args.ds_helper is not None:
-          +        helper = args.ds_helper.read_bytes()
-          +        if len(helper) < 256 or helper[:4] != b"SCE\x00":
-          +            raise ValueError("Fresh DS helper is not a valid SELF header")
-          +        expected_ds_sha = digest(helper)
-               retained, excluded = verify_sources()
-               source_gate = {"retained_tls_inputs": retained, "explicit_upstream_exclusions": excluded}
-               required = {"database/enrichment.sqlite", "database/ENRICHMENT-SOURCES.md",
-          @@ -48,8 +55,8 @@ def main():
-                   ca = package.read("assets/certs/mozilla-ca.crt")
-                   if digest(ca) != CA_SHA256 or ca.count(b"-----BEGIN CERTIFICATE-----") != 118:
-                       raise ValueError("Packaged Mozilla CA bundle differs from the source-verified pin")
-          -        if digest(package.read("player_nds.self")) != DS_SHA256:
-          -            raise ValueError("The unchanged source-built DS helper was unexpectedly replaced")
-          +        if digest(package.read("player_nds.self")) != expected_ds_sha:
-          +            raise ValueError("Packaged DS helper differs from expected build input")
-                   for name in required - {"player_nds.self"}:
-                       if package.read(name) != (ROOT / name).read_bytes():
-                           raise ValueError(f"Packaged input differs from the final staged source: {name}")
-          RV_ALPHA_A1_PATCH
+          base64 -d <<'RV_ALPHA_A1_PATCH_GZIP' | gzip -dc > evidence/alpha-a1.patch
+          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
+          RV_ALPHA_A1_PATCH_GZIP
           echo '5407bae81b0172a4830e1acb495497ebec7b9327d2304287f0c33b4abc2a89ab  evidence/alpha-a1.patch' | sha256sum -c
           printf '%s\n' "$GITHUB_SHA" > evidence/workflow-commit.txt
           printf '%s\n' 'c1e22bffb3e2ad44229f3f65f9dfd9acf2fb3278' > evidence/baseline-build-commit.txt
           cd RetroVaultVita
           git apply --check ../evidence/alpha-a1.patch
           git apply ../evidence/alpha-a1.patch
-          cat > ../evidence/alpha-a2.patch <<'RV_ALPHA_A2_PATCH'
-          diff --git a/include/description_pack.hpp b/include/description_pack.hpp
-          index e80551e..408a717 100644
-          --- a/include/description_pack.hpp
-          +++ b/include/description_pack.hpp
-          @@ -26,7 +26,13 @@ struct Manifest {
-           // against the canonical packaged catalog, not an arbitrary external override.
-           bool validatePack(const std::string& file, const Info& expected,
-                             Catalog& canonical, std::string& error);
-          -Info installedInfo(const std::string& root, std::string* diagnostic = nullptr);
-          +// A recovery selection is an explicit local preference, not a downloaded pack.
-          +constexpr const char* RecoveryFile = "recovery.selection";
-          +Info installedInfo(const std::string& root, std::string* diagnostic = nullptr,
-          +                   bool* recoveryPresent = nullptr);
-          +// Strict validation of the newest retained revision below the current one.
-          +// Ignores the local selection, never creates/deletes files.
-          +Info previousInfo(const std::string& root, uint64_t current, std::string& diagnostic);
-           class Reader {
-           public:
-               // Deferred identity mode retains hash/schema/integrity/row shape checks;
-          @@ -39,6 +45,7 @@ public:
-               bool available() const;
-               const Info& info() const;
-               const std::string& diagnostic() const;
-          +    bool recoveryPresent() const;
-               // Missing description only, exact console/id/title/cover. All other fields,
-               // nonempty custom and bundled descriptions remain untouched.
-               bool fillMissing(Console console, CatalogRecord& record);
-          diff --git a/include/description_update.hpp b/include/description_update.hpp
-          index 1dda7ba..420b9fb 100644
-          --- a/include/description_update.hpp
-          +++ b/include/description_update.hpp
-          @@ -60,6 +60,13 @@ private:
-           // an exclusive lease. Native path APIs cannot defeat malicious same-user swaps.
-           // No universal power-loss guarantee. After marker commit sync is best effort:
-           // returns success with no cancellation/rollback; prior markers never altered.
-          +// UI-owner: call only with a strictly validated retained revision returned by
-          +// previousInfo; rechecks immutable pack and marker bytes before committing a
-          +// small no-replace selection. Does not copy or modify either retained file.
-          +bool selectRecovery(const std::string& root, const Info&, std::string& error);
-          +// Explicitly return to normal newest-valid selection. Only removes the fixed
-          +// regular selection file; never removes a pack, marker or unknown scratch.
-          +bool clearRecovery(const std::string& root, std::string& error);
-           bool publishPack(const std::string& root, const Manifest&,
-                            const std::string& stagedPath, std::string& error);
-           } }
-          diff --git a/include/model.hpp b/include/model.hpp
-          index 963f624..930a6b7 100644
-          --- a/include/model.hpp
-          +++ b/include/model.hpp
-          @@ -94,6 +94,7 @@ public:
-               std::string catalogWarning;
-               // UI-owner snapshot from the same existing enrichment pass; no second SQLite scan at startup.
-               uint64_t activeDescriptionRevision = 0;
-          +    bool activeDescriptionRecovery = false;
-               std::string activeDescriptionDiagnostic;
-           
-               explicit Library(std::string rootPath);
-          diff --git a/include/version.hpp b/include/version.hpp
-          index 8051713..e448144 100644
-          --- a/include/version.hpp
-          +++ b/include/version.hpp
-          @@ -1,5 +1,5 @@
-           #pragma once
-          -// Private v1.26 Alpha A1 database capacity test; do not publish as stable.
-          +// Unpublished v1.26 Alpha A2 description recovery test; do not publish as stable.
-           // Used directly by the UI and parsed by packaging/verification scripts.
-           #define RV_VERSION "1.26"
-           #define RV_APP_VERSION "01.26"
-          diff --git a/src/description_pack.cpp b/src/description_pack.cpp
-          index 0747090..5005801 100644
-          --- a/src/description_pack.cpp
-          +++ b/src/description_pack.cpp
-          @@ -474,12 +474,33 @@ bool list(const std::string& path, std::vector<std::string>& names, std::string&
-               if (!ok) return fail(error, "Description update directory exceeds 128 entries or cannot be read safely.");
-               return true;
-           }
-          -Info discover(const std::string& root, std::string& diagnostic, struct stat* validated = nullptr, bool verifyIdentities = true) {
-          +// Only a bounded, exact committed marker name is accepted. A malformed or
-          +// missing target cannot prevent normal validated fallback to the newest pack.
-          +std::string recoveryTarget(const std::string& dir) {
-          +    StableFile file;
-          +    if (!file.open(join(dir, RecoveryFile), 1, MaxMarkerBytes)) return {};
-          +    std::array<char, MaxMarkerBytes + 1> bytes{};
-          +    const size_t n = size_t(file.before.st_size);
-          +    const bool read = std::fread(bytes.data(), 1, n, file.file) == n &&
-          +        std::fgetc(file.file) == EOF && !std::ferror(file.file);
-          +    if (!file.finish() || !read || bytes[n-1] != '\n') return {};
-          +    const std::string name(bytes.data(), n-1);
-          +    Info i;
-          +    return markerName(name, i) ? name : std::string{};
-          +}
-          +Info discover(const std::string& root, std::string& diagnostic, struct stat* validated = nullptr,
-          +              bool verifyIdentities = true, bool* recoveryPresent = nullptr,
-          +              uint64_t beforeRevision = 0) {
-               diagnostic.clear();
-          +    if (recoveryPresent) *recoveryPresent = false;
-               const std::string dir = join(root, "description-updates");
-               if (!pathSafe(dir)) { fail(diagnostic, "Description update root exceeds path bounds."); return {}; }
-               std::vector<std::string> names;
-               if (!list(dir, names, diagnostic)) return {};
-          +    const bool selected = !beforeRevision && std::find(names.begin(), names.end(), RecoveryFile) != names.end();
-          +    if (recoveryPresent) *recoveryPresent = selected;
-          +    const std::string preferred = selected ? recoveryTarget(dir) : std::string{};
-          +    if (selected && preferred.empty()) diagnostic = "Invalid recovery selection; using normal verified fallback.";
-               std::vector<Info> candidates;
-               std::map<uint64_t, std::set<std::string>> revisions;
-               for (const auto& name : names) {
-          @@ -500,14 +521,28 @@ Info discover(const std::string& root, std::string& diagnostic, struct stat* val
-                   if (revision.second.size() > 1) conflicts.insert(revision.first);
-               }
-               if (!conflicts.empty()) diagnostic = "Conflicting description hashes for the same revision were refused.";
-          -    if (candidates.empty()) return {};
-          +    if (candidates.empty()) {
-          +        if (selected) diagnostic = "Recovery selection has no retained committed pack.";
-          +        return {};
-          +    }
-               std::sort(candidates.begin(), candidates.end(), [](const Info& a, const Info& b) { return a.revision > b.revision; });
-               // Equal root-derived/packaged paths disable Catalog's external override and
-               // its supplement. This is always the immutable app0 canonical catalogue.
-               Catalog canonical("app0:", PackagedCatalog);
-               if (!canonical.available()) { diagnostic = "Canonical packaged catalogue unavailable; no description update activated."; return {}; }
-          +    if (selected && !preferred.empty()) {
-          +        for (const auto& candidate : candidates) {
-          +            const auto name = "pack-" + std::to_string(candidate.revision) + "-" + candidate.sha256 + ".active";
-          +            if (name != preferred || conflicts.count(candidate.revision)) continue;
-          +            std::string error;
-          +            // A user-selected recovery target is always fully validated.
-          +            if (validate(candidate.path, candidate, canonical, error, validated, true)) return candidate;
-          +            break;
-          +        }
-          +        diagnostic = "Recovery target unavailable or invalid; using normal verified fallback.";
-          +    }
-               for (const auto& candidate : candidates) {
-          -        if (conflicts.count(candidate.revision)) continue;
-          +        if (conflicts.count(candidate.revision) || (beforeRevision && candidate.revision >= beforeRevision)) continue;
-                   std::string error;
-                   if (validate(candidate.path, candidate, canonical, error, validated, verifyIdentities)) return candidate;
-                   diagnostic = "Ignored invalid description revision " + std::to_string(candidate.revision) + ": " + error;
-          @@ -519,27 +554,32 @@ Info discover(const std::string& root, std::string& diagnostic, struct stat* val
-           bool validatePack(const std::string& file, const Info& expected, Catalog& canonical, std::string& error) {
-               return validate(file, expected, canonical, error);
-           }
-          -Info installedInfo(const std::string& root, std::string* diagnostic) {
-          +Info installedInfo(const std::string& root, std::string* diagnostic, bool* recoveryPresent) {
-               std::string error;
-          -    Info result = discover(root, error);
-          +    Info result = discover(root, error, nullptr, true, recoveryPresent);
-               if (diagnostic) *diagnostic = error;
-               return result;
-           }
-          +Info previousInfo(const std::string& root, uint64_t current, std::string& diagnostic) {
-          +    if (!current) { diagnostic = "No active downloaded description pack."; return {}; }
-          +    return discover(root, diagnostic, nullptr, true, nullptr, current);
-          +}
-           struct Reader::Impl {
-               Info selected;
-               std::string warning;
-               struct stat validated{};
-          -    bool deferredIdentityChecks = false;
-          +    bool deferredIdentityChecks = false, recovery = false;
-               std::unique_ptr<Catalog> canonical;
-           };
-           Reader::Reader(const std::string& root, bool deferredIdentityChecks) : impl_(new Impl) {
-               impl_->deferredIdentityChecks = deferredIdentityChecks;
-          -    impl_->selected = discover(root, impl_->warning, &impl_->validated, !deferredIdentityChecks);
-          +    impl_->selected = discover(root, impl_->warning, &impl_->validated, !deferredIdentityChecks, &impl_->recovery);
-           }
-           Reader::~Reader() = default;
-           bool Reader::available() const { return impl_->selected.revision != 0; }
-           const Info& Reader::info() const { return impl_->selected; }
-           const std::string& Reader::diagnostic() const { return impl_->warning; }
-          +bool Reader::recoveryPresent() const { return impl_->recovery; }
-           bool Reader::fillMissing(Console console, CatalogRecord& record) {
-               if (!available() || !record.description.empty() || !validConsole(console) || !Catalog::safeId(record.id) ||
-                   record.title.empty() || record.title.size() > 512 || record.cover.size() > 1023 ||
-          diff --git a/src/description_ui.inc b/src/description_ui.inc
-          index 6cd2c9c..1d02e9f 100644
-          --- a/src/description_ui.inc
-          +++ b/src/description_ui.inc
-          @@ -40,13 +40,17 @@
-               bool databaseHandled=true,databaseApplying=false,databaseApplyQueued=false;
-               std::string databaseError,databaseResult;
-               float databaseScroll=0;
-          -    bool databaseBusy() const {return !databaseHandled||databaseApplying||databaseApplyQueued;}
-          +    bool databaseRecovery=false, databaseRecoveryQueued=false;
-          +    descriptions::Info databaseRecoveryTarget;
-          +    bool databaseBusy() const {return !databaseHandled||databaseApplying||databaseApplyQueued||databaseRecoveryQueued;}
-               bool databaseOwnScreen() const {return screen==Screen::DatabaseUpdates||databaseBusy()||coverUpdatesOwnScreen();}
-               bool databaseConflict() const {return translationUpdatesOwnScreen()||coverUpdatesOwnScreen()||updatesOwnScreen()||onlineBusy()||workPurpose!=WorkPurpose::None||mediaWork.status().running||transferSession;}
-               void databaseCheck() {
-                   if(databaseBusy()||databaseConflict()){notice(updateBusyNotice());return;}
-                   databaseError.clear();databaseResult.clear();databaseScroll=0;
-          -        databaseInstalled=descriptions::installedInfo(lib.root,&databaseError);
-          +        joinCoverWorker();
-          +        databaseInstalled=descriptions::installedInfo(lib.root,&databaseError,&databaseRecovery);
-          +        if(databaseRecovery){databaseState={};return;}
-                   if(databaseWork.startCheck(lib.root,RV_VERSION,databaseInstalled.revision)){databaseHandled=false;databaseState=databaseWork.status();}
-                   else {databaseState=databaseWork.status();databaseError=databaseState.error;}
-               }
-          @@ -56,7 +60,7 @@
-                   if(!databaseBusy()&&databaseState.phase!=descriptions::Phase::Ready)databaseCheck();
-               }
-               void databaseBack() {
-          -        if(databaseApplying||databaseApplyQueued)return;
-          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return;
-                   if(!databaseHandled){databaseWork.cancel();return;}
-                   screen=Screen::SettingsItems;settingRow=UpdateDatabase;
-               }
-          @@ -71,8 +75,9 @@
-                   databaseApplyQueued=true;databaseResult.clear();databaseError.clear();
-               }
-               void databaseAction() {
-          -        if(databaseApplying||databaseApplyQueued)return;
-          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return;
-                   if(!databaseHandled){databaseWork.cancel();return;}
-          +        if(databaseRecovery){databaseRecoveryPrompt();return;}
-                   if(databaseState.phase==descriptions::Phase::Available){
-                       openModal(Action::ConfirmDatabaseDownload,updateLocal("Download descriptions?","Beschreibungen herunterladen?","¿Descargar descripciones?"),
-                           updateLocal("Revision ","Revision ","Revisión ")+std::to_string(databaseState.manifest.pack.revision)+" / "+bytes(databaseState.manifest.pack.bytes)+"\n"+
-          @@ -86,7 +91,50 @@
-                   }
-                   databaseCheck();
-               }
-          +    void databaseRecoveryPrompt() {
-          +        if(screen!=Screen::DatabaseUpdates)return;
-          +        if(databaseBusy()||databaseConflict()||databaseState.phase==descriptions::Phase::Ready){notice(updateLocal("Finish or cancel the current check/download first.","Laufende Prüfung/Download zuerst abschließen oder abbrechen.","Termina o cancela la comprobación/descarga primero."));return;}
-          +        joinCoverWorker();
-          +        databaseInstalled=descriptions::installedInfo(lib.root,&databaseError,&databaseRecovery);
-          +        databaseRecoveryTarget={};
-          +        if(!databaseRecovery){
-          +            std::string error;
-          +            databaseRecoveryTarget=descriptions::previousInfo(lib.root,databaseInstalled.revision,error);
-          +            if(!databaseRecoveryTarget.revision){
-          +                databaseResult=updateLocal("No older verified description pack is retained.","Kein älteres geprüftes Beschreibungspaket vorhanden.","No se conserva un paquete anterior verificado.");
-          +                if(!error.empty())databaseError=error;
-          +                return;
-          +            }
-          +        }
-          +        const auto title=databaseRecovery?updateLocal("Resume newest verified pack?","Neuestes geprüftes Paket nutzen?","¿Usar el paquete verificado más reciente?"):updateLocal("Restore previous description pack?","Vorheriges Beschreibungspaket nutzen?","¿Restaurar paquete anterior?");
-          +        const auto body=databaseRecovery?updateLocal("Resume normal selection and description updates. All retained packs and personal text stay unchanged.","Normale Auswahl und Updates fortsetzen. Pakete und eigene Texte bleiben erhalten.","Reanuda selección y actualizaciones normales. Conserva paquetes y textos personales."):
-          +            updateLocal("Restore retained revision ","Gespeicherte Revision ","Restaurar revisión ")+std::to_string(databaseRecoveryTarget.revision)+updateLocal(". Description updates pause until you resume. No ROMs, saves or other packs are deleted.",". Beschreibungsupdates pausieren bis zur Fortsetzung. Keine ROMs, Saves oder anderen Pakete werden gelöscht.",". Pausa actualizaciones hasta reanudar. No borra ROMs, partidas ni otros paquetes.");
-          +        openModal(Action::ConfirmDescriptionRecovery,title,body,{tr("back"),updateLocal("Confirm","Bestätigen","Confirmar")});
-          +    }
-          +    void confirmDescriptionRecovery() {
-          +        if(screen==Screen::DatabaseUpdates&&!databaseBusy()&&!databaseConflict())databaseRecoveryQueued=true;
-          +    }
-               void pollDatabaseUpdates() {
-          +        if(databaseRecoveryQueued){
-          +            databaseRecoveryQueued=false;databaseApplying=true;joinCoverWorker();
-          +            const bool resuming=databaseRecovery;
-          +            std::string error;
-          +            bool okay=resuming?descriptions::clearRecovery(lib.root,error):descriptions::selectRecovery(lib.root,databaseRecoveryTarget,error);
-          +            databaseError.clear();databaseResult.clear();databaseScroll=0;
-          +            if(okay){
-          +                // Same owner refresh as a normal update. No ROM rescan, no worker SQLite.
-          +                clearTextures();lib.refreshMetadata(false);translationCache.clear();
-          +                const bool saved=lib.saveCache();rebuild(false);
-          +                databaseInstalled=descriptions::installedInfo(lib.root,&databaseError,&databaseRecovery);
-          +                databaseState={};
-          +                if(!resuming&&(databaseInstalled.revision!=databaseRecoveryTarget.revision||databaseInstalled.sha256!=databaseRecoveryTarget.sha256))
-          +                    databaseError="Recovery target could not be activated; verified fallback used.";
-          +                else databaseResult=resuming?updateLocal("Normal description updates resumed.","Normale Beschreibungsupdates fortgesetzt.","Actualizaciones de descripciones reanudadas."):
-          +                    updateLocal("Previous description pack active; updates paused.","Vorheriges Beschreibungspaket aktiv; Updates pausiert.","Paquete anterior activo; actualizaciones pausadas.");
-          +                if(!saved)databaseResult+=" "+tr("save_failed");
-          +            }else databaseError=error;
-          +            databaseApplying=false;return;
-          +        }
-                   if(databaseApplyQueued){
-                       databaseApplyQueued=false;databaseApplying=true;joinCoverWorker();
-                       std::string error;
-          @@ -113,7 +161,8 @@
-               }
-               void finishDatabaseUpdates() {databaseWork.cancel();databaseWork.finish();}
-               std::string databasePhase() const {
-          -        if(databaseApplying||databaseApplyQueued)return updateLocal("Validating and applying on the library owner...","Prüfen und Anwenden in der Bibliothek...","Verificando y aplicando en la biblioteca...");
-          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return updateLocal("Validating and applying on the library owner...","Prüfen und Anwenden in der Bibliothek...","Verificando y aplicando en la biblioteca...");
-          +        if(databaseRecovery)return updateLocal("Recovery mode - description updates paused","Wiederherstellung - Beschreibungsupdates pausiert","Recuperación - actualizaciones en pausa");
-                   using P=descriptions::Phase;
-                   switch(databaseState.phase){
-                   case P::Checking:return updateLocal("Checking description feed...","Beschreibungsfeed wird geprüft...","Buscando datos de descripciones...");
-          @@ -127,7 +176,8 @@
-                   }
-               }
-               std::string databaseButton() const {
-          -        if(databaseApplying||databaseApplyQueued)return updateLocal("Applying - please wait","Wird angewendet - bitte warten","Aplicando - espera");
-          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return updateLocal("Applying - please wait","Wird angewendet - bitte warten","Aplicando - espera");
-          +        if(databaseRecovery)return updateLocal("Resume newest verified pack","Neuestes geprüftes Paket nutzen","Usar paquete verificado más reciente");
-                   if(!databaseHandled)return updateLocal("Cancel download/check","Download/Prüfung abbrechen","Cancelar descarga/comprobación");
-                   if(databaseState.phase==descriptions::Phase::Available)return updateLocal("Download descriptions","Beschreibungen herunterladen","Descargar descripciones");
-                   if(databaseState.phase==descriptions::Phase::Ready)return updateLocal("Validate & apply descriptions","Beschreibungen prüfen & anwenden","Verificar y aplicar descripciones");
-          @@ -145,7 +195,7 @@
-                   std::string body=databaseError.empty()?"":updateLocal("Error: ","Fehler: ","Error: ")+databaseError+"\n\n";
-                   if(!databaseResult.empty())body+=databaseResult+"\n\n";
-                   if(!databaseState.manifest.changelog.empty())body+=databaseState.manifest.changelog+"\n\n";
-          -        body+=updateLocal("This private build does not publish a feed or include newly acquired descriptions. A missing feed is not a successful update check. Compatible data updates will not require another VPK once this feature is released. Previous committed packs are retained; interrupted or unknown files are not automatically erased.","Dieser private Build veröffentlicht keinen Feed und enthält keine neu erworbenen Beschreibungen. Fehlender Feed ist keine erfolgreiche Prüfung. Nach Freigabe benötigen kompatible Datenupdates keine neue VPK. Alte Pakete bleiben; unbekannte/unterbrochene Dateien werden nicht automatisch gelöscht.","Esta compilación privada no publica datos ni incluye descripciones nuevas adquiridas. Un feed ausente no es una comprobación exitosa. Después, datos compatibles no requerirán otra VPK. Conserva paquetes previos; no borra archivos desconocidos/interrumpidos.");
-          +        body+=updateLocal("Triangle: Description recovery. Restore an older retained, verified pack or resume the newest valid pack. Recovery works offline and pauses description updates. No pack or personal data is erased.","Dreieck: Beschreibungen wiederherstellen. Älteres geprüftes Paket wählen oder neuestes gültiges Paket nutzen. Offline möglich; Beschreibungsupdates pausieren. Keine Pakete oder persönlichen Daten werden gelöscht.","Triángulo: recuperar descripciones. Restaura un paquete anterior verificado o vuelve al más reciente válido. Funciona sin conexión; pausa actualizaciones. No borra paquetes ni datos personales.");
-                   prepareUpdateText(body);const float step=size(16)+8,maximum=help::maxScroll(updateLines.size(),step,UpdateTextBottom-UpdateTextTop-8);
-                   databaseScroll=std::clamp(databaseScroll,0.0f,maximum);vita2d_enable_clipping();vita2d_set_clip_rectangle(40,int(UpdateTextTop),920,int(UpdateTextBottom));
-                   const int first=std::max(0,int(databaseScroll/step)-1),last=std::min(int(updateLines.size()),first+int((UpdateTextBottom-UpdateTextTop)/step)+4);
-          @@ -153,16 +203,18 @@
-                   rounded(40,439,880,46,9,accent);updateFitText(55,469,"X  "+databaseButton(),17,color(255,255,255),850);
-                   vita2d_draw_rectangle(0,497,W,47,bg());rounded(28,502,270,35,7,panel());text(39,525,localHelp(help::BackLabel),12,ink(),248);
-                   rounded(310,502,120,35,7,panel());text(322,525,localHelp(help::UpLabel),12,cyan,96);rounded(442,502,120,35,7,panel());text(454,525,localHelp(help::DownLabel),12,cyan,96);
-          -        text(580,525,updateLocal("Up/Down / stick / drag: notes","Oben/Unten / Stick / Ziehen: Text","Arriba/Abajo / stick / arrastrar"),11,muted(),350);
-          +        rounded(574,502,346,35,7,panel());
-          +        updateFitText(585,525,updateLocal("△  Description recovery","△  Beschreibungen wiederherstellen","△  Recuperar descripciones"),12,cyan,324);
-               }
-               bool databaseUpdatesInput(unsigned pressed,unsigned nav,SceCtrlData& pad) {
-                   if(screen!=Screen::DatabaseUpdates){if(databaseBusy()){screen=Screen::DatabaseUpdates;return true;}return false;}
-                   if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START)){databaseBack();return true;}
-          +        if(pressed&SCE_CTRL_TRIANGLE){databaseRecoveryPrompt();return true;}
-                   if(nav&SCE_CTRL_UP)databaseScroll-=size(16)+8;if(nav&SCE_CTRL_DOWN)databaseScroll+=size(16)+8;
-                   if(nav&SCE_CTRL_LTRIGGER)databaseScroll-=150;if(nav&SCE_CTRL_RTRIGGER)databaseScroll+=150;
-                   if(pad.ly<70)databaseScroll-=4;if(pad.ly>185)databaseScroll+=4;if(pressed&SCE_CTRL_CROSS)databaseAction();return true;
-               }
-               bool databaseUpdatesTouch(float x,float y) {
-                   if(screen!=Screen::DatabaseUpdates)return false;
-          -        if(x>=40&&x<920&&y>=439&&y<485)databaseAction();else if(y>=502&&y<537){if(x>=28&&x<298)databaseBack();else if(x>=310&&x<430)databaseScroll-=150;else if(x>=442&&x<562)databaseScroll+=150;}return true;
-          +        if(x>=40&&x<920&&y>=439&&y<485)databaseAction();else if(y>=502&&y<537){if(x>=28&&x<298)databaseBack();else if(x>=310&&x<430)databaseScroll-=150;else if(x>=442&&x<562)databaseScroll+=150;else if(x>=574&&x<920)databaseRecoveryPrompt();}return true;
-               }
-          diff --git a/src/description_update.cpp b/src/description_update.cpp
-          index 51ed5e3..826abd2 100644
-          --- a/src/description_update.cpp
-          +++ b/src/description_update.cpp
-          @@ -276,7 +276,7 @@ struct Dir {
-           #endif
-                   return true;
-               }
-          -    bool scan(uint64_t revision, const std::string& hash, std::string& e) const {
-          +    bool scan(uint64_t revision, const std::string& hash, std::string& e, unsigned reserve=0) const {
-                   std::vector<std::string> names;
-           #ifdef __vita__
-                   const int f=sceIoDopen(path.c_str()); if(f < 0) return fail(e,ioError("Cannot scan description directory",path,f));
-          @@ -303,7 +303,7 @@ struct Dir {
-                   const int n=errno; const int c=closedir(d);
-                   if(n || c < 0) return fail(e,"Description directory scan failed; all entries retained");
-           #endif
-          -        if(names.size() > ScanLimit) return fail(e,"Description directory exceeds 128 entries; no automatic pruning");
-          +        if(names.size() + reserve > ScanLimit) return fail(e,"Description directory exceeds 128 entries; no automatic pruning");
-                   const auto prefix="pack-"+std::to_string(revision)+"-";
-                   for(const auto& name:names) {
-                       if(name.compare(0,prefix.size(),prefix) != 0) continue;
-          @@ -533,7 +533,7 @@ struct Work::Impl {
-                   File file(dir);
-                   try {
-                       if(!dir.open(root,true,e)) { complete(Phase::Error,e); return; }
-          -            if(!freeSpace(dir,m.pack.bytes,e) || !dir.scan(m.pack.revision,m.pack.sha256,e) || !createScratch(file,".part",e)) { complete(Phase::Error,e); return; }
-          +            if(!dir.absent(RecoveryFile,e) || !freeSpace(dir,m.pack.bytes,e) || !dir.scan(m.pack.revision,m.pack.sha256,e) || !createScratch(file,".part",e)) { complete(Phase::Error,e); return; }
-                       Sha sha; if(!sha.start()) { file.clean(); complete(Phase::Error,"Cannot initialize description SHA-256"); return; }
-                       uint64_t bytes=0;
-                       online::StreamRequest req; req.url=m.url; req.maxBytes=m.pack.bytes; req.allowedHosts=AssetHosts;
-          @@ -574,7 +574,7 @@ bool Work::startCheck(const std::string& root, const std::string& app, uint64_t
-               auto& p=*impl_; if(p.worker.needsJoin()) return false;
-               std::string e; unsigned v=0; Dir dir;
-               if(!version(app,v) || v < 124 || installed > MaxRevision) return p.reject("Invalid running description app version or installed revision");
-          -    if(!dir.open(root,true,e)) return p.reject(e);
-          +    if(!dir.open(root,true,e) || !dir.absent(RecoveryFile,e)) return p.reject(e);
-               { Lock lock(p.mutex); p.state={}; p.state.running=true; p.state.phase=Phase::Checking; p.available=false; p.checked={}; p.checkedRoot.clear(); p.staged.reset(); }
-               p.stop=false;
-               if(!p.worker.start([&p,root,app,installed]{p.check(root,app,installed);},e)) { p.complete(Phase::Error,e); return false; }
-          @@ -601,6 +601,46 @@ void Work::finish() {
-           Status Work::status() const { Lock lock(impl_->mutex); return impl_->state; }
-           bool Work::active() const { return status().running; }
-           
-          +bool selectRecovery(const std::string& root, const Info& i, std::string& e) {
-          +    e.clear();
-          +    try {
-          +        if(!i.revision || i.revision > MaxRevision || !hex(i.sha256) || i.bytes < 100 || i.bytes > MaxPackBytes ||
-          +           !i.descriptionCount || i.descriptionCount > MaxDescriptionRows) return fail(e,"Invalid retained description identity");
-          +        Dir dir; if(!dir.open(root,false,e)) return false;
-          +        Lease lease(dir); if(!lease.acquire(e)) return false;
-          +        const auto base="pack-"+std::to_string(i.revision)+"-"+i.sha256;
-          +        const auto pack=base+".sqlite", marker=base+".active";
-          +        if(i.path != dir.path+"/"+pack || !dir.scan(i.revision,i.sha256,e,2) || !dir.absent(RecoveryFile,e))
-          +            return fail(e,e.empty()?"Invalid recovery target path":e);
-          +        const auto markerBytes="RV-DESCRIPTION-ACTIVE-1\n"+std::to_string(i.revision)+"\n"+i.sha256+"\n"+std::to_string(i.bytes)+"\n"+std::to_string(i.descriptionCount)+"\n";
-          +        Info markerInfo; markerInfo.bytes=markerBytes.size();
-          +        Sha sha; if(!sha.start() || !sha.add(reinterpret_cast<const uint8_t*>(markerBytes.data()),markerBytes.size()) || !sha.finish(markerInfo.sha256)) return fail(e,"Cannot hash retained marker");
-          +        Stat verified{}, markerStat{};
-          +        if(!verify(dir,pack,i,nullptr,verified,e) || !verify(dir,marker,markerInfo,nullptr,markerStat,e)) return false;
-          +        const auto selection=marker+"\n";
-          +        File prepared(dir);
-          +        if(!createScratch(prepared,".recovery.part",e)) return false;
-          +        if(!prepared.write(selection.data(),selection.size(),e) || !prepared.seal(e)) { prepared.clean(); return false; }
-          +        Stat exact{};
-          +        if(!dir.still(e) || dir.stat(prepared.name,exact)<0 || !unchanged(prepared.owner,exact) || !dir.sync() || !dir.moveNew(prepared.name,RecoveryFile,e)) {
-          +            prepared.clean(); if(e.empty()) e="Recovery selection could not be committed"; return false;
-          +        }
-          +        prepared.owned=false; (void)dir.sync(); e.clear(); return true;
-          +    } catch(...) { return fail(e,"Recovery selection failed; retained packs unchanged"); }
-          +}
-          +bool clearRecovery(const std::string& root, std::string& e) {
-          +    e.clear();
-          +    try {
-          +        Dir dir; if(!dir.open(root,false,e)) return false;
-          +        Lease lease(dir); if(!lease.acquire(e)) return false;
-          +        Stat before{}, after{};
-          +        if(dir.stat(RecoveryFile,before)<0 || !regular(before) || !dir.still(e) ||
-          +           dir.stat(RecoveryFile,after)<0 || !unchanged(before,after)) return fail(e,"Recovery selection missing or unsafe; retained");
-          +        const int n=dir.remove(RecoveryFile);
-          +        if(n<0) return fail(e,ioError("Cannot clear recovery selection",dir.path+"/"+RecoveryFile,n));
-          +        (void)dir.sync(); e.clear(); return true;
-          +    } catch(...) { return fail(e,"Cannot clear recovery selection"); }
-          +}
-           bool publishPack(const std::string& root, const Manifest& m, const std::string& path, std::string& e) {
-               e.clear();
-               try {
-          @@ -613,7 +653,7 @@ bool publishPack(const std::string& root, const Manifest& m, const std::string&
-                   Lease lease(dir); if(!lease.acquire(e)) return false;
-                   const auto base="pack-"+std::to_string(m.pack.revision)+"-"+m.pack.sha256;
-                   const auto pack=base+".sqlite", marker=base+".active";
-          -        if(!dir.scan(m.pack.revision,m.pack.sha256,e) || !dir.absent(pack,e) || !dir.absent(marker,e)) return false;
-          +        if(!dir.absent(RecoveryFile,e) || !dir.scan(m.pack.revision,m.pack.sha256,e) || !dir.absent(pack,e) || !dir.absent(marker,e)) return false;
-                   Stat verified{};
-                   if(!verify(dir,staged->name,m.pack,&staged->owner,verified,e)) return false;
-                   const auto markerBytes="RV-DESCRIPTION-ACTIVE-1\n"+std::to_string(m.pack.revision)+"\n"+m.pack.sha256+"\n"+std::to_string(m.pack.bytes)+"\n"+std::to_string(m.pack.descriptionCount)+"\n";
-          diff --git a/src/main.cpp b/src/main.cpp
-          index 37be9fb..b8028c8 100644
-          --- a/src/main.cpp
-          +++ b/src/main.cpp
-          @@ -205,7 +205,7 @@ class App {
-               bool charging=false;
-               std::string localClock="--:--";
-               bool modal=false;
-          -    enum class Action {Notice,InfoReport,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply,ConfirmCoverIndexDownload,ConfirmCoverIndexApply,DescriptionLanguageChoice,ConfirmTranslationIndexDownload,ConfirmTranslationIndexApply};
-          +    enum class Action {Notice,InfoReport,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply,ConfirmDescriptionRecovery,ConfirmCoverIndexDownload,ConfirmCoverIndexApply,DescriptionLanguageChoice,ConfirmTranslationIndexDownload,ConfirmTranslationIndexApply};
-               size_t removalIndex=0;
-               int removalTab=0;
-               Action modalAction=Action::Notice;
-          @@ -1604,6 +1604,7 @@ class App {
-                   if(action==Action::Launch && choice<count-1)launch(choice==0);
-                   else if(action==Action::ConfirmDatabaseDownload && choice==1)confirmDatabaseDownload();
-                   else if(action==Action::ConfirmDatabaseApply && choice==1)confirmDatabaseApply();
-          +        else if(action==Action::ConfirmDescriptionRecovery && choice==1)confirmDescriptionRecovery();
-                   else if(action==Action::ConfirmCoverIndexDownload&&choice==1)confirmCoverIndexDownload();
-                   else if(action==Action::ConfirmCoverIndexApply&&choice==1)confirmCoverIndexApply();
-                   else if(action==Action::ConfirmTranslationIndexDownload&&choice==1)confirmTranslationIndexDownload();
-          diff --git a/src/model.cpp b/src/model.cpp
-          index 43836cf..6a568cb 100644
-          --- a/src/model.cpp
-          +++ b/src/model.cpp
-          @@ -613,6 +613,7 @@ void Library::scan(std::function<void(float)> progress, bool refreshExistingMeta
-               offline::CatalogSupplement supplement;
-               descriptions::Reader descriptionPack(root, !resolveArtworkNow);
-               activeDescriptionRevision = descriptionPack.info().revision;
-          +    activeDescriptionRecovery = descriptionPack.recoveryPresent();
-               activeDescriptionDiagnostic = descriptionPack.diagnostic();
-               catalogWarning = catalog.diagnostic();
-               std::vector<Game> found;
-          @@ -1015,6 +1016,7 @@ void Library::refreshMetadata(bool resolveArtworkNow) {
-               offline::CatalogSupplement supplement;
-               descriptions::Reader descriptionPack(root, !resolveArtworkNow);
-               activeDescriptionRevision = descriptionPack.info().revision;
-          +    activeDescriptionRecovery = descriptionPack.recoveryPresent();
-               activeDescriptionDiagnostic = descriptionPack.diagnostic();
-               catalogWarning = catalog.diagnostic();
-               for (Game& game : games) {
-          diff --git a/src/startup_updates_ui.inc b/src/startup_updates_ui.inc
-          index b6bf260..6f933b0 100644
-          --- a/src/startup_updates_ui.inc
-          +++ b/src/startup_updates_ui.inc
-          @@ -72,7 +72,7 @@
-                   if(startupStage==StartupCheckStage::News&&!newsStarted&&startupCanCheck()){
-                       startupStage=StartupCheckStage::Data;
-                       // Use the already validated UI-owner snapshot; never call SQLite from a worker.
-          -            if(lib.activeDescriptionRevision||lib.activeDescriptionDiagnostic.empty())
-          +            if(!lib.activeDescriptionRecovery&&(lib.activeDescriptionRevision||lib.activeDescriptionDiagnostic.empty()))
-                           startupDataRunning=startupDataWork.startCheck(lib.root,RV_VERSION,lib.activeDescriptionRevision);
-                       if(!startupDataRunning){startupDataStatus=startupDataWork.status();startStartupApp();}
-                   }
-          @@ -83,7 +83,7 @@
-                           startupDataPending=startupDataResult==R::Available;}
-                   }
-                   // Show each available result as soon as the grid is free, even if the other check is pending.
-          -        if(startupDataPending&&startupDataStatus.manifest.pack.revision<=lib.activeDescriptionRevision)startupDataPending=false;
-          +        if(startupDataPending&&(lib.activeDescriptionRecovery||startupDataStatus.manifest.pack.revision<=lib.activeDescriptionRevision))startupDataPending=false;
-                   if(startupGridIdle()&&(startupDataPending||startupAppPending)){
-                       const bool app=startupAppPending;
-                       if(app)startupAppPending=false;else startupDataPending=false;
-          @@ -130,7 +130,7 @@
-                   using R=startup_updates::Result;
-                   auto state=[&](R r,bool running){return running?updateLocal("Checking...","Prüfung läuft...","Comprobando..."):r==R::Current?updateLocal("Up to date","Aktuell","Actualizado"):r==R::Available?updateLocal("Update available","Update verfügbar","Actualización disponible"):updateLocal("Not checked / unavailable","Nicht geprüft / nicht verfügbar","Sin comprobar / no disponible");};
-                   if(id==CheckUpdates)return std::string("v")+RV_VERSION+"  |  "+state(startupAppResult,startupAppRunning);
-          -        if(id==UpdateDatabase)return std::to_string(lib.activeDescriptionRevision)+"  |  "+state(startupDataResult,startupDataRunning);
-          +        if(id==UpdateDatabase)return std::to_string(lib.activeDescriptionRevision)+"  |  "+(lib.activeDescriptionRecovery?updateLocal("Recovery mode","Wiederherstellung","Recuperación"):state(startupDataResult,startupDataRunning));
-                   if(id==UpdateCovers)return std::to_string(coverReader?coverReader->info().revision:0)+"  |  "+state(startupCoverResult,startupCoverRunning);
-                   if(id==UpdateTranslations)return std::to_string(translationInstalled.revision)+"  |  "+state(startupTranslationResult,startupTranslationRunning);
-                   if(id==CheckNews)return newsStarted?"Checking...":newsStatus;
-          diff --git a/tests/description_pack_test.cpp b/tests/description_pack_test.cpp
-          index 2f5b538..b7ae016 100644
-          --- a/tests/description_pack_test.cpp
-          +++ b/tests/description_pack_test.cpp
-          @@ -360,6 +360,35 @@ void discovery(Fixture& f) {
-               CHECK(!Reader(f.base()).available());
-               fs::remove_all(f.directory()); CHECK(installedInfo(f.base()).revision == 0);
-           }
-          +void recoverySelection(Fixture& f, Catalog& cat) {
-          +    fs::create_directories(f.directory());
-          +    const auto old=f.build(12); f.commit(old);
-          +    Row changed; changed.description="New revision synthetic text.";
-          +    const auto newer=f.build(14,{changed}); f.commit(newer);
-          +    const auto selection=f.directory()+"/"+RecoveryFile;
-          +    std::string warning; bool selected=false;
-          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(!selected);
-          +    const auto previous=previousInfo(f.base(),14,warning); CHECK(previous.revision==12); CHECK(previous.sha256==old.sha256);
-          +    CHECK(!previousInfo(f.base(),12,warning).revision);
-          +    put(selection,fs::path(f.markerPath(old)).filename().string()+"\n");
-          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==12); CHECK(selected);
-          +    { Reader reader(f.base(),true); CHECK(reader.recoveryPresent()); CHECK(reader.info().revision==12);
-          +      auto record=canonical(cat); CHECK(reader.fillMissing(Console::NES,record)); CHECK(record.description==Row{}.description); }
-          +    CHECK(previousInfo(f.base(),14,warning).revision==12);
-          +    put(selection,"../../unsafe.active\n");
-          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(selected); CHECK(!warning.empty());
-          +    fs::remove(selection); fs::create_symlink(f.markerPath(old),selection);
-          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(selected); CHECK(!warning.empty());
-          +    fs::remove(selection);
-          +    put(selection,fs::path(f.markerPath(old)).filename().string()+"\n");
-          +    auto corrupted=get(old.path); corrupted.back()^=1; put(old.path,corrupted);
-          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(selected); CHECK(!warning.empty());
-          +    CHECK(!previousInfo(f.base(),14,warning).revision);
-          +    fs::remove(selection);
-          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(!selected);
-          +    CHECK(fs::exists(f.markerPath(old))); CHECK(fs::exists(f.markerPath(newer)));
-          +    fs::remove_all(f.directory());
-          +}
-           } // namespace
-           int main() {
-               try {
-          @@ -399,6 +428,7 @@ int main() {
-                   textAndAllRows(fixture, cat);
-                   schemaAndHeader(fixture, cat);
-                   discovery(fixture);
-          +        recoverySelection(fixture, cat);
-                   std::cout << "description pack: " << checks << " checks passed (synthetic host fixtures; no hardware qualification)\n";
-                   return 0;
-               } catch (const std::exception& error) {
-          diff --git a/tests/description_update_native_test.cpp b/tests/description_update_native_test.cpp
-          index b88c5f8..d8e983d 100644
-          --- a/tests/description_update_native_test.cpp
-          +++ b/tests/description_update_native_test.cpp
-          @@ -166,9 +166,29 @@ void boundaryFaults() {
-               begin(); p=stage(m); arm("rmdir",code(5),[](const auto& p,const auto&){return p==lease;});
-               ND_CHECK(desc::publishPack(root,m,p,e)); ND_CHECK(nodes.count(markerPath(m))); ND_CHECK(nodes.count(lease)); untouched(true);
-           }
-          +void recoveryOperations() {
-          +    begin(); const auto m=manifest(); auto p=stage(m); std::string e;
-          +    ND_CHECK(desc::publishPack(root,m,p,e)); auto info=m.pack; info.path=packPath(m);
-          +    const auto marker=nodes.at(markerPath(m)).bytes, data=nodes.at(packPath(m)).bytes;
-          +    const auto selected=updates+"/"+desc::RecoveryFile;
-          +    ND_CHECK(desc::selectRecovery(root,info,e));
-          +    ND_CHECK(nodes.at(selected).bytes=="pack-"+std::to_string(info.revision)+"-"+info.sha256+".active\n");
-          +    ND_CHECK(nodes.at(selected).mode==(SCE_S_IFREG|0606));
-          +    ND_CHECK(nodes.at(markerPath(m)).bytes==marker); ND_CHECK(nodes.at(packPath(m)).bytes==data);
-          +    ND_CHECK(!desc::selectRecovery(root,info,e));
-          +    ND_CHECK(desc::clearRecovery(root,e)); ND_CHECK(!nodes.count(selected));
-          +    ND_CHECK(nodes.at(markerPath(m)).bytes==marker); ND_CHECK(nodes.at(packPath(m)).bytes==data);
-          +    auto wrong=info; wrong.path=root+"/wrong.sqlite"; ND_CHECK(!desc::selectRecovery(root,wrong,e));
-          +    nodes[selected]={SCE_S_IFLNK|0606,"FOREIGN"}; ND_CHECK(!desc::clearRecovery(root,e)); ND_CHECK(nodes.at(selected).bytes=="FOREIGN"); nodes.erase(selected);
-          +    arm("rename",code(17),[&](const auto&,const auto& target){return target==selected;});
-          +    ND_CHECK(!desc::selectRecovery(root,info,e)); ND_CHECK(!nodes.count(selected)); clearFaults();
-          +    ND_CHECK(nodes.at(markerPath(m)).bytes==marker); ND_CHECK(nodes.at(packPath(m)).bytes==data);
-          +    nodes.at(packPath(m)).bytes[0]^=1; ND_CHECK(!desc::selectRecovery(root,info,e)); ND_CHECK(!nodes.count(selected));
-          +}
-          +
-           }
-           int main() {
-          -    try { successAndModes(); immutableAndOwnership(); missingErrorsAndCollisions(); storagePreflight(); boundaryFaults();
-          +    try { successAndModes(); immutableAndOwnership(); missingErrorsAndCollisions(); storagePreflight(); boundaryFaults(); recoveryOperations();
-                   std::cout<<"description_update_native_test: "<<model::checks<<" checks passed (actual native publisher branch; synthetic SDK model only)\n"; return 0;
-               } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
-           }
-          RV_ALPHA_A2_PATCH
+          base64 -d <<'RV_ALPHA_A2_PATCH_GZIP' | gzip -dc > ../evidence/alpha-a2.patch
+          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
+          s/dP/h+B1e7Fn6MAAA==
+          RV_ALPHA_A2_PATCH_GZIP
           echo '3e3d47f4765db5bc3dad32bee4d9924eba5ff1e50161feca2a55f6d30ef1ab93  ../evidence/alpha-a2.patch' | sha256sum -c
           git apply --check ../evidence/alpha-a2.patch
           git apply ../evidence/alpha-a2.patch
-          cat > ../evidence/alpha-b1.patch <<'RV_ALPHA_B1_PATCH'
-          diff --git a/include/alpha_b_regional.hpp b/include/alpha_b_regional.hpp
-          new file mode 100644
-          index 0000000..5925643
-          --- /dev/null
-          +++ b/include/alpha_b_regional.hpp
-          @@ -0,0 +1,136 @@
-          +#pragma once
-          +#include <algorithm>
-          +#include <iterator>
-          +#include <string>
-          +#include <string_view>
-          +#include <utility>
-          +#include "model.hpp"
-          +
-          +namespace rv { namespace alpha_b {
-          +// Conservative metadata hints, never proof of a dump's exact identity.
-          +// IDs, canonical titles and explicit region tags checked against the pinned
-          +// v1.25 catalog.sqlite and cover-map.json. Existing aliases always win.
-          +struct RegionalAlias { const char *console, *alias, *id, *title, *regions; };
-          +inline constexpr RegionalAlias Aliases[] = {
-          +    {"gb", "pokémon blaue edition", "gb_339239e79a1d", "Pokemon - Blaue Edition", "|germany|"},
-          +    {"gb", "pokémon edición azul", "gb_9d58cbde7397", "Pokemon - Edicion Azul", "|spain|"},
-          +    {"gb", "pokémon edición roja", "gb_df97279774e8", "Pokemon - Edicion Roja", "|spain|"},
-          +    {"gb", "pokémon gelbe edition spezielle pikachu edition", "gb_942059b714b7", "Pokemon - Gelbe Edition - Special Pikachu Edition", "|germany|"},
-          +    {"gb", "pokémon rote edition", "gb_c3bca9dacacc", "Pokemon - Rote Edition", "|germany|"},
-          +    {"gb", "pokémon version jaune édition spéciale pikachu", "gb_9cd30a4c66fa", "Pokemon - Version Jaune - Edition Speciale Pikachu", "|france|"},
-          +    {"gb", "the legend of zelda link s awakening", "gb_2baa9ae7ac60", "Legend of Zelda, The - Link's Awakening", "|usa|europe|"},
-          +    {"gba", "pokémon blattgrüne edition", "gba_d3515e9e3e55", "Pokemon - Blattgruene Edition", "|germany|"},
-          +    {"gba", "pokémon edición esmeralda", "gba_b595f9af3f7a", "Pokemon - Edicion Esmeralda", "|spain|"},
-          +    {"gba", "pokémon edición rojo fuego", "gba_4106720a0d7f", "Pokemon - Edicion Rojo Fuego", "|spain|"},
-          +    {"gba", "pokémon edición verde hoja", "gba_44bf20f51515", "Pokemon - Edicion Verde Hoja", "|spain|"},
-          +    {"gba", "pokémon edición zafiro", "gba_104ab337f3d0", "Pokemon - Edicion Zafiro", "|spain|"},
-          +    {"gba", "pokémon feuerrote edition", "gba_330f2aa7b086", "Pokemon - Feuerrote Edition", "|germany|"},
-          +    {"gba", "pokémon firered version", "gba_2608479546d5", "Pokemon - FireRed Version", "|usa|europe|"},
-          +    {"gba", "pokémon leafgreen version", "gba_37fdd00dc5d8", "Pokemon - LeafGreen Version", "|usa|europe|"},
-          +    {"gba", "pokémon sapphire version", "gba_5cef286eb4a1", "Pokemon - Sapphire Version", "|usa|europe|"},
-          +    {"gba", "pokémon smaragd edition", "gba_4f3d84d2be2e", "Pokemon - Smaragd-Edition", "|germany|"},
-          +    {"gba", "pokémon version saphir", "gba_59b26b50e537", "Pokemon - Version Saphir", "|france|"},
-          +    {"gba", "pokémon version émeraude", "gba_1ee2ecdd70e5", "Pokemon - Version Emeraude", "|france|"},
-          +    {"gbc", "pokémon edición cristal", "gbc_8d17833b252d", "Pokemon - Edicion Cristal", "|spain|"},
-          +    {"gbc", "pokémon edición oro", "gbc_988835cf016b", "Pokemon - Edicion Oro", "|spain|"},
-          +    {"gbc", "pokémon goldene edition", "gbc_b345b342e236", "Pokemon - Goldene Edition", "|germany|"},
-          +    {"gbc", "pokémon kristall edition", "gbc_a73f7ae64c26", "Pokemon - Kristall-Edition", "|germany|"},
-          +    {"gbc", "pokémon silberne edition", "gbc_a6c18b03b7fb", "Pokemon - Silberne Edition", "|germany|"},
-          +    {"gbc", "pokémon version cristal", "gbc_02ff9ba15bec", "Pokemon - Version Cristal", "|france|"},
-          +    {"gbc", "the legend of zelda link s awakening dx", "gbc_830c9caa5b92", "Legend of Zelda, The - Link's Awakening DX", "|usa|europe|"},
-          +    {"gbc", "the legend of zelda oracle of seasons", "gbc_2b1bec772d45", "Legend of Zelda, The - Oracle of Seasons", "|usa|australia|"},
-          +    {"gg", "the addams family", "gg_4024b61f1ac7", "Addams Family, The", "|world|"},
-          +    {"gg", "the adventures of batman robin", "gg_34fe9de72eac", "Adventures of Batman & Robin, The", "|usa|europe|brazil|"},
-          +    {"gg", "the gg shinobi", "gg_0c6e2da7abba", "GG Shinobi, The", "|japan|"},
-          +    {"md", "dune 2 the battle for arrakis", "md_4040d93d6ca8", "Dune II - The Battle for Arrakis", "|europe|"},
-          +    {"md", "dune ii kampf um den wüstenplaneten", "md_f93cf8a2ef47", "Dune II - Kampf um den Wuestenplaneten", "|germany|"},
-          +    {"md", "the immortal", "md_111607a6cd25", "Immortal, The", "|usa|europe|"},
-          +    {"nds", "il professor layton e il richiamo dello spettro", "nds_5c4726721e0b", "Professor Layton e il Richiamo dello Spettro, Il", "|italy|"},
-          +    {"nds", "il professor layton e lo scrigno di pandora", "nds_6a561dd2eeb6", "Professor Layton e lo Scrigno di Pandora, Il", "|italy|"},
-          +    {"nes", "the bugs bunny blowout", "nes_046af14879ff", "Bugs Bunny Blowout, The", "|europe|"},
-          +    {"nes", "the legend of zelda", "nes_2ade56662395", "Legend of Zelda, The", "|usa|europe|"},
-          +    {"nes", "zelda 2 the adventure of link", "nes_0b260f7aa4a4", "Zelda II - The Adventure of Link", "|usa|"},
-          +    {"sms", "the addams family", "sms_4024b61f1ac7", "Addams Family, The", "|europe|"},
-          +    {"sms", "the cyber shinobi", "sms_01f8fe662d7c", "Cyber Shinobi, The", "|europe|brazil|"},
-          +    {"sms", "wonder boy 3 the dragon s trap", "sms_35c96c7e6137", "Wonder Boy III - The Dragon's Trap", "|usa|europe|"},
-          +    {"snes", "the blues brothers", "snes_09abb3dbf8fa", "Blues Brothers, The", "|usa|"},
-          +    {"snes", "the chessmaster", "snes_04099c3fd976", "Chessmaster, The", "|usa|"},
-          +    {"snes", "the peace keepers", "snes_04e9663598eb", "Peace Keepers, The", "|usa|"},
-          +};
-          +inline std::string lowerLatin(std::string s) {
-          +    // Limited UTF-8 Latin-1 uppercase lowering for the reviewed alias keys.
-          +    // Do not alter the legacy normalizer or existing catalogue keys.
-          +    for (size_t i=0;i<s.size();++i) {
-          +        auto c=static_cast<unsigned char>(s[i]);
-          +        if(c>='A'&&c<='Z') s[i]=char(c+32);
-          +        else if(c==0xc3&&i+1<s.size()) {
-          +            auto d=static_cast<unsigned char>(s[i+1]);
-          +            if(d>=0x80&&d<=0x9e&&d!=0x97) s[i+1]=char(d+32);
-          +            ++i;
-          +        }
-          +    }
-          +    return s;
-          +}
-          +inline std::string regionCode(std::string s) {
-          +    const auto first=s.find_first_not_of(' '),last=s.find_last_not_of(' ');
-          +    if(first==std::string::npos)return {};
-          +    s=s.substr(first,last-first+1);
-          +    if(s=="u")return "usa";
-          +    if(s=="e")return "europe";
-          +    if(s=="j")return "japan";
-          +    if(s=="w")return "world";
-          +    return s;
-          +}
-          +inline bool extensionOK(Console c,const std::string& ext) {
-          +    switch(c) {
-          +        case Console::NES:return ext==".nes";
-          +        case Console::SNES:return ext==".sfc"||ext==".smc";
-          +        case Console::GB:return ext==".gb";
-          +        case Console::GBC:return ext==".gbc";
-          +        case Console::GBA:return ext==".gba";
-          +        case Console::NDS:return ext==".nds";
-          +        case Console::SMS:return ext==".sms";
-          +        case Console::GG:return ext==".gg";
-          +        case Console::MD:return ext==".md"||ext==".gen"||ext==".smd"||ext==".bin";
-          +        default:return false;
-          +    }
-          +}
-          +inline bool tagsOK(Console c,const std::string& filename,const char* allowed) {
-          +    if(filename.size()>1024||filename.find_first_of("/\\")!=std::string::npos||filename.find('\0')!=std::string::npos)return false;
-          +    const auto s=lowerLatin(filename); const auto dot=s.rfind('.');
-          +    if(dot==std::string::npos||!extensionOK(c,s.substr(dot)))return false;
-          +    // Only trailing explicit region tags and the optional verified-dump [!]
-          +    // annotation are accepted. Unknown/hack/revision/language tags fail closed.
-          +    bool region=false,good=false,tagStarted=false;
-          +    const std::string permitted=allowed;
-          +    for(size_t p=0;p<dot;) {
-          +        if(s[p]=='(') {
-          +            if(region||good)return false;
-          +            const auto end=s.find(')',p+1);if(end==std::string::npos||end>=dot)return false;
-          +            auto tag=s.substr(p+1,end-p-1);if(tag.find_first_of("|()[]")!=std::string::npos)return false;
-          +            size_t start=0;
-          +            do {
-          +                auto comma=tag.find(',',start);auto value=regionCode(tag.substr(start,comma==std::string::npos?comma:comma-start));
-          +                if(value.empty()||permitted.find("|"+value+"|")==std::string::npos)return false;
-          +                if(comma==std::string::npos)break;
-          +                start=comma+1;
-          +            }while(true);
-          +            region=true;tagStarted=true;p=end+1;
-          +        }else if(s[p]=='['){
-          +            if(good||!region||s.compare(p,3,"[!]")!=0||p+3>dot)return false;
-          +            good=true;tagStarted=true;p+=3;
-          +        }else if(s[p]==')'||s[p]==']'||(tagStarted&&s[p]!=' '))return false;
-          +        else ++p;
-          +    }
-          +    return region;
-          +}
-          +inline const RegionalAlias* reviewedRegionalAlias(Console c,const std::string& normalized,const std::string& filename) {
-          +    if(!validConsole(c)||normalized.empty()||normalized.size()>1024)return nullptr;
-          +    const auto key=std::make_pair(std::string_view(consoleFolder(c)),lowerLatin(normalized));
-          +    const auto it=std::lower_bound(std::begin(Aliases),std::end(Aliases),key,[](const RegionalAlias& row,const auto& k){
-          +        return std::string_view(row.console)<k.first || (std::string_view(row.console)==k.first && std::string_view(row.alias)<k.second);
-          +    });
-          +    if(it==std::end(Aliases)||key.first!=it->console||key.second!=it->alias||!tagsOK(c,filename,it->regions))return nullptr;
-          +    return it;
-          +}
-          +} }
-          diff --git a/include/version.hpp b/include/version.hpp
-          index e448144..f5137ea 100644
-          --- a/include/version.hpp
-          +++ b/include/version.hpp
-          @@ -1,5 +1,5 @@
-           #pragma once
-          -// Unpublished v1.26 Alpha A2 description recovery test; do not publish as stable.
-          +// Unpublished v1.26 Alpha B1 regional recognition test; do not publish as stable.
-           // Used directly by the UI and parsed by packaging/verification scripts.
-           #define RV_VERSION "1.26"
-           #define RV_APP_VERSION "01.26"
-          diff --git a/src/catalog.cpp b/src/catalog.cpp
-          index 195df07..28afabe 100644
-          --- a/src/catalog.cpp
-          +++ b/src/catalog.cpp
-          @@ -3,6 +3,7 @@
-           #endif
-           #include "catalog.hpp"
-           #include "rc2_regional.hpp"
-          +#include "alpha_b_regional.hpp"
-           #include "model.hpp"
-           #include "sqlite3.h"
-           #include <algorithm>
-          @@ -489,10 +490,18 @@ CatalogMatch Catalog::lookup(Console console, const std::string& filename, const
-                   "SELECT game_id FROM aliases INDEXED BY aliases_lookup WHERE console=?1 AND name=?2 LIMIT 65", normalized, UINT64_MAX, "alias");
-               else alias.status = CatalogStatus::Unmatched;
-               auto reviewed=[&](){
-          -        if(console!=Console::GBA||alias.status!=CatalogStatus::Unmatched)return alias;
-          -        const auto* candidate=rc2::reviewedGbaAlias(normalized,filename);if(!candidate)return alias;
-          -        auto match=p.record(console,candidate->id,"reviewed-alias");
-          -        return match.status==CatalogStatus::Matched&&match.record.title==candidate->title?match:alias;
-          +        if(alias.status!=CatalogStatus::Unmatched)return alias;
-          +        // Existing RC2 reviewed aliases stay intact. New entries require an
-          +        // explicit supported region and cannot override normal aliases or CRCs.
-          +        if(console==Console::GBA)if(const auto* candidate=rc2::reviewedGbaAlias(normalized,filename)){
-          +            auto match=p.record(console,candidate->id,"reviewed-alias");
-          +            if(match.status==CatalogStatus::Matched&&match.record.title==candidate->title)return match;
-          +        }
-          +        if(const auto* candidate=alpha_b::reviewedRegionalAlias(console,normalized,filename)){
-          +            auto match=p.record(console,candidate->id,"reviewed-alias");
-          +            if(match.status==CatalogStatus::Matched&&match.record.title==candidate->title)return match;
-          +        }
-          +        return alias;
-               };
-               if (alias.status == CatalogStatus::Matched || alias.status == CatalogStatus::Error) return alias;
-               if(romPath.empty())return reviewed();
-          diff --git a/src/model.cpp b/src/model.cpp
-          index 6a568cb..a71546a 100644
-          --- a/src/model.cpp
-          +++ b/src/model.cpp
-          @@ -322,7 +322,7 @@ void applyMetadata(const Json& entry, Game& game, std::string& warning) {
-           using Metadata = std::map<std::string, Json>;
-           
-           void enrich(Catalog& catalog, Game& game, const Json* user, bool hash, std::string& status,
-          -            offline::CatalogSupplement& supplement, descriptions::Reader& descriptionPack) {
-          +            offline::CatalogSupplement& supplement, descriptions::Reader& descriptionPack, bool reuseStartupHash = false) {
-               detectLiveEdits(game);
-               // Discard only our previous automatic online values before resolving defaults.
-               // Live UI edits (including clears) have already become user-owned above.
-          @@ -333,14 +333,22 @@ void enrich(Catalog& catalog, Game& game, const Json* user, bool hash, std::stri
-               game.metadataOnlineMask = 0;
-               game.onlineSourceUrl.clear(); game.onlineSourceName.clear(); game.onlineFetchedAt = 0;
-               const bool hadCatalog = !game.catalogId.empty();
-          -    CatalogMatch match = catalog.lookup(game.console, game.filename, hash ? game.path : "");
-               struct stat rom {};
-               const bool sameRom = regularFile(game.path, &rom) && rom.st_size >= 0 &&
-                   game.catalogRomSize == static_cast<uint64_t>(rom.st_size) && game.catalogRomMtime == rom.st_mtime;
-          -    // Cache browsing does no ROM reads: a previously validated hash identity may be reused.
-          -    if (!hash && sameRom && (match.status != CatalogStatus::Matched||match.method=="reviewed-alias") && Catalog::safeId(game.catalogId) &&
-          -        Catalog::safeMatchMethod(game.matchMethod) && game.matchMethod != "alias" && game.matchMethod != "reviewed-alias")
-          -        match = catalog.byId(game.console, game.catalogId, game.matchMethod);
-          +    const bool cachedHash = sameRom && Catalog::safeId(game.catalogId) &&
-          +        (game.matchMethod == "crc32" || game.matchMethod == "crc32-nes-payload" || game.matchMethod == "crc32-snes-payload");
-          +    // Startup can reuse the existing metadata cache's size/mtime-bound CRC
-          +    // match instead of streaming an unchanged renamed ROM again. Explicit
-          +    // rescans still hash; this cache is never a fresh identity proof.
-          +    const bool skipStartupStream = hash && reuseStartupHash && cachedHash;
-          +    CatalogMatch match = catalog.lookup(game.console, game.filename, hash && !skipStartupStream ? game.path : "");
-          +    if ((!hash || skipStartupStream) && cachedHash &&
-          +        (match.status != CatalogStatus::Matched || match.method == "reviewed-alias")) {
-          +        const auto cached = catalog.byId(game.console, game.catalogId, game.matchMethod);
-          +        if(cached.status == CatalogStatus::Matched || !hash) match = cached;
-          +        else match = catalog.lookup(game.console, game.filename, game.path);
-          +    }
-               game.catalogId.clear(); game.matchMethod.clear(); game.catalogCover.clear();
-               game.catalogArtworkKnown = true;
-               game.catalogRomSize = 0; game.catalogRomMtime = 0;
-          @@ -661,7 +669,7 @@ void Library::scan(std::function<void(float)> progress, bool refreshExistingMeta
-                           // external authority as refreshMetadata(), after catalogue and
-                           // online defaults, including explicit clears and session fields.
-                           const auto entry = metadata.find(id);
-          -                enrich(catalog, game, entry == metadata.end() ? nullptr : &entry->second, true, catalogWarning, supplement, descriptionPack);
-          +                enrich(catalog, game, entry == metadata.end() ? nullptr : &entry->second, true, catalogWarning, supplement, descriptionPack, refreshExistingMetadata);
-                           cachedOnline(root, game, entry == metadata.end() ? nullptr : &entry->second, warning);
-                           if ((refreshExistingMetadata || old == previous.end()) && entry != metadata.end())
-                               applyMetadata(entry->second, game, warning);
-          diff --git a/tests/catalog_data_test.cpp b/tests/catalog_data_test.cpp
-          index 654f9c2..01a4472 100644
-          --- a/tests/catalog_data_test.cpp
-          +++ b/tests/catalog_data_test.cpp
-          @@ -1,4 +1,6 @@
-           #include "catalog.hpp"
-          +#include "alpha_b_regional.hpp"
-          +#include <set>
-           #include "model.hpp"
-           #include "sqlite3.h"
-           #include <cstdlib>
-          @@ -95,6 +97,29 @@ int main(int argc, char** argv) {
-                           require(proof.boundTo(row.console, row.id, row.title), "Named retail unique size-bound proof unavailable");
-                       }
-                   }
-          +        size_t regionalCount=0; std::set<std::string> regionalConsoles;
-          +        for (const auto& row : rv::alpha_b::Aliases) {
-          +            rv::Console console=rv::Console::Count;
-          +            for(int i=0;i<rv::ConsoleCount;++i)if(std::string(rv::consoleFolder(rv::Console(i)))==row.console)console=rv::Console(i);
-          +            require(rv::validConsole(console),"Reviewed console valid");
-          +            const std::string ext=console==rv::Console::SNES?".sfc":"."+std::string(row.console);
-          +            const std::string regions=row.regions;
-          +            const std::string region=regions.substr(1,regions.find('|',1)-1);
-          +            const std::string base=row.alias;
-          +            const auto match=catalog.lookup(console,base+" ("+region+") [!]"+ext);
-          +            require(match.status==rv::CatalogStatus::Matched&&match.method=="reviewed-alias"&&match.record.id==row.id&&match.record.title==row.title,"Reviewed regional alias failed");
-          +            require(match.record.cover=="covers/"+std::string(row.console)+"/"+row.id+".jpg","Reviewed cover identity changed");
-          +            for(const auto& tag : {std::string(" (unknown-region)")," ("+region+") (Hack)"," ("+region+") (Rev 1)"," ("+region+") [h1]",std::string("")})
-          +                require(catalog.lookup(console,base+tag+ext).status==rv::CatalogStatus::Unmatched,"Unsupported qualifier or absent region accepted");
-          +            require(catalog.lookup(console,base+" ("+region+").zip").status==rv::CatalogStatus::Unmatched,"Archive fallback accepted");
-          +            ++regionalCount; regionalConsoles.insert(row.console);
-          +        }
-          +        require(regionalConsoles.size()==9&&regionalCount==44,"Unexpected regional coverage");
-          +        require(catalog.lookup(rv::Console::GB,"POKÉMON - EDICIÓN AZUL (Spain).gb").record.id=="gb_9d58cbde7397","Uppercase accent handling failed");
-          +        require(catalog.lookup(rv::Console::MD,"Dune II - Kampf um den Wüstenplaneten (Germany).md").record.id=="md_f93cf8a2ef47","German spelling failed");
-          +        require(catalog.lookup(rv::Console::NES,"The Legend of Zelda (U, E).nes").record.id=="nes_2ade56662395","Abbreviated region list failed");
-          +        require(catalog.lookup(rv::Console::NES,"The Legend of Zelda (USA, Japan).nes").status==rv::CatalogStatus::Unmatched,"Mixed incompatible regions accepted");
-          +        std::cout << "PASS: " << regionalCount << " additional reviewed aliases across " << regionalConsoles.size() << " systems\n";
-                   require(sqlite3_close(raw) == SQLITE_OK, "Close actual catalog"); raw = nullptr;
-                   rv::Library empty(root.path); empty.scan();
-                   require(empty.games.empty(), "Metadata database must not create phantom ROMs");
-          diff --git a/tests/catalog_test.cpp b/tests/catalog_test.cpp
-          index 965312e..53352b3 100644
-          --- a/tests/catalog_test.cpp
-          +++ b/tests/catalog_test.cpp
-          @@ -50,6 +50,7 @@ rows=[('nes-a','nes','Aster Pilot','Fictional NES description','1988','Puzzle','
-            ('utf-bad','gba','Invalid UTF8','','','','','','','','Synthetic fixture')]
-           db.executemany('INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)',rows)
-           db.execute("UPDATE games SET title=CAST(X'FF' AS TEXT) WHERE id='utf-bad'")
-          +db.execute('INSERT INTO games VALUES(?,?,?,?,?,?,?,?,?,?,?)',('nes_2ade56662395','nes','Legend of Zelda, The','','','','','','','','Synthetic fixture'))
-           db.executemany('INSERT INTO aliases VALUES(?,?,?)',[
-            ('nes','aster pilot','nes-a'),('nes','aster pilot','nes-a'),('gb','aster pilot','gb-a'),
-            ('nes','ambiguous','nes-a'),('nes','ambiguous','nes-b'),('gb','wrong namespace','nes-a'),
-          @@ -119,6 +120,12 @@ void matching() {
-               CHECK(bad.status == rv::CatalogStatus::Matched); CHECK(bad.record.cover.empty());
-               CHECK(db.diagnostic().find("unsafe") != std::string::npos);
-               f.put("hash.nes", "123456789");
-          +    const auto reviewed=db.lookup(rv::Console::NES,"The Legend of Zelda (USA).nes");
-          +    CHECK(reviewed.status==rv::CatalogStatus::Matched&&reviewed.method=="reviewed-alias"&&reviewed.record.id=="nes_2ade56662395");
-          +    CHECK(db.lookup(rv::Console::NES,"The Legend of Zelda (USA).nes",f.path("hash.nes")).record.id=="nes-a");
-          +    CHECK(db.lookup(rv::Console::GB,"The Legend of Zelda (USA).gb").status==rv::CatalogStatus::Unmatched);
-          +    CHECK(db.lookup(rv::Console::NES,"The Legend of Zelda (Japan).nes").status==rv::CatalogStatus::Unmatched);
-          +
-               std::string crc; uint64_t size = 0;
-               CHECK(rv::Catalog::crc32File(f.path("hash.nes"), 0, crc, size)); CHECK(crc == "CBF43926" && size == 9);
-               CHECK(!rv::Catalog::crc32File(f.path("hash.nes"), 10, crc, size)); CHECK(crc.empty() && size == 0);
-          diff --git a/tests/startup_scan_test.cpp b/tests/startup_scan_test.cpp
-          index 4fdbe44..835060b 100644
-          --- a/tests/startup_scan_test.cpp
-          +++ b/tests/startup_scan_test.cpp
-          @@ -357,6 +357,23 @@ void generatedMetadataAndChangedOnlineCache() {
-               CHECK(game(current, "gba/Keep.gba").title == "Cached manual title" && game(current, "gba/Keep.gba").description.empty());
-               ++suites;
-           }
-          +void startupHashCache() {
-          +    Fixture f; f.catalog(); f.rom("nes/Renamed.nes","123456789");
-          +    rv::Library lib(f.root);lib.scan();
-          +    CHECK(game(lib,"nes/Renamed.nes").matchMethod=="crc32");
-          +    rv::Library startup(f.root);CHECK(startup.initialize(false));startup.scan({},true);
-          +    CHECK(game(startup,"nes/Renamed.nes").catalogId=="hash");
-          +    f.rom("nes/Renamed.nes","abcdefghi");
-          +    utimbuf changed{1700000001,1700000001};CHECK(utime(f.path("roms/nes/Renamed.nes").c_str(),&changed)==0);
-          +    startup.scan({},true);CHECK(game(startup,"nes/Renamed.nes").catalogId.empty());
-          +    f.rom("nes/Renamed.nes","123456789");startup.scan();
-          +    CHECK(game(startup,"nes/Renamed.nes").matchMethod=="crc32");
-          +    game(startup,"nes/Renamed.nes").catalogId="missing-id";
-          +    startup.scan({},true);CHECK(game(startup,"nes/Renamed.nes").catalogId=="hash");
-          +    f.rom("nes/Renamed.nes","abcdefghi");startup.scan();
-          +    CHECK(game(startup,"nes/Renamed.nes").catalogId.empty());
-          +    ++suites;
-          +}
-           void deferredArtworkEquivalence() {
-               Fixture f; populated(f);
-               rv::Library eager(f.root); CHECK(eager.initialize(true));
-          @@ -382,6 +399,7 @@ void deferredArtworkEquivalence() {
-           
-           int main() {
-               try {
-          +        startupHashCache();
-                   externalOverridesAndClears();
-                   manualRescanPreservesLiveEdits();
-                   changedRemovedRenamedAndNewRoms();
-          RV_ALPHA_B1_PATCH
+          base64 -d <<'RV_ALPHA_B1_PATCH_GZIP' | gzip -dc > ../evidence/alpha-b1.patch
+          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
+          RV_ALPHA_B1_PATCH_GZIP
           echo '5a39c62728c93422434236ccde0790826e17914e480b02cc029d52befcd00391  ../evidence/alpha-b1.patch' | sha256sum -c
           git apply --check ../evidence/alpha-b1.patch
           git apply ../evidence/alpha-b1.patch
-          cat > ../evidence/alpha-b2.patch <<'RV_ALPHA_B2_PATCH'
-          diff --git a/include/catalog.hpp b/include/catalog.hpp
-          index 884f659..2adb198 100644
-          --- a/include/catalog.hpp
-          +++ b/include/catalog.hpp
-          @@ -72,6 +72,8 @@ public:
-               // Alias first. An empty romPath disables CRC I/O (useful for indexed browsing).
-               CatalogMatch lookup(Console console, const std::string& filename,
-                                   const std::string& romPath = "");
-          +    // Console-scoped, bounded prefix search, explicitly invoked by the user.
-          +    std::vector<CatalogRecord> searchTitles(Console console, const std::string& query, bool& limited);
-               // Indexed cache restoration; callers must validate provenance and ROM identity.
-               CatalogMatch byId(Console console, const std::string& id, const std::string& method);
-               // UI owner only; no ROM reads. Uses the hashes_lookup console prefix under
-          diff --git a/include/model.hpp b/include/model.hpp
-          index 930a6b7..d9195f1 100644
-          --- a/include/model.hpp
-          +++ b/include/model.hpp
-          @@ -115,6 +115,8 @@ public:
-               // Same ownership/merge semantics, for this exact id only (all array duplicates).
-               // Never changes live games or the cache; caller restores its edit on failure.
-               bool saveGameMetadata(size_t index);
-          +    // Metadata association only, not ROM identity proof. Empty ID resets.
-          +    bool setManualMatch(size_t index, const std::string& catalogId, const std::string& expectedTitle = "");
-               // Explicitly reloads external metadata: per-console first, then global overrides.
-               // After a strict load, first validates/prunes cached ROM identities as ordinary
-               // startup would; strict return loading itself remains traversal-free.
-          diff --git a/include/version.hpp b/include/version.hpp
-          index f5137ea..7ce5b5e 100644
-          --- a/include/version.hpp
-          +++ b/include/version.hpp
-          @@ -1,5 +1,5 @@
-           #pragma once
-          -// Unpublished v1.26 Alpha B1 regional recognition test; do not publish as stable.
-          +// Unpublished v1.26 Alpha B2 manual recognition test; do not publish as stable.
-           // Used directly by the UI and parsed by packaging/verification scripts.
-           #define RV_VERSION "1.26"
-           #define RV_APP_VERSION "01.26"
-          diff --git a/src/catalog.cpp b/src/catalog.cpp
-          index 28afabe..d549e4d 100644
-          --- a/src/catalog.cpp
-          +++ b/src/catalog.cpp
-          @@ -214,7 +214,7 @@ bool Catalog::safeId(const std::string& id) {
-               return id != "." && id != "..";
-           }
-           bool Catalog::safeMatchMethod(const std::string& s) {
-          -    return s == "alias" || s == "reviewed-alias" || s == "crc32" || s == "crc32-nes-payload" || s == "crc32-snes-payload";
-          +    return s == "manual" || s == "alias" || s == "reviewed-alias" || s == "crc32" || s == "crc32-nes-payload" || s == "crc32-snes-payload";
-           }
-           bool Catalog::safeCoverPath(const std::string& path) {
-               if (path.empty() || path.size() > 512 || path.compare(0, 7, "covers/") != 0 || !utf8(path)) return false;
-          @@ -440,6 +440,73 @@ CatalogMatch Catalog::byId(Console console, const std::string& id, const std::st
-               if (!safeMatchMethod(method)) { CatalogMatch m; m.status = CatalogStatus::Error; return m; }
-               return impl_->record(console, id, method);
-           }
-          +std::vector<CatalogRecord> Catalog::searchTitles(Console console, const std::string& query, bool& limited) {
-          +    limited = false;
-          +    std::vector<CatalogRecord> result;
-          +    if (!available() || !validConsole(console) || query.size() > 256) return result;
-          +    const auto key = alpha_b::lowerLatin(normalizeAlias(query));
-          +    if (key.size() < 2 || !utf8(key)) return result;
-          +    // Search only: fold common Latin accents, without altering automatic
-          +    // recognition or treating candidates as proof of the ROM's identity.
-          +    std::string folded;
-          +    for (size_t i=0;i<key.size();++i) {
-          +        if (static_cast<unsigned char>(key[i])==0xc3 && i+1<key.size()) {
-          +            const auto c=static_cast<unsigned char>(key[i+1]);
-          +            char replacement=0;
-          +            if(c>=0xa0&&c<=0xa5)replacement='a';
-          +            else if(c==0xa7)replacement='c';
-          +            else if(c>=0xa8&&c<=0xab)replacement='e';
-          +            else if(c>=0xac&&c<=0xaf)replacement='i';
-          +            else if(c==0xb1)replacement='n';
-          +            else if(c>=0xb2&&c<=0xb6)replacement='o';
-          +            else if(c>=0xb9&&c<=0xbc)replacement='u';
-          +            else if(c==0xbd||c==0xbf)replacement='y';
-          +            if(replacement){folded+=replacement;++i;continue;}
-          +        }
-          +        folded+=key[i];
-          +    }
-          +    auto& p = *impl_;
-          +    std::set<std::string> seen;
-          +    auto add = [&](const std::string& id,const std::string& expectedTitle="") {
-          +        if (!safeId(id) || seen.count(id)) return;
-          +        if (result.size()==12) { limited=true; return; }
-          +        const auto match=p.record(console,id,"manual");
-          +        if(match.status!=CatalogStatus::Matched||match.record.title.empty()||
-          +            (!expectedTitle.empty()&&match.record.title!=expectedTitle))return;
-          +        seen.insert(id);
-          +        CatalogRecord item;
-          +        item.id=match.record.id;item.title=match.record.title;item.year=match.record.year;
-          +        result.push_back(std::move(item));
-          +    };
-          +    // Reviewed alternate titles also participate in manual search. Region
-          +    // qualifiers are not proof here: the user explicitly selects metadata.
-          +    for(const auto& row:alpha_b::Aliases)
-          +        if(std::string_view(row.console)==consoleFolder(console)&&std::string_view(row.alias).substr(0,key.size())==key)
-          +            add(row.id,row.title);
-          +    // Binary half-open prefix range on the existing aliases_lookup index.
-          +    // Bound both the rows visited and the returned records. No SQL wildcards.
-          +    auto prefix=[&](const std::string& text) {
-          +        if(result.size()==12){limited=true;return true;}
-          +        const auto upper=text+char(0xff);
-          +        Statement s;
-          +        if (!p.prepare(s,"SELECT game_id FROM aliases INDEXED BY aliases_lookup WHERE console=?1 AND name>=?2 AND name<?3 LIMIT 65"))return false;
-          +        if(sqlite3_bind_text(s.value,1,consoleFolder(console),-1,SQLITE_STATIC)!=SQLITE_OK||
-          +           sqlite3_bind_text(s.value,2,text.data(),int(text.size()),SQLITE_TRANSIENT)!=SQLITE_OK||
-          +           sqlite3_bind_text(s.value,3,upper.data(),int(upper.size()),SQLITE_TRANSIENT)!=SQLITE_OK)return false;
-          +        unsigned rows=0;int rc;
-          +        while((rc=sqlite3_step(s.value))==SQLITE_ROW){
-          +            if(++rows>64){limited=true;break;}
-          +            if(sqlite3_column_type(s.value,0)!=SQLITE_TEXT)continue;
-          +            const auto* raw=sqlite3_column_text(s.value,0);const int n=sqlite3_column_bytes(s.value,0);
-          +            if(!raw||n<1||n>128)continue;
-          +            add(std::string(reinterpret_cast<const char*>(raw),size_t(n)));
-          +            if(limited)break;
-          +        }
-          +        return rc==SQLITE_DONE||rc==SQLITE_ROW;
-          +    };
-          +    if(!prefix(key)||(folded!=key&&!prefix(folded))){result.clear();limited=true;}
-          +    return result;
-          +}
-           CatalogIdentityCandidates Catalog::identityCandidates(Console console, const std::string& id) {
-               CatalogIdentityCandidates out;
-               if (!validConsole(console) || !available() || !safeId(id)) return out;
-          diff --git a/src/main.cpp b/src/main.cpp
-          index b8028c8..04e30f4 100644
-          --- a/src/main.cpp
-          +++ b/src/main.cpp
-          @@ -205,7 +205,7 @@ class App {
-               bool charging=false;
-               std::string localClock="--:--";
-               bool modal=false;
-          -    enum class Action {Notice,InfoReport,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply,ConfirmDescriptionRecovery,ConfirmCoverIndexDownload,ConfirmCoverIndexApply,DescriptionLanguageChoice,ConfirmTranslationIndexDownload,ConfirmTranslationIndexApply};
-          +    enum class Action {Notice,InfoReport,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply,ConfirmDescriptionRecovery,ConfirmCoverIndexDownload,ConfirmCoverIndexApply,DescriptionLanguageChoice,ConfirmTranslationIndexDownload,ConfirmTranslationIndexApply,ManualMatchChoice,ManualMatchReset};
-               size_t removalIndex=0;
-               int removalTab=0;
-               Action modalAction=Action::Notice;
-          @@ -1209,7 +1209,7 @@ class App {
-                   if(lib.settings.showSize)fields.push_back({tr("rom_size"),bytes(g.size)});
-                   fields.push_back({tr("filename"),g.filename});fields.push_back({tr("last_played"),date(g.lastPlayed)});
-                   fields.push_back({tr("play_time"),g.playSeconds?std::to_string(g.playSeconds/60)+" "+tr("minutes"):tr("no_play_time")});
-          -        fields.push_back({tr("database_match"),g.catalogId.empty()?tr("not_matched"):tr((g.matchMethod=="alias"||g.matchMethod=="reviewed-alias")?"match_filename":"match_crc")});
-          +        fields.push_back({tr("database_match"),g.catalogId.empty()?tr("not_matched"):g.matchMethod=="manual"?localHelp({"Manual match","Manuelle Zuordnung","Asignación manual"}):tr((g.matchMethod=="alias"||g.matchMethod=="reviewed-alias")?"match_filename":"match_crc")});
-                   const std::string emptyDescription=g.description.empty()?tr("no_description"):std::string{};
-                   const int language=detailLanguage>=0?detailLanguage:translations::preferredLanguage(lib.settings.descriptionLanguage,lib.settings.language);
-                   const auto& translated=translationCache.get(lib.root,g,language);
-          @@ -1419,7 +1419,55 @@ class App {
-               }
-               std::vector<std::string> optionsText() {
-                   const char* sorts[]={"sort_name","sort_year","sort_added","sort_played"};
-          -        return {tr("sort")+": "+tr(sorts[int(filter.sort)]),tr("filter_genre")+": "+(filter.genre.empty()?tr("all"):filter.genre),tr("filter_year")+": "+(filter.year.empty()?tr("all"):filter.year),tr("filter_players")+": "+(filter.players.empty()?tr("all"):filter.players),tr("filter_favorites")+": "+tr(filter.favorites?"on":"off"),tr("clear_filters"),tr("rescan"),tr("clear_search"),tr("cover_viewer"),tr("gallery"),tr("refresh"),tr("online_button"),tr("online_sources"),localHelp(help::ViewLabel)+": "+localHelp(lib.settings.libraryView==1?help::ListValue:help::GridValue),localHelp({"Missing descriptions","Fehlende Beschreibungen","Descripciones ausentes"})+": "+tr(filter.missingDescription?"on":"off"),localHelp({"Missing local covers","Fehlende lokale Cover","Portadas locales ausentes"})+": "+tr(filter.missingCover?"on":"off"),localHelp({"Filename region tag","Region im Dateinamen","Región en nombre de archivo"})+": "+(filter.region.empty()?tr("all"):filter.region),localHelp({"Game recognition details","Spielerkennung","Reconocimiento del juego"})};
-          +        return {tr("sort")+": "+tr(sorts[int(filter.sort)]),tr("filter_genre")+": "+(filter.genre.empty()?tr("all"):filter.genre),tr("filter_year")+": "+(filter.year.empty()?tr("all"):filter.year),tr("filter_players")+": "+(filter.players.empty()?tr("all"):filter.players),tr("filter_favorites")+": "+tr(filter.favorites?"on":"off"),tr("clear_filters"),tr("rescan"),tr("clear_search"),tr("cover_viewer"),tr("gallery"),tr("refresh"),tr("online_button"),tr("online_sources"),localHelp(help::ViewLabel)+": "+localHelp(lib.settings.libraryView==1?help::ListValue:help::GridValue),localHelp({"Missing descriptions","Fehlende Beschreibungen","Descripciones ausentes"})+": "+tr(filter.missingDescription?"on":"off"),localHelp({"Missing local covers","Fehlende lokale Cover","Portadas locales ausentes"})+": "+tr(filter.missingCover?"on":"off"),localHelp({"Filename region tag","Region im Dateinamen","Región en nombre de archivo"})+": "+(filter.region.empty()?tr("all"):filter.region),localHelp({"Game recognition details","Spielerkennung","Reconocimiento del juego"}),localHelp({"Identify game manually","Spiel manuell zuordnen","Identificar juego manualmente"}),localHelp({"Reset manual match","Manuelle Zuordnung löschen","Restablecer asignación"})};
-          +    }
-          +    std::vector<CatalogRecord> manualCandidates;
-          +    std::string manualGameId;
-          +    size_t manualCandidate = 0;
-          +    uint64_t manualRomSize = 0;
-          +    int64_t manualRomMtime = 0;
-          +    bool manualLimited = false;
-          +    void showManualCandidate() {
-          +        if (manualCandidate >= manualCandidates.size()) return;
-          +        const auto& c = manualCandidates[manualCandidate];
-          +        const auto title = localHelp({"Identify game manually","Spiel manuell zuordnen","Identificar juego manualmente"});
-          +        const auto body = std::to_string(manualCandidate+1)+" / "+std::to_string(manualCandidates.size())+
-          +            (manualLimited?"+":"")+"\n"+c.title+"\n"+c.year+" | ID: "+c.id+"\n"+
-          +            localHelp({"Metadata only. ROM and saves unchanged.","Nur Metadaten. ROM und Spielstände unverändert.","Solo metadatos. ROM y partidas sin cambios."});
-          +        openModal(Action::ManualMatchChoice,title,body,{localHelp({"Use match","Zuordnen","Asignar"}),localHelp({"Next","Weiter","Siguiente"}),localHelp({"Cancel","Abbrechen","Cancelar"})});
-          +        modalChoice=2;
-          +    }
-          +    void beginManualMatch(bool reset) {
-          +        if(visible.empty()||size_t(selected)>=visible.size()){notice(tr("choose_game_empty"));return;}
-          +        const auto& g=lib.games[visible[selected]];
-          +        const auto console=g.console;
-          +        manualGameId=g.id;manualRomSize=g.size;manualRomMtime=g.romMtime;manualCandidates.clear();manualCandidate=0;
-          +        if(reset){openModal(Action::ManualMatchReset,localHelp({"Reset manual match","Manuelle Zuordnung löschen","Restablecer asignación"}),
-          +            localHelp({"Return to automatic matching? A rescan can recheck checksums.","Zur automatischen Erkennung zurückkehren? Ein Scan kann Prüfsummen prüfen.","¿Volver a la detección automática? Un escaneo puede comprobar sumas."}),{localHelp({"Cancel","Abbrechen","Cancelar"}),tr("okay")});return;}
-          +        bool accepted=false;
-          +        const auto query=textEntry(localHelp({"Search title prefix","Titelanfang suchen","Buscar inicio del título"}),"",96,false,&accepted);
-          +        oldButtons=0xffffffff;
-          +        if(!accepted||query.empty())return;
-          +        joinCoverWorker();
-          +        Catalog catalog(lib.root);
-          +        manualCandidates=catalog.searchTitles(console,query,manualLimited);
-          +        if(manualCandidates.empty()){notice(localHelp({"No results. Try a different title prefix.","Keine Treffer. Anderen Titelanfang suchen.","Sin resultados. Prueba otro inicio del título."}));return;}
-          +        showManualCandidate();
-          +    }
-          +    void applyManualChoice(bool reset) {
-          +        const size_t index=return_state::gameIndex(lib.games,manualGameId);
-          +        if(index>=lib.games.size()||lib.games[index].size!=manualRomSize||lib.games[index].romMtime!=manualRomMtime){notice(tr("save_failed"));return;}
-          +        if(!reset&&manualCandidate>=manualCandidates.size())return;
-          +        joinCoverWorker();
-          +        invalidateCoverTexture(lib.games[index]);
-          +        if(!lib.setManualMatch(index,reset?"":manualCandidates[manualCandidate].id,reset?"":manualCandidates[manualCandidate].title)){
-          +            notice(tr("save_failed"));return;
-          +        }
-          +        translationCache.clear();rebuild();
-          +        const int stable=return_state::selectedIndex(lib.games,visible,manualGameId);
-          +        if(stable>=0){selected=stable;targetScroll=libraryGeometry().reveal(size_t(selected),targetScroll,visible.size());}
-          +        manualCandidates.clear();
-          +        notice(localHelp({"Game match updated","Spielzuordnung aktualisiert","Asignación actualizada"}));
-               }
-               void options() {
-                   header(tr("filter_title"));auto lines=optionsText();float rh=size(18)+27;
-          @@ -1429,6 +1477,7 @@ class App {
-                   vita2d_disable_clipping();footer("controls_options");
-               }
-               void optionAction(int delta=1) {
-          +        if(optionRow==18||optionRow==19){beginManualMatch(optionRow==19);return;}
-                   if(optionRow==14){filter.missingDescription=!filter.missingDescription;rebuild(true);return;}
-                   if(optionRow==15){
-                       filter.missingCover=!filter.missingCover;
-          @@ -1598,6 +1647,8 @@ class App {
-               }
-               void modalAccept() {
-                   auto action=modalAction;int choice=modalChoice;int count=modalButtons.size();modal=false;
-          +        if(action==Action::ManualMatchChoice){if(choice==0)applyManualChoice(false);else if(choice==1&&!manualCandidates.empty()){manualCandidate=(manualCandidate+1)%manualCandidates.size();showManualCandidate();}return;}
-          +        if(action==Action::ManualMatchReset){if(choice==1)applyManualChoice(true);return;}
-                   if(action==Action::DescriptionLanguageChoice){detailLanguage=choice==3?-1:choice;translationCache.clear();detailScroll=0;return;}
-                   if(action==Action::StartupNews){dismissNews();return;}
-                   if(action==Action::StartupUpdate){dismissStartupUpdate();return;}
-          diff --git a/src/model.cpp b/src/model.cpp
-          index a71546a..dd9ab4a 100644
-          --- a/src/model.cpp
-          +++ b/src/model.cpp
-          @@ -321,8 +321,31 @@ void applyMetadata(const Json& entry, Game& game, std::string& warning) {
-           
-           using Metadata = std::map<std::string, Json>;
-           
-          +// Separate local document: manual decisions survive clearing the derived cache.
-          +bool readManualMatches(const std::string& root, Json& doc, std::string& warning) {
-          +    const auto status = readJson(join(root, "manual-matches.json"), doc, warning);
-          +    if (status == ReadResult::Missing) { doc = {{"version",1},{"matches",Json::object()}}; return true; }
-          +    if (status != ReadResult::Okay || !doc.is_object() || !doc.contains("version") || !doc["version"].is_number_integer() || doc["version"] != 1 ||
-          +        !doc.contains("matches") || !doc["matches"].is_object()) {
-          +        warn(warning,"Invalid manual match document; preserving it unchanged."); return false;
-          +    }
-          +    return true;
-          +}
-          +CatalogMatch manualMatch(Catalog& catalog, const Game& game, const Json& matches, const struct stat& rom, bool validRom) {
-          +    if (!validRom || rom.st_size < 0 || !matches.is_object()) return {};
-          +    auto it = matches.find(game.id);
-          +    if (it == matches.end() || !it->is_object()) return {};
-          +    const auto& row = *it;
-          +    uint64_t size = 0, mtime = 0;
-          +    if (!row.contains("id") || !row["id"].is_string() || !row.contains("title") || !row["title"].is_string() ||
-          +        !row.contains("size") || !unsignedInteger(row["size"],size) || !row.contains("mtime") || !unsignedInteger(row["mtime"],mtime) ||
-          +        size != uint64_t(rom.st_size) || rom.st_mtime < 0 || mtime != uint64_t(rom.st_mtime)) return {};
-          +    auto match = catalog.byId(game.console,row["id"].get<std::string>(),"manual");
-          +    if (match.status != CatalogStatus::Matched || match.record.title != row["title"].get_ref<const std::string&>()) return {};
-          +    return match;
-          +}
-           void enrich(Catalog& catalog, Game& game, const Json* user, bool hash, std::string& status,
-          -            offline::CatalogSupplement& supplement, descriptions::Reader& descriptionPack, bool reuseStartupHash = false) {
-          +            offline::CatalogSupplement& supplement, descriptions::Reader& descriptionPack, bool reuseStartupHash = false, const Json& manual = Json()) {
-               detectLiveEdits(game);
-               // Discard only our previous automatic online values before resolving defaults.
-               // Live UI edits (including clears) have already become user-owned above.
-          @@ -334,7 +357,8 @@ void enrich(Catalog& catalog, Game& game, const Json* user, bool hash, std::stri
-               game.onlineSourceUrl.clear(); game.onlineSourceName.clear(); game.onlineFetchedAt = 0;
-               const bool hadCatalog = !game.catalogId.empty();
-               struct stat rom {};
-          -    const bool sameRom = regularFile(game.path, &rom) && rom.st_size >= 0 &&
-          +    const bool validRom = regularFile(game.path, &rom) && rom.st_size >= 0;
-          +    const bool sameRom = validRom &&
-                   game.catalogRomSize == static_cast<uint64_t>(rom.st_size) && game.catalogRomMtime == rom.st_mtime;
-               const bool cachedHash = sameRom && Catalog::safeId(game.catalogId) &&
-                   (game.matchMethod == "crc32" || game.matchMethod == "crc32-nes-payload" || game.matchMethod == "crc32-snes-payload");
-          @@ -342,8 +366,10 @@ void enrich(Catalog& catalog, Game& game, const Json* user, bool hash, std::stri
-               // match instead of streaming an unchanged renamed ROM again. Explicit
-               // rescans still hash; this cache is never a fresh identity proof.
-               const bool skipStartupStream = hash && reuseStartupHash && cachedHash;
-          -    CatalogMatch match = catalog.lookup(game.console, game.filename, hash && !skipStartupStream ? game.path : "");
-          -    if ((!hash || skipStartupStream) && cachedHash &&
-          +    CatalogMatch match = manualMatch(catalog, game, manual, rom, validRom);
-          +    if (match.status != CatalogStatus::Matched)
-          +        match = catalog.lookup(game.console, game.filename, hash && !skipStartupStream ? game.path : "");
-          +    if (match.method != "manual" && (!hash || skipStartupStream) && cachedHash &&
-                   (match.status != CatalogStatus::Matched || match.method == "reviewed-alias")) {
-                   const auto cached = catalog.byId(game.console, game.catalogId, game.matchMethod);
-                   if(cached.status == CatalogStatus::Matched || !hash) match = cached;
-          @@ -617,6 +643,8 @@ void Library::scan(std::function<void(float)> progress, bool refreshExistingMeta
-               previous.reserve(games.size());
-               for (const Game& game : games) previous.emplace(game.id, &game);
-               const Metadata metadata = readMetadata(root, warning);
-          +    Json manualDoc; Json manual;
-          +    if (readManualMatches(root, manualDoc, warning)) manual = std::move(manualDoc["matches"]);
-               Catalog catalog(root);
-               offline::CatalogSupplement supplement;
-               descriptions::Reader descriptionPack(root, !resolveArtworkNow);
-          @@ -669,7 +697,7 @@ void Library::scan(std::function<void(float)> progress, bool refreshExistingMeta
-                           // external authority as refreshMetadata(), after catalogue and
-                           // online defaults, including explicit clears and session fields.
-                           const auto entry = metadata.find(id);
-          -                enrich(catalog, game, entry == metadata.end() ? nullptr : &entry->second, true, catalogWarning, supplement, descriptionPack, refreshExistingMetadata);
-          +                enrich(catalog, game, entry == metadata.end() ? nullptr : &entry->second, true, catalogWarning, supplement, descriptionPack, refreshExistingMetadata, manual);
-                           cachedOnline(root, game, entry == metadata.end() ? nullptr : &entry->second, warning);
-                           if ((refreshExistingMetadata || old == previous.end()) && entry != metadata.end())
-                               applyMetadata(entry->second, game, warning);
-          @@ -1004,6 +1032,41 @@ void Library::resolveScreenshots(size_t index) {
-               game.screenshotsResolved = true;
-           }
-           
-          +bool Library::setManualMatch(size_t index, const std::string& catalogId, const std::string& expectedTitle) {
-          +    if (index >= games.size()) return false;
-          +    const Game& original = games[index];
-          +    struct stat rom {};
-          +    if (!validConsole(original.console) || !regularFile(original.path,&rom) || rom.st_size < 0 || rom.st_mtime < 0 ||
-          +        original.size != uint64_t(rom.st_size) || original.romMtime != rom.st_mtime) return false;
-          +    Catalog catalog(root);
-          +    if (!catalogId.empty() && !catalog.available()) return false;
-          +    Json doc;
-          +    if (!readManualMatches(root,doc,warning)) return false;
-          +    auto& matches = doc["matches"];
-          +    if (catalogId.empty()) matches.erase(original.id);
-          +    else {
-          +        const auto match = catalog.byId(original.console,catalogId,"manual");
-          +        if (match.status != CatalogStatus::Matched || match.record.title.empty() || match.record.title != expectedTitle) return false;
-          +        matches[original.id] = {{"id",catalogId},{"title",match.record.title},{"size",original.size},{"mtime",original.romMtime}};
-          +    }
-          +    const Metadata metadata = readMetadata(root,warning);
-          +    const auto entry = metadata.find(original.id);
-          +    const Json* user = entry == metadata.end() ? nullptr : &entry->second;
-          +    Game changed = original;
-          +    offline::CatalogSupplement supplement;
-          +    descriptions::Reader pack(root,true);
-          +    // No ROM hash on UI thread, including reset; a normal rescan can hash.
-          +    enrich(catalog,changed,user,false,catalogWarning,supplement,pack,false,matches);
-          +    if (!catalogId.empty() && (changed.matchMethod != "manual" || changed.catalogId != catalogId)) return false;
-          +    cachedOnline(root,changed,user,warning);
-          +    invalidateArtwork(changed);
-          +    snapshot(changed);
-          +    if (!writeJson(join(root,"manual-matches.json"),doc,warning)) return false;
-          +    games[index] = std::move(changed);
-          +    // The decision is durable. Existing launch/exit checkpoints refresh the
-          +    // derived cache; avoid serializing the entire library for one manual edit.
-          +    return true;
-          +}
-           void Library::refreshMetadata(bool resolveArtworkNow) {
-               if (cacheNeedsRomValidation_) {
-                   // Strict return loading intentionally avoided these stats. When ordinary
-          @@ -1020,6 +1083,8 @@ void Library::refreshMetadata(bool resolveArtworkNow) {
-                   cacheNeedsRomValidation_ = false;
-               }
-               const Metadata metadata = readMetadata(root, warning);
-          +    Json manualDoc; Json manual;
-          +    if (readManualMatches(root, manualDoc, warning)) manual = std::move(manualDoc["matches"]);
-               Catalog catalog(root);
-               offline::CatalogSupplement supplement;
-               descriptions::Reader descriptionPack(root, !resolveArtworkNow);
-          @@ -1029,7 +1094,7 @@ void Library::refreshMetadata(bool resolveArtworkNow) {
-               catalogWarning = catalog.diagnostic();
-               for (Game& game : games) {
-                   const auto entry = metadata.find(game.id);
-          -        enrich(catalog, game, entry == metadata.end() ? nullptr : &entry->second, false, catalogWarning, supplement, descriptionPack);
-          +        enrich(catalog, game, entry == metadata.end() ? nullptr : &entry->second, false, catalogWarning, supplement, descriptionPack, false, manual);
-                   cachedOnline(root, game, entry == metadata.end() ? nullptr : &entry->second, warning);
-                   if (entry != metadata.end()) applyMetadata(entry->second, game, warning);
-                   if (resolveArtworkNow) findArtwork(root, game);
-          diff --git a/tests/catalog_data_test.cpp b/tests/catalog_data_test.cpp
-          index 01a4472..7866307 100644
-          --- a/tests/catalog_data_test.cpp
-          +++ b/tests/catalog_data_test.cpp
-          @@ -115,6 +115,23 @@ int main(int argc, char** argv) {
-                       ++regionalCount; regionalConsoles.insert(row.console);
-                   }
-                   require(regionalConsoles.size()==9&&regionalCount==44,"Unexpected regional coverage");
-          +        size_t manualSearches=0;
-          +        for(const auto& row:rv::alpha_b::Aliases){
-          +            rv::Console console=rv::Console::Count;
-          +            for(int i=0;i<rv::ConsoleCount;++i)if(std::string(rv::consoleFolder(rv::Console(i)))==row.console)console=rv::Console(i);
-          +            bool limited=false;
-          +            const auto results=catalog.searchTitles(console,row.alias,limited);
-          +            bool found=false;for(const auto& r:results)if(r.id==row.id&&r.title==row.title)found=true;
-          +            require(found&&results.size()<=12,"Reviewed title unavailable in manual search");++manualSearches;
-          +        }
-          +        bool limited=false;
-          +        auto ruby=catalog.searchTitles(rv::Console::GBA,"Pokémon Ruby",limited);
-          +        bool foundRuby=false;for(const auto& r:ruby)if(r.id=="gba_33a001acfad1")foundRuby=true;
-          +        require(foundRuby,"Accented manual search must find Ruby");
-          +        auto broad=catalog.searchTitles(rv::Console::GBA,"po",limited);
-          +        require(broad.size()<=12&&limited,"Broad search must report capped candidates");
-          +        std::cout << "PASS: " << manualSearches << " reviewed manual title searches, accent fallback and bounded broad search\n";
-          +
-                   require(catalog.lookup(rv::Console::GB,"POKÉMON - EDICIÓN AZUL (Spain).gb").record.id=="gb_9d58cbde7397","Uppercase accent handling failed");
-                   require(catalog.lookup(rv::Console::MD,"Dune II - Kampf um den Wüstenplaneten (Germany).md").record.id=="md_f93cf8a2ef47","German spelling failed");
-                   require(catalog.lookup(rv::Console::NES,"The Legend of Zelda (U, E).nes").record.id=="nes_2ade56662395","Abbreviated region list failed");
-          diff --git a/tests/startup_scan_test.cpp b/tests/startup_scan_test.cpp
-          index 835060b..502504d 100644
-          --- a/tests/startup_scan_test.cpp
-          +++ b/tests/startup_scan_test.cpp
-          @@ -1,6 +1,7 @@
-           // Host-only, tiny synthetic filesystem/catalogue fixtures. No network or ROM execution.
-           // Link like model_test: tests/startup_scan_test.cpp + src/model.cpp against rv_catalog.
-           #include "model.hpp"
-          +#include "catalog.hpp"
-           #include "online_store.hpp"
-           #include "json.hpp"
-           
-          @@ -374,6 +375,48 @@ void startupHashCache() {
-               CHECK(game(startup,"nes/Renamed.nes").catalogId.empty());
-               ++suites;
-           }
-          +void manualIdentification() {
-          +    Fixture f; f.catalog();
-          +    f.rom("nes/Unknown.nes"); f.rom("gba/Other.gba");
-          +    f.put("saves/nes/Unknown.sav","existing-save");
-          +    f.put("roms/nes/covers/Unknown.png","existing-cover");
-          +    rv::Library lib(f.root); lib.initialize(); lib.scan();
-          +    const auto index=indexOf(lib,"nes/Unknown.nes");
-          +    auto& g=lib.games[index]; g.favorite=true; g.description="Personal text"; g.metadataUserMask|=2;
-          +    CHECK(lib.saveGameMetadata(index));
-          +    rv::Catalog cat(f.root); bool limited=false;
-          +    const auto results=cat.searchTitles(rv::Console::NES,"Al",limited);
-          +    CHECK(results.size()==1 && results[0].id=="alias" && !limited);
-          +    CHECK(cat.searchTitles(rv::Console::GBA,"Al",limited).empty());
-          +    CHECK(cat.searchTitles(rv::Console::NES,"a",limited).empty());
-          +    CHECK(cat.searchTitles(rv::Console::NES,"%_' OR 1=1",limited).empty());
-          +    CHECK(!lib.setManualMatch(index,"keep","Catalogue Keep"));
-          +    CHECK(!lib.setManualMatch(index,"alias","Wrong title"));
-          +    CHECK(lib.setManualMatch(index,"alias","Catalogue Alias"));
-          +    CHECK(g.catalogId=="alias" && g.matchMethod=="manual" && g.title=="Catalogue Alias");
-          +    CHECK(g.description=="Personal text" && g.favorite && g.id=="nes/Unknown.nes");
-          +    CHECK(f.text("roms/nes/Unknown.nes")=="synthetic non-ROM");
-          +    CHECK(f.text("saves/nes/Unknown.sav")=="existing-save");
-          +    lib.resolveArtwork(index); CHECK(g.cover==f.path("roms/nes/covers/Unknown.png"));
-          +    CHECK(f.text("roms/nes/covers/Unknown.png")=="existing-cover");
-          +    lib.clearCache();
-          +    rv::Library restart(f.root); restart.initialize(); restart.scan();
-          +    auto at=indexOf(restart,"nes/Unknown.nes");
-          +    CHECK(restart.games[at].matchMethod=="manual" && restart.games[at].description=="Personal text");
-          +    CHECK(restart.games[at].favorite);
-          +    CHECK(restart.setManualMatch(at,"")); CHECK(restart.games[at].catalogId.empty());
-          +    CHECK(restart.games[at].description=="Personal text");
-          +    CHECK(restart.setManualMatch(at,"alias","Catalogue Alias"));
-          +    f.rom("nes/Unknown.nes","changed bytes and size"); restart.scan();
-          +    at=indexOf(restart,"nes/Unknown.nes"); CHECK(restart.games[at].catalogId.empty());
-          +    CHECK(restart.games[at].description=="Personal text");
-          +    f.put("manual-matches.json","broken");
-          +    CHECK(!restart.setManualMatch(at,"alias","Catalogue Alias")); CHECK(f.text("manual-matches.json")=="broken");
-          +    std::remove(f.path("manual-matches.json").c_str());
-          +    fs::create_directory(f.path("manual-matches.json.tmp"));
-          +    CHECK(!restart.setManualMatch(at,"alias","Catalogue Alias")); CHECK(restart.games[at].catalogId.empty());
-          +    ++suites;
-          +}
-           void deferredArtworkEquivalence() {
-               Fixture f; populated(f);
-               rv::Library eager(f.root); CHECK(eager.initialize(true));
-          @@ -400,6 +443,7 @@ void deferredArtworkEquivalence() {
-           int main() {
-               try {
-                   startupHashCache();
-          +        manualIdentification();
-                   externalOverridesAndClears();
-                   manualRescanPreservesLiveEdits();
-                   changedRemovedRenamedAndNewRoms();
-          RV_ALPHA_B2_PATCH
+          base64 -d <<'RV_ALPHA_B2_PATCH_GZIP' | gzip -dc > ../evidence/alpha-b2.patch
+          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
+          9ZTfnIF+wLr/F/7tuo02fAAA
+          RV_ALPHA_B2_PATCH_GZIP
           echo 'c42ac0cf032a31342c94ea4d44bbd2746abafa539e676a21ef9802107f00ae1c  ../evidence/alpha-b2.patch' | sha256sum -c
           git apply --check ../evidence/alpha-b2.patch
           git apply ../evidence/alpha-b2.patch
@@ -1614,4 +506,84 @@ jobs:
             pkg-config python3-pil python3-msgpack python3-requests python3-bs4 libssl-dev libclang-18-dev ca-certificates gnupg pngquant libpng-dev libjpeg-dev libcairo2-dev libfreetype6-dev
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
           gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
-          sudo install -m 0644 "$RUNNER_TEMP/llvm.g
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          formatter=$(command -v clang-format-21)
+          ln -s "$formatter" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W libclang-18-dev > evidence/llvm-packages.txt
+      - name: Install VitaSDK 2026.08
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Install Vita libraries and record toolchain
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+      - name: Install pinned Rust and cargo-vita
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+      - name: Build Nintendo DS helper from source
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+      - name: Compile native app and all remaining cores
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+      - name: Verify private native VPK and retain checksums
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self | tee ../evidence/online-verification.json
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-1.26-alphaB2.vpk
+          (cd ../output && sha256sum RetroVaultBeta-1.26-alphaB2.vpk > SHA256SUMS.txt)
+      - name: Upload unpublished test VPK (never publish a release)
+        if: ${{ inputs.build_native }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-alphaB2-private-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload Alpha B2 build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-alphaB2-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+          retention-days: 7
+          if-no-files-found: warn
+
+# END RETROVAULT ALPHA B2 COMPLETE WORKFLOW

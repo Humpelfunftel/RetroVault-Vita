@@ -1,0 +1,217 @@
+name: RetroVault 1.26 - Beta B essential library filters and sorting (native build fix)
+on:
+  workflow_dispatch:
+    inputs:
+      build_native:
+        description: Build unpublished Vita VPK after host tests pass
+        required: true
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: retrovault-native-126-beta-b
+  cancel-in-progress: false
+jobs:
+  beta-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
+    steps:
+      # Source patches are in the separately uploaded checksum-verified ZIP.
+      - name: Checkout pinned workflow commit for patch bundle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: rv-ci
+          persist-credentials: false
+          sparse-checkout: RetroVault-1.26-betaB-patches.zip
+          sparse-checkout-cone-mode: false
+      - name: Download exact v1.25 baseline and apply cumulative Alpha A1 + A2 + B1 + B2 + C1 + C2 + Beta A + Beta B patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence output
+          bundle=rv-ci/RetroVault-1.26-betaB-patches.zip
+          printf '%s  %s\n' 'a0e58a408aebdc7001b3b8d4c68d495040d4c5d423143d85371afad281f9b796' "$bundle" | sha256sum -c | tee evidence/patch-bundle-check.txt
+          unzip -tq "$bundle"
+          unzip -q "$bundle" -d evidence
+          curl -fL --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.25/RetroVault-Vita-1.25.source.code.zip' -o source.zip
+          echo '6debf13d77a1037e1fe9d3984542e01aa8667b0bba418991a745a47ac97b239c  source.zip' | sha256sum -c | tee evidence/baseline-check.txt
+          unzip -tq source.zip
+          unzip -q source.zip
+          echo '5407bae81b0172a4830e1acb495497ebec7b9327d2304287f0c33b4abc2a89ab  evidence/alpha-a1.patch' | sha256sum -c
+          printf '%s\n' "$GITHUB_SHA" > evidence/workflow-commit.txt
+          printf '%s\n' 'c1e22bffb3e2ad44229f3f65f9dfd9acf2fb3278' > evidence/baseline-build-commit.txt
+          cd RetroVaultVita
+          git apply --check ../evidence/alpha-a1.patch
+          git apply ../evidence/alpha-a1.patch
+          echo '3e3d47f4765db5bc3dad32bee4d9924eba5ff1e50161feca2a55f6d30ef1ab93  ../evidence/alpha-a2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-a2.patch
+          git apply ../evidence/alpha-a2.patch
+          echo '5a39c62728c93422434236ccde0790826e17914e480b02cc029d52befcd00391  ../evidence/alpha-b1.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-b1.patch
+          git apply ../evidence/alpha-b1.patch
+          echo 'c42ac0cf032a31342c94ea4d44bbd2746abafa539e676a21ef9802107f00ae1c  ../evidence/alpha-b2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-b2.patch
+          git apply ../evidence/alpha-b2.patch
+          echo '285a56c1e4e7aad86fc7e0736fb444796e91f9d1cb6ba91e4645646cfa8ebe0e  ../evidence/alpha-c1.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-c1.patch
+          git apply ../evidence/alpha-c1.patch
+          echo '7c088edc731286f737793a7269710dd7875e052652295ef07a5929d65a50fb19  ../evidence/alpha-c2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-c2.patch
+          git apply ../evidence/alpha-c2.patch
+          echo '73517bc42e919abe01e86e8150552e92e64264a7e1ee0b474e25e3e90bb7f52b  ../evidence/beta-a.patch' | sha256sum -c
+          git apply --check ../evidence/beta-a.patch
+          git apply ../evidence/beta-a.patch
+          echo 'a1824090ef35f60111ac97e120c0dae781c0eb699635f3884f3a20428d5edc24  ../evidence/beta-b.patch' | sha256sum -c
+          git apply --check ../evidence/beta-b.patch
+          git apply ../evidence/beta-b.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("1.26","01.26","RETROVLT1")'
+      - name: Harden native build version-report pipelines against SIGPIPE
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          import difflib
+          import re
+          expected = {
+              'tools/build_sega_vita.sh': 2,
+              'tools/build_extra_cores.sh': 1,
+              'tools/build_handheld_cores.sh': 3,
+          }
+          pattern = r"\| head -(?:n )?1(?=\s|;|$)"
+          changes = []
+          for name, count in expected.items():
+              path = Path(name)
+              old = path.read_text()
+              new, actual = re.subn(pattern, "| sed -n '1p'", old)
+              if actual != count:
+                  raise SystemExit(f'{name}: expected {count} version pipelines, got {actual}')
+              path.write_text(new)
+              changes.extend(difflib.unified_diff(old.splitlines(True), new.splitlines(True), fromfile='a/'+name, tofile='b/'+name))
+              print(f'{name}: hardened {actual} version-report pipelines')
+          Path('../evidence/native-build-sigpipe-fix.patch').write_text(''.join(changes))
+          PYFIX
+          for script in tools/build_sega_vita.sh tools/build_extra_cores.sh tools/build_handheld_cores.sh; do
+            bash -n "$script"
+          done
+          # Large output exposes early-reader SIGPIPE deterministically; keep pipefail enabled.
+          test "$(seq 1 100000 | sed -n '1p')" = 1
+          echo 'PASS: six version-report pipelines now drain producer output; strict error handling retained' | tee ../evidence/native-build-sigpipe-fix.log
+      - name: Install host test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config python3-pil python3-msgpack python3-requests libpng-dev libjpeg-dev zlib1g-dev libcairo2-dev libfreetype6-dev
+      - name: Build Beta B host regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-alpha-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3 2>&1 | tee ../evidence/host-configure.log
+          cmake --build build-alpha-host --target description_pack_test description_update_test description_update_native_test cover_update_test translation_update_test catalog_test catalog_data_test startup_scan_test model_test description_model_test startup_performance_test online_work_test help_settings_test library_view_test online_art_test native_online_worker_test metadata_save_test text_input_test online_store_test return_state_test library_performance_test --parallel 2 2>&1 | tee ../evidence/host-build.log
+          ctest --test-dir build-alpha-host -R '^(description_pack_test|description_update_test|description_update_native_test|cover_update_test|translation_update_test|catalog_test|catalog_data_test|startup_scan_test|model_test|description_model_test|startup_performance_test|startup_source_contract|helper_init_contract|browsing_source_contract|online_work_test|help_settings_test|library_view_test|online_art_test|native_online_worker_test|metadata_save_test|text_input_test|online_store_test|return_state_test|library_performance_test)$' -V --output-on-failure --timeout 300 2>&1 | tee ../evidence/host-tests.log
+          grep -q '100% tests passed, 0 tests failed out of 24' ../evidence/host-tests.log
+          python3 tests/alpha_c1_automation_source_test.py | tee ../evidence/automation-source-contract.log
+          python3 tests/alpha_c2_automation_source_test.py | tee ../evidence/automation-c2-source-contract.log
+          python3 tests/settings_ui_test.py | tee ../evidence/settings-source-contract.log
+          python3 tests/beta_a_editor_source_test.py | tee ../evidence/beta-a-editor-source-contract.log
+          python3 tests/beta_b_filters_source_test.py | tee ../evidence/beta-b-filters-source-contract.log
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/ui-syntax.log
+      - name: Install native build prerequisites and LLVM 21
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 libssl-dev libclang-18-dev ca-certificates gnupg pngquant libpng-dev libjpeg-dev libcairo2-dev libfreetype6-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          formatter=$(command -v clang-format-21)
+          ln -s "$formatter" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W libclang-18-dev > evidence/llvm-packages.txt
+      - name: Install VitaSDK 2026.08
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Install Vita libraries and record toolchain
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+      - name: Install pinned Rust and cargo-vita
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+      - name: Build Nintendo DS helper from source
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+      - name: Compile native app and all remaining cores
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+      - name: Verify private native VPK and retain checksums
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self | tee ../evidence/online-verification.json
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-1.26-betaB.vpk
+          (cd ../output && sha256sum RetroVaultBeta-1.26-betaB.vpk > SHA256SUMS.txt)
+      - name: Upload unpublished test VPK (never publish a release)
+        if: ${{ inputs.build_native }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-betaB-private-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload Beta B build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-betaB-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+            RetroVaultVita/third_party/cores/build/sega/build-flags-and-tool-versions.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+# END RETROVAULT BETA B FIXED WORKFLOW

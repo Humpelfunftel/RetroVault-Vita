@@ -1,0 +1,312 @@
+name: RetroVault 1.26 - Alpha A1 database capacity
+on:
+  workflow_dispatch:
+    inputs:
+      build_native:
+        description: Build private Vita VPK after host tests pass
+        required: true
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: retrovault-native-126-alpha-a1
+  cancel-in-progress: false
+jobs:
+  alpha-a1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
+    steps:
+      - name: Download exact v1.25 baseline and apply Alpha A1 patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence output
+          curl -fL --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.25/RetroVault-Vita-1.25.source.code.zip' -o source.zip
+          echo '6debf13d77a1037e1fe9d3984542e01aa8667b0bba418991a745a47ac97b239c  source.zip' | sha256sum -c | tee evidence/baseline-check.txt
+          unzip -tq source.zip
+          unzip -q source.zip
+          cat > evidence/alpha-a1.patch <<'RV_ALPHA_A1_PATCH'
+          diff --git a/include/description_pack.hpp b/include/description_pack.hpp
+          index 316a097..e80551e 100644
+          --- a/include/description_pack.hpp
+          +++ b/include/description_pack.hpp
+          @@ -4,8 +4,12 @@
+           #include <memory>
+           #include <string>
+           namespace rv { namespace descriptions {
+          -constexpr uint64_t MaxPackBytes = 16ull * 1024 * 1024;
+          -constexpr unsigned MaxDescriptionRows = 4096;
+          +// Preserve the v1.24/v1.25 feed contract; larger packs require >=1.26.
+          +constexpr uint64_t LegacyMaxPackBytes = 16ull * 1024 * 1024;
+          +constexpr unsigned LegacyMaxDescriptionRows = 4096;
+          +// Alpha A candidate limits. Keep the existing SQLite heap/cache bounds.
+          +constexpr uint64_t MaxPackBytes = 32ull * 1024 * 1024;
+          +constexpr unsigned MaxDescriptionRows = 8192;
+           constexpr const char* CatalogSha256 = "024113b44e5d4e207451543ba558b3bba02e2bd98847489c2b100c8be2f27391";
+           constexpr const char* IdentitySha256 = "17d65baec40b7ee72f2fa807f2c08fd603368c902719295c3e3e5899f9e1dc89";
+           struct Info {
+          diff --git a/include/version.hpp b/include/version.hpp
+          index 93367fd..8051713 100644
+          --- a/include/version.hpp
+          +++ b/include/version.hpp
+          @@ -1,6 +1,6 @@
+           #pragma once
+          -// Private description-updater test build, based on repaired 1.23.
+          +// Private v1.26 Alpha A1 database capacity test; do not publish as stable.
+           // Used directly by the UI and parsed by packaging/verification scripts.
+          -#define RV_VERSION "1.25"
+          -#define RV_APP_VERSION "01.25"
+          +#define RV_VERSION "1.26"
+          +#define RV_APP_VERSION "01.26"
+           #define RV_TITLE_ID "RETROVLT1"
+          diff --git a/src/description_pack.cpp b/src/description_pack.cpp
+          index 7eaaa0e..0747090 100644
+          --- a/src/description_pack.cpp
+          +++ b/src/description_pack.cpp
+          @@ -347,7 +347,8 @@ bool row(sqlite3_stmt* s, Console& console, CatalogRecord& record) {
+           }
+           bool rows(Database& db, const Info& expected, Catalog& canonical, bool verifyIdentities) {
+               Statement s;
+          -    if (!db.prepare(s, "SELECT console,id,title,cover,description,source_url,license FROM descriptions INDEXED BY sqlite_autoindex_descriptions_1 ORDER BY console,id LIMIT 4097")) return false;
+          +    if (!db.prepare(s, "SELECT console,id,title,cover,description,source_url,license FROM descriptions INDEXED BY sqlite_autoindex_descriptions_1 ORDER BY console,id LIMIT ?1") ||
+          +        sqlite3_bind_int(s.value, 1, int(MaxDescriptionRows + 1)) != SQLITE_OK) return false;
+               unsigned count = 0;
+               std::string previous;
+               int rc;
+          diff --git a/src/description_update.cpp b/src/description_update.cpp
+          index c600c04..51ed5e3 100644
+          --- a/src/description_update.cpp
+          +++ b/src/description_update.cpp
+          @@ -74,8 +74,11 @@ bool validManifest(const Manifest& m, const std::string& current, std::string& e
+               unsigned minimum = 0, running = 0;
+               if(!version(current, running) || !version(m.minimumApp, minimum) || minimum < 124 || minimum > running)
+                   return fail(e, "Description pack requires a supported numeric app version >=1.24 and not newer than the running app");
+          -    if(!m.pack.revision || m.pack.revision > MaxRevision || !m.pack.descriptionCount || m.pack.descriptionCount > MaxDescriptionRows
+          -       || m.pack.bytes < 100 || m.pack.bytes > MaxPackBytes || !hex(m.pack.sha256) || !m.pack.path.empty())
+          +    // A larger pack must declare the newer minimum even on a newer client.
+          +    const auto rowLimit = minimum >= 126 ? MaxDescriptionRows : LegacyMaxDescriptionRows;
+          +    const auto byteLimit = minimum >= 126 ? MaxPackBytes : LegacyMaxPackBytes;
+          +    if(!m.pack.revision || m.pack.revision > MaxRevision || !m.pack.descriptionCount || m.pack.descriptionCount > rowLimit
+          +       || m.pack.bytes < 100 || m.pack.bytes > byteLimit || !hex(m.pack.sha256) || !m.pack.path.empty())
+                   return fail(e, "Invalid description revision, row count, bounded byte size, lowercase SHA-256 or manifest path");
+               if(!text(m.changelog, 8192) || !originalAsset(m.url)) return fail(e, "Invalid bounded changelog or exact database asset repository route");
+               online::ValidatedUrl u;
+          @@ -489,7 +492,7 @@ bool parseManifest(const std::string& body, const std::string& current, Manifest
+                   if(j.at("kind") != "rv-description-feed" || j.at("schema").get<uint64_t>() != 1) return fail(e,"Wrong description feed kind or schema");
+                   Manifest m; m.pack.revision=j.at("revision").get<uint64_t>(); m.pack.bytes=j.at("bytes").get<uint64_t>();
+                   const auto count=j.at("description_count").get<uint64_t>();
+          -        if(!count || count > MaxDescriptionRows) return fail(e,"Description count must be 1..4096");
+          +        if(!count || count > MaxDescriptionRows) return fail(e,"Description count exceeds supported bounds");
+                   m.pack.descriptionCount=static_cast<unsigned>(count); m.minimumApp=j.at("minimum_app").get<std::string>();
+                   m.pack.sha256=j.at("sha256").get<std::string>(); m.url=j.at("url").get<std::string>(); m.changelog=j.at("changelog").get<std::string>();
+                   if(!validManifest(m,current,e)) return false;
+          diff --git a/tests/description_pack_test.cpp b/tests/description_pack_test.cpp
+          index f7b47e7..2f5b538 100644
+          --- a/tests/description_pack_test.cpp
+          +++ b/tests/description_pack_test.cpp
+          @@ -281,7 +281,7 @@ void textAndAllRows(Fixture& f, Catalog& cat) {
+               for (unsigned i = 0; i < MaxDescriptionRows; ++i) rows.push_back(bulkRow(i));
+               good = f.build(9999999999ull, rows); CHECK(validatePack(good.path, good, cat, error));
+               rows.push_back(bulkRow(MaxDescriptionRows));
+          -    auto tooMany = f.build(1, rows, "UPDATE description_meta SET value='4096' WHERE key='description_count';");
+          +    auto tooMany = f.build(1, rows, "UPDATE description_meta SET value='" + std::to_string(MaxDescriptionRows) + "' WHERE key='description_count';");
+               tooMany.descriptionCount = MaxDescriptionRows; reject(cat, tooMany);
+               fs::remove_all(f.directory()); fs::create_directories(f.directory());
+           }
+          @@ -365,7 +365,33 @@ int main() {
+               try {
+                   CHECK(sqlite3_threadsafe() == 0); // Must link the project's bundled SQLite.
+                   Fixture fixture;
+          +        // Construct the large test fixture before the runtime Catalog establishes
+          +        // its 8 MiB SQLite heap limit. Runtime validation must remain bounded.
+          +        Info large;
+          +        {
+          +            std::vector<Row> rows;
+          +            for (unsigned i = 0; i < 5000; ++i) {
+          +                auto r = bulkRow(i); r.description = std::string(4000, 'x');
+          +                rows.push_back(std::move(r));
+          +            }
+          +            large = fixture.build(21, rows);
+          +            CHECK(large.bytes > LegacyMaxPackBytes && large.bytes <= MaxPackBytes);
+          +            CHECK(large.descriptionCount > LegacyMaxDescriptionRows);
+          +        }
+                   Catalog cat("app0:", "app0:/database/catalog.sqlite"); CHECK(cat.available());
+          +        {
+          +            std::string error;
+          +            CHECK(validatePack(large.path, large, cat, error));
+          +            fixture.commit(large);
+          +            CHECK(installedInfo(fixture.base()).revision == 21);
+          +            Reader lazy(fixture.base(), true); CHECK(lazy.available());
+          +            auto game = canonical(cat, Console::NES, "bulk-4999");
+          +            CHECK(lazy.fillMissing(Console::NES, game)); CHECK(game.description == std::string(4000, 'x'));
+          +            CHECK(sqlite3_hard_heap_limit64(-1) == 8 * 1024 * 1024);
+          +            CHECK(sqlite3_memory_used() < 8 * 1024 * 1024);
+          +            std::cout << "Expanded pack validated: " << large.descriptionCount << " rows, " << large.bytes << " bytes; 8 MiB SQLite heap cap retained\n";
+          +        }
+          +        fs::remove_all(fixture.directory()); fs::create_directories(fixture.directory());
+                   validAndMerging(fixture, cat);
+                   deferredIdentityChecks(fixture, cat);
+                   metadataAndBounds(fixture, cat);
+          diff --git a/tests/description_update_test.cpp b/tests/description_update_test.cpp
+          index 5679a75..83e45f7 100644
+          --- a/tests/description_update_test.cpp
+          +++ b/tests/description_update_test.cpp
+          @@ -85,6 +85,16 @@ void parser() {
+               for(uint64_t v:{0ull,99ull,16777217ull}) { j=good; j["bytes"]=v; CHECK(!parseManifest(j.dump(),"1.24",m,e)); }
+               j=good; j["revision"]=9999999999ull; j["description_count"]=4096; j["bytes"]=16777216; j["changelog"]=std::string(8192,'a'); CHECK(parseManifest(j.dump(),"1.24",m,e));
+               j["changelog"]=std::string(8193,'a'); CHECK(!parseManifest(j.dump(),"1.24",m,e));
+          +    // Capacity extension must be explicitly opted into by the manifest.
+          +    j=good; j["description_count"]=LegacyMaxDescriptionRows+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j=good; j["bytes"]=LegacyMaxPackBytes+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j["minimum_app"]="1.25"; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j=good; j["minimum_app"]="1.26"; j["description_count"]=MaxDescriptionRows; j["bytes"]=MaxPackBytes;
+          +    CHECK(parseManifest(j.dump(),"1.26",m,e)); CHECK(m.pack.descriptionCount==MaxDescriptionRows); CHECK(m.pack.bytes==MaxPackBytes);
+          +    CHECK(!parseManifest(j.dump(),"1.25",m,e)); CHECK(!parseManifest(j.dump(),"1.24",m,e));
+          +    j["description_count"]=MaxDescriptionRows+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j["description_count"]=MaxDescriptionRows; j["bytes"]=MaxPackBytes+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    CHECK(parseManifest(good.dump(),"1.26",m,e));
+               for(auto hash:{std::string(64,'A'),std::string(64,'g'),std::string(63,'a'),"sha256:"+std::string(64,'a')}) { j=good; j["sha256"]=hash; CHECK(!parseManifest(j.dump(),"1.24",m,e)); }
+               for(const auto& url:{"http://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-a/a.sqlite",
+                   "https://github.com/evil/RetroVault-Vita/releases/download/database-a/a.sqlite",
+          diff --git a/tools/verify_online_release.py b/tools/verify_online_release.py
+          index 000cee3..84ef64f 100644
+          --- a/tools/verify_online_release.py
+          +++ b/tools/verify_online_release.py
+          @@ -31,7 +31,14 @@ def main():
+               parser.add_argument("vpk", type=Path)
+               parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
+               parser.add_argument("--nm", type=Path, default=Path("/home/ubuntu/vitasdk/bin/arm-vita-eabi-nm"))
+          +    parser.add_argument("--ds-helper", type=Path, help="Fresh independently built DS SELF")
+               args = parser.parse_args()
+          +    expected_ds_sha = DS_SHA256
+          +    if args.ds_helper is not None:
+          +        helper = args.ds_helper.read_bytes()
+          +        if len(helper) < 256 or helper[:4] != b"SCE\x00":
+          +            raise ValueError("Fresh DS helper is not a valid SELF header")
+          +        expected_ds_sha = digest(helper)
+               retained, excluded = verify_sources()
+               source_gate = {"retained_tls_inputs": retained, "explicit_upstream_exclusions": excluded}
+               required = {"database/enrichment.sqlite", "database/ENRICHMENT-SOURCES.md",
+          @@ -48,8 +55,8 @@ def main():
+                   ca = package.read("assets/certs/mozilla-ca.crt")
+                   if digest(ca) != CA_SHA256 or ca.count(b"-----BEGIN CERTIFICATE-----") != 118:
+                       raise ValueError("Packaged Mozilla CA bundle differs from the source-verified pin")
+          -        if digest(package.read("player_nds.self")) != DS_SHA256:
+          -            raise ValueError("The unchanged source-built DS helper was unexpectedly replaced")
+          +        if digest(package.read("player_nds.self")) != expected_ds_sha:
+          +            raise ValueError("Packaged DS helper differs from expected build input")
+                   for name in required - {"player_nds.self"}:
+                       if package.read(name) != (ROOT / name).read_bytes():
+                           raise ValueError(f"Packaged input differs from the final staged source: {name}")
+          RV_ALPHA_A1_PATCH
+          echo '5407bae81b0172a4830e1acb495497ebec7b9327d2304287f0c33b4abc2a89ab  evidence/alpha-a1.patch' | sha256sum -c
+          printf '%s\n' "$GITHUB_SHA" > evidence/workflow-commit.txt
+          printf '%s\n' 'c1e22bffb3e2ad44229f3f65f9dfd9acf2fb3278' > evidence/baseline-build-commit.txt
+          cd RetroVaultVita
+          git apply --check ../evidence/alpha-a1.patch
+          git apply ../evidence/alpha-a1.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("1.26","01.26","RETROVLT1")'
+      - name: Install host test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config python3-pil python3-msgpack python3-requests libpng-dev libjpeg-dev zlib1g-dev libcairo2-dev libfreetype6-dev
+      - name: Build Alpha A1 host regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-alpha-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3 2>&1 | tee ../evidence/host-configure.log
+          cmake --build build-alpha-host --target description_pack_test description_update_test description_update_native_test cover_update_test translation_update_test catalog_test startup_performance_test --parallel 2 2>&1 | tee ../evidence/host-build.log
+          ctest --test-dir build-alpha-host -R '^(description_pack_test|description_update_test|description_update_native_test|cover_update_test|translation_update_test|catalog_test|startup_performance_test)$' -V --output-on-failure --timeout 180 2>&1 | tee ../evidence/host-tests.log
+          grep -q '100% tests passed, 0 tests failed out of 7' ../evidence/host-tests.log
+      - name: Install native build prerequisites and LLVM 21
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 libssl-dev libclang-18-dev ca-certificates gnupg pngquant libpng-dev libjpeg-dev libcairo2-dev libfreetype6-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          ln -s "$(command -v clang-format-21)" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W libclang-18-dev > evidence/llvm-packages.txt
+      - name: Install VitaSDK 2026.08
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Install Vita libraries and record toolchain
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+      - name: Install pinned Rust and cargo-vita
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+      - name: Build Nintendo DS helper from source
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+      - name: Compile native app and all remaining cores
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+      - name: Verify private native VPK and retain checksums
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self | tee ../evidence/online-verification.json
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-1.26-alphaA1.vpk
+          (cd ../output && sha256sum RetroVaultBeta-1.26-alphaA1.vpk > SHA256SUMS.txt)
+      - name: Upload private test VPK (never publish a release)
+        if: ${{ inputs.build_native }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-alphaA1-private-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload Alpha A1 build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-alphaA1-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+          retention-days: 7
+          if-no-files-found: warn

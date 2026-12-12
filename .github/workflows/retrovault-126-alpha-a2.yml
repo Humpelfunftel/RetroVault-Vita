@@ -1,0 +1,889 @@
+name: RetroVault 1.26 - Alpha A2 description recovery
+on:
+  workflow_dispatch:
+    inputs:
+      build_native:
+        description: Build unpublished Vita VPK after host tests pass
+        required: true
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: retrovault-native-126-alpha-a2
+  cancel-in-progress: false
+jobs:
+  alpha-a2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
+    steps:
+      - name: Download exact v1.25 baseline and apply cumulative Alpha A1 + A2 patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence output
+          curl -fL --retry 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.25/RetroVault-Vita-1.25.source.code.zip' -o source.zip
+          echo '6debf13d77a1037e1fe9d3984542e01aa8667b0bba418991a745a47ac97b239c  source.zip' | sha256sum -c | tee evidence/baseline-check.txt
+          unzip -tq source.zip
+          unzip -q source.zip
+          cat > evidence/alpha-a1.patch <<'RV_ALPHA_A1_PATCH'
+          diff --git a/include/description_pack.hpp b/include/description_pack.hpp
+          index 316a097..e80551e 100644
+          --- a/include/description_pack.hpp
+          +++ b/include/description_pack.hpp
+          @@ -4,8 +4,12 @@
+           #include <memory>
+           #include <string>
+           namespace rv { namespace descriptions {
+          -constexpr uint64_t MaxPackBytes = 16ull * 1024 * 1024;
+          -constexpr unsigned MaxDescriptionRows = 4096;
+          +// Preserve the v1.24/v1.25 feed contract; larger packs require >=1.26.
+          +constexpr uint64_t LegacyMaxPackBytes = 16ull * 1024 * 1024;
+          +constexpr unsigned LegacyMaxDescriptionRows = 4096;
+          +// Alpha A candidate limits. Keep the existing SQLite heap/cache bounds.
+          +constexpr uint64_t MaxPackBytes = 32ull * 1024 * 1024;
+          +constexpr unsigned MaxDescriptionRows = 8192;
+           constexpr const char* CatalogSha256 = "024113b44e5d4e207451543ba558b3bba02e2bd98847489c2b100c8be2f27391";
+           constexpr const char* IdentitySha256 = "17d65baec40b7ee72f2fa807f2c08fd603368c902719295c3e3e5899f9e1dc89";
+           struct Info {
+          diff --git a/include/version.hpp b/include/version.hpp
+          index 93367fd..8051713 100644
+          --- a/include/version.hpp
+          +++ b/include/version.hpp
+          @@ -1,6 +1,6 @@
+           #pragma once
+          -// Private description-updater test build, based on repaired 1.23.
+          +// Private v1.26 Alpha A1 database capacity test; do not publish as stable.
+           // Used directly by the UI and parsed by packaging/verification scripts.
+          -#define RV_VERSION "1.25"
+          -#define RV_APP_VERSION "01.25"
+          +#define RV_VERSION "1.26"
+          +#define RV_APP_VERSION "01.26"
+           #define RV_TITLE_ID "RETROVLT1"
+          diff --git a/src/description_pack.cpp b/src/description_pack.cpp
+          index 7eaaa0e..0747090 100644
+          --- a/src/description_pack.cpp
+          +++ b/src/description_pack.cpp
+          @@ -347,7 +347,8 @@ bool row(sqlite3_stmt* s, Console& console, CatalogRecord& record) {
+           }
+           bool rows(Database& db, const Info& expected, Catalog& canonical, bool verifyIdentities) {
+               Statement s;
+          -    if (!db.prepare(s, "SELECT console,id,title,cover,description,source_url,license FROM descriptions INDEXED BY sqlite_autoindex_descriptions_1 ORDER BY console,id LIMIT 4097")) return false;
+          +    if (!db.prepare(s, "SELECT console,id,title,cover,description,source_url,license FROM descriptions INDEXED BY sqlite_autoindex_descriptions_1 ORDER BY console,id LIMIT ?1") ||
+          +        sqlite3_bind_int(s.value, 1, int(MaxDescriptionRows + 1)) != SQLITE_OK) return false;
+               unsigned count = 0;
+               std::string previous;
+               int rc;
+          diff --git a/src/description_update.cpp b/src/description_update.cpp
+          index c600c04..51ed5e3 100644
+          --- a/src/description_update.cpp
+          +++ b/src/description_update.cpp
+          @@ -74,8 +74,11 @@ bool validManifest(const Manifest& m, const std::string& current, std::string& e
+               unsigned minimum = 0, running = 0;
+               if(!version(current, running) || !version(m.minimumApp, minimum) || minimum < 124 || minimum > running)
+                   return fail(e, "Description pack requires a supported numeric app version >=1.24 and not newer than the running app");
+          -    if(!m.pack.revision || m.pack.revision > MaxRevision || !m.pack.descriptionCount || m.pack.descriptionCount > MaxDescriptionRows
+          -       || m.pack.bytes < 100 || m.pack.bytes > MaxPackBytes || !hex(m.pack.sha256) || !m.pack.path.empty())
+          +    // A larger pack must declare the newer minimum even on a newer client.
+          +    const auto rowLimit = minimum >= 126 ? MaxDescriptionRows : LegacyMaxDescriptionRows;
+          +    const auto byteLimit = minimum >= 126 ? MaxPackBytes : LegacyMaxPackBytes;
+          +    if(!m.pack.revision || m.pack.revision > MaxRevision || !m.pack.descriptionCount || m.pack.descriptionCount > rowLimit
+          +       || m.pack.bytes < 100 || m.pack.bytes > byteLimit || !hex(m.pack.sha256) || !m.pack.path.empty())
+                   return fail(e, "Invalid description revision, row count, bounded byte size, lowercase SHA-256 or manifest path");
+               if(!text(m.changelog, 8192) || !originalAsset(m.url)) return fail(e, "Invalid bounded changelog or exact database asset repository route");
+               online::ValidatedUrl u;
+          @@ -489,7 +492,7 @@ bool parseManifest(const std::string& body, const std::string& current, Manifest
+                   if(j.at("kind") != "rv-description-feed" || j.at("schema").get<uint64_t>() != 1) return fail(e,"Wrong description feed kind or schema");
+                   Manifest m; m.pack.revision=j.at("revision").get<uint64_t>(); m.pack.bytes=j.at("bytes").get<uint64_t>();
+                   const auto count=j.at("description_count").get<uint64_t>();
+          -        if(!count || count > MaxDescriptionRows) return fail(e,"Description count must be 1..4096");
+          +        if(!count || count > MaxDescriptionRows) return fail(e,"Description count exceeds supported bounds");
+                   m.pack.descriptionCount=static_cast<unsigned>(count); m.minimumApp=j.at("minimum_app").get<std::string>();
+                   m.pack.sha256=j.at("sha256").get<std::string>(); m.url=j.at("url").get<std::string>(); m.changelog=j.at("changelog").get<std::string>();
+                   if(!validManifest(m,current,e)) return false;
+          diff --git a/tests/description_pack_test.cpp b/tests/description_pack_test.cpp
+          index f7b47e7..2f5b538 100644
+          --- a/tests/description_pack_test.cpp
+          +++ b/tests/description_pack_test.cpp
+          @@ -281,7 +281,7 @@ void textAndAllRows(Fixture& f, Catalog& cat) {
+               for (unsigned i = 0; i < MaxDescriptionRows; ++i) rows.push_back(bulkRow(i));
+               good = f.build(9999999999ull, rows); CHECK(validatePack(good.path, good, cat, error));
+               rows.push_back(bulkRow(MaxDescriptionRows));
+          -    auto tooMany = f.build(1, rows, "UPDATE description_meta SET value='4096' WHERE key='description_count';");
+          +    auto tooMany = f.build(1, rows, "UPDATE description_meta SET value='" + std::to_string(MaxDescriptionRows) + "' WHERE key='description_count';");
+               tooMany.descriptionCount = MaxDescriptionRows; reject(cat, tooMany);
+               fs::remove_all(f.directory()); fs::create_directories(f.directory());
+           }
+          @@ -365,7 +365,33 @@ int main() {
+               try {
+                   CHECK(sqlite3_threadsafe() == 0); // Must link the project's bundled SQLite.
+                   Fixture fixture;
+          +        // Construct the large test fixture before the runtime Catalog establishes
+          +        // its 8 MiB SQLite heap limit. Runtime validation must remain bounded.
+          +        Info large;
+          +        {
+          +            std::vector<Row> rows;
+          +            for (unsigned i = 0; i < 5000; ++i) {
+          +                auto r = bulkRow(i); r.description = std::string(4000, 'x');
+          +                rows.push_back(std::move(r));
+          +            }
+          +            large = fixture.build(21, rows);
+          +            CHECK(large.bytes > LegacyMaxPackBytes && large.bytes <= MaxPackBytes);
+          +            CHECK(large.descriptionCount > LegacyMaxDescriptionRows);
+          +        }
+                   Catalog cat("app0:", "app0:/database/catalog.sqlite"); CHECK(cat.available());
+          +        {
+          +            std::string error;
+          +            CHECK(validatePack(large.path, large, cat, error));
+          +            fixture.commit(large);
+          +            CHECK(installedInfo(fixture.base()).revision == 21);
+          +            Reader lazy(fixture.base(), true); CHECK(lazy.available());
+          +            auto game = canonical(cat, Console::NES, "bulk-4999");
+          +            CHECK(lazy.fillMissing(Console::NES, game)); CHECK(game.description == std::string(4000, 'x'));
+          +            CHECK(sqlite3_hard_heap_limit64(-1) == 8 * 1024 * 1024);
+          +            CHECK(sqlite3_memory_used() < 8 * 1024 * 1024);
+          +            std::cout << "Expanded pack validated: " << large.descriptionCount << " rows, " << large.bytes << " bytes; 8 MiB SQLite heap cap retained\n";
+          +        }
+          +        fs::remove_all(fixture.directory()); fs::create_directories(fixture.directory());
+                   validAndMerging(fixture, cat);
+                   deferredIdentityChecks(fixture, cat);
+                   metadataAndBounds(fixture, cat);
+          diff --git a/tests/description_update_test.cpp b/tests/description_update_test.cpp
+          index 5679a75..83e45f7 100644
+          --- a/tests/description_update_test.cpp
+          +++ b/tests/description_update_test.cpp
+          @@ -85,6 +85,16 @@ void parser() {
+               for(uint64_t v:{0ull,99ull,16777217ull}) { j=good; j["bytes"]=v; CHECK(!parseManifest(j.dump(),"1.24",m,e)); }
+               j=good; j["revision"]=9999999999ull; j["description_count"]=4096; j["bytes"]=16777216; j["changelog"]=std::string(8192,'a'); CHECK(parseManifest(j.dump(),"1.24",m,e));
+               j["changelog"]=std::string(8193,'a'); CHECK(!parseManifest(j.dump(),"1.24",m,e));
+          +    // Capacity extension must be explicitly opted into by the manifest.
+          +    j=good; j["description_count"]=LegacyMaxDescriptionRows+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j=good; j["bytes"]=LegacyMaxPackBytes+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j["minimum_app"]="1.25"; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j=good; j["minimum_app"]="1.26"; j["description_count"]=MaxDescriptionRows; j["bytes"]=MaxPackBytes;
+          +    CHECK(parseManifest(j.dump(),"1.26",m,e)); CHECK(m.pack.descriptionCount==MaxDescriptionRows); CHECK(m.pack.bytes==MaxPackBytes);
+          +    CHECK(!parseManifest(j.dump(),"1.25",m,e)); CHECK(!parseManifest(j.dump(),"1.24",m,e));
+          +    j["description_count"]=MaxDescriptionRows+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    j["description_count"]=MaxDescriptionRows; j["bytes"]=MaxPackBytes+1; CHECK(!parseManifest(j.dump(),"1.26",m,e));
+          +    CHECK(parseManifest(good.dump(),"1.26",m,e));
+               for(auto hash:{std::string(64,'A'),std::string(64,'g'),std::string(63,'a'),"sha256:"+std::string(64,'a')}) { j=good; j["sha256"]=hash; CHECK(!parseManifest(j.dump(),"1.24",m,e)); }
+               for(const auto& url:{"http://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-a/a.sqlite",
+                   "https://github.com/evil/RetroVault-Vita/releases/download/database-a/a.sqlite",
+          diff --git a/tools/verify_online_release.py b/tools/verify_online_release.py
+          index 000cee3..84ef64f 100644
+          --- a/tools/verify_online_release.py
+          +++ b/tools/verify_online_release.py
+          @@ -31,7 +31,14 @@ def main():
+               parser.add_argument("vpk", type=Path)
+               parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
+               parser.add_argument("--nm", type=Path, default=Path("/home/ubuntu/vitasdk/bin/arm-vita-eabi-nm"))
+          +    parser.add_argument("--ds-helper", type=Path, help="Fresh independently built DS SELF")
+               args = parser.parse_args()
+          +    expected_ds_sha = DS_SHA256
+          +    if args.ds_helper is not None:
+          +        helper = args.ds_helper.read_bytes()
+          +        if len(helper) < 256 or helper[:4] != b"SCE\x00":
+          +            raise ValueError("Fresh DS helper is not a valid SELF header")
+          +        expected_ds_sha = digest(helper)
+               retained, excluded = verify_sources()
+               source_gate = {"retained_tls_inputs": retained, "explicit_upstream_exclusions": excluded}
+               required = {"database/enrichment.sqlite", "database/ENRICHMENT-SOURCES.md",
+          @@ -48,8 +55,8 @@ def main():
+                   ca = package.read("assets/certs/mozilla-ca.crt")
+                   if digest(ca) != CA_SHA256 or ca.count(b"-----BEGIN CERTIFICATE-----") != 118:
+                       raise ValueError("Packaged Mozilla CA bundle differs from the source-verified pin")
+          -        if digest(package.read("player_nds.self")) != DS_SHA256:
+          -            raise ValueError("The unchanged source-built DS helper was unexpectedly replaced")
+          +        if digest(package.read("player_nds.self")) != expected_ds_sha:
+          +            raise ValueError("Packaged DS helper differs from expected build input")
+                   for name in required - {"player_nds.self"}:
+                       if package.read(name) != (ROOT / name).read_bytes():
+                           raise ValueError(f"Packaged input differs from the final staged source: {name}")
+          RV_ALPHA_A1_PATCH
+          echo '5407bae81b0172a4830e1acb495497ebec7b9327d2304287f0c33b4abc2a89ab  evidence/alpha-a1.patch' | sha256sum -c
+          printf '%s\n' "$GITHUB_SHA" > evidence/workflow-commit.txt
+          printf '%s\n' 'c1e22bffb3e2ad44229f3f65f9dfd9acf2fb3278' > evidence/baseline-build-commit.txt
+          cd RetroVaultVita
+          git apply --check ../evidence/alpha-a1.patch
+          git apply ../evidence/alpha-a1.patch
+          cat > ../evidence/alpha-a2.patch <<'RV_ALPHA_A2_PATCH'
+          diff --git a/include/description_pack.hpp b/include/description_pack.hpp
+          index e80551e..408a717 100644
+          --- a/include/description_pack.hpp
+          +++ b/include/description_pack.hpp
+          @@ -26,7 +26,13 @@ struct Manifest {
+           // against the canonical packaged catalog, not an arbitrary external override.
+           bool validatePack(const std::string& file, const Info& expected,
+                             Catalog& canonical, std::string& error);
+          -Info installedInfo(const std::string& root, std::string* diagnostic = nullptr);
+          +// A recovery selection is an explicit local preference, not a downloaded pack.
+          +constexpr const char* RecoveryFile = "recovery.selection";
+          +Info installedInfo(const std::string& root, std::string* diagnostic = nullptr,
+          +                   bool* recoveryPresent = nullptr);
+          +// Strict validation of the newest retained revision below the current one.
+          +// Ignores the local selection, never creates/deletes files.
+          +Info previousInfo(const std::string& root, uint64_t current, std::string& diagnostic);
+           class Reader {
+           public:
+               // Deferred identity mode retains hash/schema/integrity/row shape checks;
+          @@ -39,6 +45,7 @@ public:
+               bool available() const;
+               const Info& info() const;
+               const std::string& diagnostic() const;
+          +    bool recoveryPresent() const;
+               // Missing description only, exact console/id/title/cover. All other fields,
+               // nonempty custom and bundled descriptions remain untouched.
+               bool fillMissing(Console console, CatalogRecord& record);
+          diff --git a/include/description_update.hpp b/include/description_update.hpp
+          index 1dda7ba..420b9fb 100644
+          --- a/include/description_update.hpp
+          +++ b/include/description_update.hpp
+          @@ -60,6 +60,13 @@ private:
+           // an exclusive lease. Native path APIs cannot defeat malicious same-user swaps.
+           // No universal power-loss guarantee. After marker commit sync is best effort:
+           // returns success with no cancellation/rollback; prior markers never altered.
+          +// UI-owner: call only with a strictly validated retained revision returned by
+          +// previousInfo; rechecks immutable pack and marker bytes before committing a
+          +// small no-replace selection. Does not copy or modify either retained file.
+          +bool selectRecovery(const std::string& root, const Info&, std::string& error);
+          +// Explicitly return to normal newest-valid selection. Only removes the fixed
+          +// regular selection file; never removes a pack, marker or unknown scratch.
+          +bool clearRecovery(const std::string& root, std::string& error);
+           bool publishPack(const std::string& root, const Manifest&,
+                            const std::string& stagedPath, std::string& error);
+           } }
+          diff --git a/include/model.hpp b/include/model.hpp
+          index 963f624..930a6b7 100644
+          --- a/include/model.hpp
+          +++ b/include/model.hpp
+          @@ -94,6 +94,7 @@ public:
+               std::string catalogWarning;
+               // UI-owner snapshot from the same existing enrichment pass; no second SQLite scan at startup.
+               uint64_t activeDescriptionRevision = 0;
+          +    bool activeDescriptionRecovery = false;
+               std::string activeDescriptionDiagnostic;
+           
+               explicit Library(std::string rootPath);
+          diff --git a/include/version.hpp b/include/version.hpp
+          index 8051713..e448144 100644
+          --- a/include/version.hpp
+          +++ b/include/version.hpp
+          @@ -1,5 +1,5 @@
+           #pragma once
+          -// Private v1.26 Alpha A1 database capacity test; do not publish as stable.
+          +// Unpublished v1.26 Alpha A2 description recovery test; do not publish as stable.
+           // Used directly by the UI and parsed by packaging/verification scripts.
+           #define RV_VERSION "1.26"
+           #define RV_APP_VERSION "01.26"
+          diff --git a/src/description_pack.cpp b/src/description_pack.cpp
+          index 0747090..5005801 100644
+          --- a/src/description_pack.cpp
+          +++ b/src/description_pack.cpp
+          @@ -474,12 +474,33 @@ bool list(const std::string& path, std::vector<std::string>& names, std::string&
+               if (!ok) return fail(error, "Description update directory exceeds 128 entries or cannot be read safely.");
+               return true;
+           }
+          -Info discover(const std::string& root, std::string& diagnostic, struct stat* validated = nullptr, bool verifyIdentities = true) {
+          +// Only a bounded, exact committed marker name is accepted. A malformed or
+          +// missing target cannot prevent normal validated fallback to the newest pack.
+          +std::string recoveryTarget(const std::string& dir) {
+          +    StableFile file;
+          +    if (!file.open(join(dir, RecoveryFile), 1, MaxMarkerBytes)) return {};
+          +    std::array<char, MaxMarkerBytes + 1> bytes{};
+          +    const size_t n = size_t(file.before.st_size);
+          +    const bool read = std::fread(bytes.data(), 1, n, file.file) == n &&
+          +        std::fgetc(file.file) == EOF && !std::ferror(file.file);
+          +    if (!file.finish() || !read || bytes[n-1] != '\n') return {};
+          +    const std::string name(bytes.data(), n-1);
+          +    Info i;
+          +    return markerName(name, i) ? name : std::string{};
+          +}
+          +Info discover(const std::string& root, std::string& diagnostic, struct stat* validated = nullptr,
+          +              bool verifyIdentities = true, bool* recoveryPresent = nullptr,
+          +              uint64_t beforeRevision = 0) {
+               diagnostic.clear();
+          +    if (recoveryPresent) *recoveryPresent = false;
+               const std::string dir = join(root, "description-updates");
+               if (!pathSafe(dir)) { fail(diagnostic, "Description update root exceeds path bounds."); return {}; }
+               std::vector<std::string> names;
+               if (!list(dir, names, diagnostic)) return {};
+          +    const bool selected = !beforeRevision && std::find(names.begin(), names.end(), RecoveryFile) != names.end();
+          +    if (recoveryPresent) *recoveryPresent = selected;
+          +    const std::string preferred = selected ? recoveryTarget(dir) : std::string{};
+          +    if (selected && preferred.empty()) diagnostic = "Invalid recovery selection; using normal verified fallback.";
+               std::vector<Info> candidates;
+               std::map<uint64_t, std::set<std::string>> revisions;
+               for (const auto& name : names) {
+          @@ -500,14 +521,28 @@ Info discover(const std::string& root, std::string& diagnostic, struct stat* val
+                   if (revision.second.size() > 1) conflicts.insert(revision.first);
+               }
+               if (!conflicts.empty()) diagnostic = "Conflicting description hashes for the same revision were refused.";
+          -    if (candidates.empty()) return {};
+          +    if (candidates.empty()) {
+          +        if (selected) diagnostic = "Recovery selection has no retained committed pack.";
+          +        return {};
+          +    }
+               std::sort(candidates.begin(), candidates.end(), [](const Info& a, const Info& b) { return a.revision > b.revision; });
+               // Equal root-derived/packaged paths disable Catalog's external override and
+               // its supplement. This is always the immutable app0 canonical catalogue.
+               Catalog canonical("app0:", PackagedCatalog);
+               if (!canonical.available()) { diagnostic = "Canonical packaged catalogue unavailable; no description update activated."; return {}; }
+          +    if (selected && !preferred.empty()) {
+          +        for (const auto& candidate : candidates) {
+          +            const auto name = "pack-" + std::to_string(candidate.revision) + "-" + candidate.sha256 + ".active";
+          +            if (name != preferred || conflicts.count(candidate.revision)) continue;
+          +            std::string error;
+          +            // A user-selected recovery target is always fully validated.
+          +            if (validate(candidate.path, candidate, canonical, error, validated, true)) return candidate;
+          +            break;
+          +        }
+          +        diagnostic = "Recovery target unavailable or invalid; using normal verified fallback.";
+          +    }
+               for (const auto& candidate : candidates) {
+          -        if (conflicts.count(candidate.revision)) continue;
+          +        if (conflicts.count(candidate.revision) || (beforeRevision && candidate.revision >= beforeRevision)) continue;
+                   std::string error;
+                   if (validate(candidate.path, candidate, canonical, error, validated, verifyIdentities)) return candidate;
+                   diagnostic = "Ignored invalid description revision " + std::to_string(candidate.revision) + ": " + error;
+          @@ -519,27 +554,32 @@ Info discover(const std::string& root, std::string& diagnostic, struct stat* val
+           bool validatePack(const std::string& file, const Info& expected, Catalog& canonical, std::string& error) {
+               return validate(file, expected, canonical, error);
+           }
+          -Info installedInfo(const std::string& root, std::string* diagnostic) {
+          +Info installedInfo(const std::string& root, std::string* diagnostic, bool* recoveryPresent) {
+               std::string error;
+          -    Info result = discover(root, error);
+          +    Info result = discover(root, error, nullptr, true, recoveryPresent);
+               if (diagnostic) *diagnostic = error;
+               return result;
+           }
+          +Info previousInfo(const std::string& root, uint64_t current, std::string& diagnostic) {
+          +    if (!current) { diagnostic = "No active downloaded description pack."; return {}; }
+          +    return discover(root, diagnostic, nullptr, true, nullptr, current);
+          +}
+           struct Reader::Impl {
+               Info selected;
+               std::string warning;
+               struct stat validated{};
+          -    bool deferredIdentityChecks = false;
+          +    bool deferredIdentityChecks = false, recovery = false;
+               std::unique_ptr<Catalog> canonical;
+           };
+           Reader::Reader(const std::string& root, bool deferredIdentityChecks) : impl_(new Impl) {
+               impl_->deferredIdentityChecks = deferredIdentityChecks;
+          -    impl_->selected = discover(root, impl_->warning, &impl_->validated, !deferredIdentityChecks);
+          +    impl_->selected = discover(root, impl_->warning, &impl_->validated, !deferredIdentityChecks, &impl_->recovery);
+           }
+           Reader::~Reader() = default;
+           bool Reader::available() const { return impl_->selected.revision != 0; }
+           const Info& Reader::info() const { return impl_->selected; }
+           const std::string& Reader::diagnostic() const { return impl_->warning; }
+          +bool Reader::recoveryPresent() const { return impl_->recovery; }
+           bool Reader::fillMissing(Console console, CatalogRecord& record) {
+               if (!available() || !record.description.empty() || !validConsole(console) || !Catalog::safeId(record.id) ||
+                   record.title.empty() || record.title.size() > 512 || record.cover.size() > 1023 ||
+          diff --git a/src/description_ui.inc b/src/description_ui.inc
+          index 6cd2c9c..1d02e9f 100644
+          --- a/src/description_ui.inc
+          +++ b/src/description_ui.inc
+          @@ -40,13 +40,17 @@
+               bool databaseHandled=true,databaseApplying=false,databaseApplyQueued=false;
+               std::string databaseError,databaseResult;
+               float databaseScroll=0;
+          -    bool databaseBusy() const {return !databaseHandled||databaseApplying||databaseApplyQueued;}
+          +    bool databaseRecovery=false, databaseRecoveryQueued=false;
+          +    descriptions::Info databaseRecoveryTarget;
+          +    bool databaseBusy() const {return !databaseHandled||databaseApplying||databaseApplyQueued||databaseRecoveryQueued;}
+               bool databaseOwnScreen() const {return screen==Screen::DatabaseUpdates||databaseBusy()||coverUpdatesOwnScreen();}
+               bool databaseConflict() const {return translationUpdatesOwnScreen()||coverUpdatesOwnScreen()||updatesOwnScreen()||onlineBusy()||workPurpose!=WorkPurpose::None||mediaWork.status().running||transferSession;}
+               void databaseCheck() {
+                   if(databaseBusy()||databaseConflict()){notice(updateBusyNotice());return;}
+                   databaseError.clear();databaseResult.clear();databaseScroll=0;
+          -        databaseInstalled=descriptions::installedInfo(lib.root,&databaseError);
+          +        joinCoverWorker();
+          +        databaseInstalled=descriptions::installedInfo(lib.root,&databaseError,&databaseRecovery);
+          +        if(databaseRecovery){databaseState={};return;}
+                   if(databaseWork.startCheck(lib.root,RV_VERSION,databaseInstalled.revision)){databaseHandled=false;databaseState=databaseWork.status();}
+                   else {databaseState=databaseWork.status();databaseError=databaseState.error;}
+               }
+          @@ -56,7 +60,7 @@
+                   if(!databaseBusy()&&databaseState.phase!=descriptions::Phase::Ready)databaseCheck();
+               }
+               void databaseBack() {
+          -        if(databaseApplying||databaseApplyQueued)return;
+          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return;
+                   if(!databaseHandled){databaseWork.cancel();return;}
+                   screen=Screen::SettingsItems;settingRow=UpdateDatabase;
+               }
+          @@ -71,8 +75,9 @@
+                   databaseApplyQueued=true;databaseResult.clear();databaseError.clear();
+               }
+               void databaseAction() {
+          -        if(databaseApplying||databaseApplyQueued)return;
+          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return;
+                   if(!databaseHandled){databaseWork.cancel();return;}
+          +        if(databaseRecovery){databaseRecoveryPrompt();return;}
+                   if(databaseState.phase==descriptions::Phase::Available){
+                       openModal(Action::ConfirmDatabaseDownload,updateLocal("Download descriptions?","Beschreibungen herunterladen?","¿Descargar descripciones?"),
+                           updateLocal("Revision ","Revision ","Revisión ")+std::to_string(databaseState.manifest.pack.revision)+" / "+bytes(databaseState.manifest.pack.bytes)+"\n"+
+          @@ -86,7 +91,50 @@
+                   }
+                   databaseCheck();
+               }
+          +    void databaseRecoveryPrompt() {
+          +        if(screen!=Screen::DatabaseUpdates)return;
+          +        if(databaseBusy()||databaseConflict()||databaseState.phase==descriptions::Phase::Ready){notice(updateLocal("Finish or cancel the current check/download first.","Laufende Prüfung/Download zuerst abschließen oder abbrechen.","Termina o cancela la comprobación/descarga primero."));return;}
+          +        joinCoverWorker();
+          +        databaseInstalled=descriptions::installedInfo(lib.root,&databaseError,&databaseRecovery);
+          +        databaseRecoveryTarget={};
+          +        if(!databaseRecovery){
+          +            std::string error;
+          +            databaseRecoveryTarget=descriptions::previousInfo(lib.root,databaseInstalled.revision,error);
+          +            if(!databaseRecoveryTarget.revision){
+          +                databaseResult=updateLocal("No older verified description pack is retained.","Kein älteres geprüftes Beschreibungspaket vorhanden.","No se conserva un paquete anterior verificado.");
+          +                if(!error.empty())databaseError=error;
+          +                return;
+          +            }
+          +        }
+          +        const auto title=databaseRecovery?updateLocal("Resume newest verified pack?","Neuestes geprüftes Paket nutzen?","¿Usar el paquete verificado más reciente?"):updateLocal("Restore previous description pack?","Vorheriges Beschreibungspaket nutzen?","¿Restaurar paquete anterior?");
+          +        const auto body=databaseRecovery?updateLocal("Resume normal selection and description updates. All retained packs and personal text stay unchanged.","Normale Auswahl und Updates fortsetzen. Pakete und eigene Texte bleiben erhalten.","Reanuda selección y actualizaciones normales. Conserva paquetes y textos personales."):
+          +            updateLocal("Restore retained revision ","Gespeicherte Revision ","Restaurar revisión ")+std::to_string(databaseRecoveryTarget.revision)+updateLocal(". Description updates pause until you resume. No ROMs, saves or other packs are deleted.",". Beschreibungsupdates pausieren bis zur Fortsetzung. Keine ROMs, Saves oder anderen Pakete werden gelöscht.",". Pausa actualizaciones hasta reanudar. No borra ROMs, partidas ni otros paquetes.");
+          +        openModal(Action::ConfirmDescriptionRecovery,title,body,{tr("back"),updateLocal("Confirm","Bestätigen","Confirmar")});
+          +    }
+          +    void confirmDescriptionRecovery() {
+          +        if(screen==Screen::DatabaseUpdates&&!databaseBusy()&&!databaseConflict())databaseRecoveryQueued=true;
+          +    }
+               void pollDatabaseUpdates() {
+          +        if(databaseRecoveryQueued){
+          +            databaseRecoveryQueued=false;databaseApplying=true;joinCoverWorker();
+          +            const bool resuming=databaseRecovery;
+          +            std::string error;
+          +            bool okay=resuming?descriptions::clearRecovery(lib.root,error):descriptions::selectRecovery(lib.root,databaseRecoveryTarget,error);
+          +            databaseError.clear();databaseResult.clear();databaseScroll=0;
+          +            if(okay){
+          +                // Same owner refresh as a normal update. No ROM rescan, no worker SQLite.
+          +                clearTextures();lib.refreshMetadata(false);translationCache.clear();
+          +                const bool saved=lib.saveCache();rebuild(false);
+          +                databaseInstalled=descriptions::installedInfo(lib.root,&databaseError,&databaseRecovery);
+          +                databaseState={};
+          +                if(!resuming&&(databaseInstalled.revision!=databaseRecoveryTarget.revision||databaseInstalled.sha256!=databaseRecoveryTarget.sha256))
+          +                    databaseError="Recovery target could not be activated; verified fallback used.";
+          +                else databaseResult=resuming?updateLocal("Normal description updates resumed.","Normale Beschreibungsupdates fortgesetzt.","Actualizaciones de descripciones reanudadas."):
+          +                    updateLocal("Previous description pack active; updates paused.","Vorheriges Beschreibungspaket aktiv; Updates pausiert.","Paquete anterior activo; actualizaciones pausadas.");
+          +                if(!saved)databaseResult+=" "+tr("save_failed");
+          +            }else databaseError=error;
+          +            databaseApplying=false;return;
+          +        }
+                   if(databaseApplyQueued){
+                       databaseApplyQueued=false;databaseApplying=true;joinCoverWorker();
+                       std::string error;
+          @@ -113,7 +161,8 @@
+               }
+               void finishDatabaseUpdates() {databaseWork.cancel();databaseWork.finish();}
+               std::string databasePhase() const {
+          -        if(databaseApplying||databaseApplyQueued)return updateLocal("Validating and applying on the library owner...","Prüfen und Anwenden in der Bibliothek...","Verificando y aplicando en la biblioteca...");
+          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return updateLocal("Validating and applying on the library owner...","Prüfen und Anwenden in der Bibliothek...","Verificando y aplicando en la biblioteca...");
+          +        if(databaseRecovery)return updateLocal("Recovery mode - description updates paused","Wiederherstellung - Beschreibungsupdates pausiert","Recuperación - actualizaciones en pausa");
+                   using P=descriptions::Phase;
+                   switch(databaseState.phase){
+                   case P::Checking:return updateLocal("Checking description feed...","Beschreibungsfeed wird geprüft...","Buscando datos de descripciones...");
+          @@ -127,7 +176,8 @@
+                   }
+               }
+               std::string databaseButton() const {
+          -        if(databaseApplying||databaseApplyQueued)return updateLocal("Applying - please wait","Wird angewendet - bitte warten","Aplicando - espera");
+          +        if(databaseApplying||databaseApplyQueued||databaseRecoveryQueued)return updateLocal("Applying - please wait","Wird angewendet - bitte warten","Aplicando - espera");
+          +        if(databaseRecovery)return updateLocal("Resume newest verified pack","Neuestes geprüftes Paket nutzen","Usar paquete verificado más reciente");
+                   if(!databaseHandled)return updateLocal("Cancel download/check","Download/Prüfung abbrechen","Cancelar descarga/comprobación");
+                   if(databaseState.phase==descriptions::Phase::Available)return updateLocal("Download descriptions","Beschreibungen herunterladen","Descargar descripciones");
+                   if(databaseState.phase==descriptions::Phase::Ready)return updateLocal("Validate & apply descriptions","Beschreibungen prüfen & anwenden","Verificar y aplicar descripciones");
+          @@ -145,7 +195,7 @@
+                   std::string body=databaseError.empty()?"":updateLocal("Error: ","Fehler: ","Error: ")+databaseError+"\n\n";
+                   if(!databaseResult.empty())body+=databaseResult+"\n\n";
+                   if(!databaseState.manifest.changelog.empty())body+=databaseState.manifest.changelog+"\n\n";
+          -        body+=updateLocal("This private build does not publish a feed or include newly acquired descriptions. A missing feed is not a successful update check. Compatible data updates will not require another VPK once this feature is released. Previous committed packs are retained; interrupted or unknown files are not automatically erased.","Dieser private Build veröffentlicht keinen Feed und enthält keine neu erworbenen Beschreibungen. Fehlender Feed ist keine erfolgreiche Prüfung. Nach Freigabe benötigen kompatible Datenupdates keine neue VPK. Alte Pakete bleiben; unbekannte/unterbrochene Dateien werden nicht automatisch gelöscht.","Esta compilación privada no publica datos ni incluye descripciones nuevas adquiridas. Un feed ausente no es una comprobación exitosa. Después, datos compatibles no requerirán otra VPK. Conserva paquetes previos; no borra archivos desconocidos/interrumpidos.");
+          +        body+=updateLocal("Triangle: Description recovery. Restore an older retained, verified pack or resume the newest valid pack. Recovery works offline and pauses description updates. No pack or personal data is erased.","Dreieck: Beschreibungen wiederherstellen. Älteres geprüftes Paket wählen oder neuestes gültiges Paket nutzen. Offline möglich; Beschreibungsupdates pausieren. Keine Pakete oder persönlichen Daten werden gelöscht.","Triángulo: recuperar descripciones. Restaura un paquete anterior verificado o vuelve al más reciente válido. Funciona sin conexión; pausa actualizaciones. No borra paquetes ni datos personales.");
+                   prepareUpdateText(body);const float step=size(16)+8,maximum=help::maxScroll(updateLines.size(),step,UpdateTextBottom-UpdateTextTop-8);
+                   databaseScroll=std::clamp(databaseScroll,0.0f,maximum);vita2d_enable_clipping();vita2d_set_clip_rectangle(40,int(UpdateTextTop),920,int(UpdateTextBottom));
+                   const int first=std::max(0,int(databaseScroll/step)-1),last=std::min(int(updateLines.size()),first+int((UpdateTextBottom-UpdateTextTop)/step)+4);
+          @@ -153,16 +203,18 @@
+                   rounded(40,439,880,46,9,accent);updateFitText(55,469,"X  "+databaseButton(),17,color(255,255,255),850);
+                   vita2d_draw_rectangle(0,497,W,47,bg());rounded(28,502,270,35,7,panel());text(39,525,localHelp(help::BackLabel),12,ink(),248);
+                   rounded(310,502,120,35,7,panel());text(322,525,localHelp(help::UpLabel),12,cyan,96);rounded(442,502,120,35,7,panel());text(454,525,localHelp(help::DownLabel),12,cyan,96);
+          -        text(580,525,updateLocal("Up/Down / stick / drag: notes","Oben/Unten / Stick / Ziehen: Text","Arriba/Abajo / stick / arrastrar"),11,muted(),350);
+          +        rounded(574,502,346,35,7,panel());
+          +        updateFitText(585,525,updateLocal("△  Description recovery","△  Beschreibungen wiederherstellen","△  Recuperar descripciones"),12,cyan,324);
+               }
+               bool databaseUpdatesInput(unsigned pressed,unsigned nav,SceCtrlData& pad) {
+                   if(screen!=Screen::DatabaseUpdates){if(databaseBusy()){screen=Screen::DatabaseUpdates;return true;}return false;}
+                   if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START)){databaseBack();return true;}
+          +        if(pressed&SCE_CTRL_TRIANGLE){databaseRecoveryPrompt();return true;}
+                   if(nav&SCE_CTRL_UP)databaseScroll-=size(16)+8;if(nav&SCE_CTRL_DOWN)databaseScroll+=size(16)+8;
+                   if(nav&SCE_CTRL_LTRIGGER)databaseScroll-=150;if(nav&SCE_CTRL_RTRIGGER)databaseScroll+=150;
+                   if(pad.ly<70)databaseScroll-=4;if(pad.ly>185)databaseScroll+=4;if(pressed&SCE_CTRL_CROSS)databaseAction();return true;
+               }
+               bool databaseUpdatesTouch(float x,float y) {
+                   if(screen!=Screen::DatabaseUpdates)return false;
+          -        if(x>=40&&x<920&&y>=439&&y<485)databaseAction();else if(y>=502&&y<537){if(x>=28&&x<298)databaseBack();else if(x>=310&&x<430)databaseScroll-=150;else if(x>=442&&x<562)databaseScroll+=150;}return true;
+          +        if(x>=40&&x<920&&y>=439&&y<485)databaseAction();else if(y>=502&&y<537){if(x>=28&&x<298)databaseBack();else if(x>=310&&x<430)databaseScroll-=150;else if(x>=442&&x<562)databaseScroll+=150;else if(x>=574&&x<920)databaseRecoveryPrompt();}return true;
+               }
+          diff --git a/src/description_update.cpp b/src/description_update.cpp
+          index 51ed5e3..826abd2 100644
+          --- a/src/description_update.cpp
+          +++ b/src/description_update.cpp
+          @@ -276,7 +276,7 @@ struct Dir {
+           #endif
+                   return true;
+               }
+          -    bool scan(uint64_t revision, const std::string& hash, std::string& e) const {
+          +    bool scan(uint64_t revision, const std::string& hash, std::string& e, unsigned reserve=0) const {
+                   std::vector<std::string> names;
+           #ifdef __vita__
+                   const int f=sceIoDopen(path.c_str()); if(f < 0) return fail(e,ioError("Cannot scan description directory",path,f));
+          @@ -303,7 +303,7 @@ struct Dir {
+                   const int n=errno; const int c=closedir(d);
+                   if(n || c < 0) return fail(e,"Description directory scan failed; all entries retained");
+           #endif
+          -        if(names.size() > ScanLimit) return fail(e,"Description directory exceeds 128 entries; no automatic pruning");
+          +        if(names.size() + reserve > ScanLimit) return fail(e,"Description directory exceeds 128 entries; no automatic pruning");
+                   const auto prefix="pack-"+std::to_string(revision)+"-";
+                   for(const auto& name:names) {
+                       if(name.compare(0,prefix.size(),prefix) != 0) continue;
+          @@ -533,7 +533,7 @@ struct Work::Impl {
+                   File file(dir);
+                   try {
+                       if(!dir.open(root,true,e)) { complete(Phase::Error,e); return; }
+          -            if(!freeSpace(dir,m.pack.bytes,e) || !dir.scan(m.pack.revision,m.pack.sha256,e) || !createScratch(file,".part",e)) { complete(Phase::Error,e); return; }
+          +            if(!dir.absent(RecoveryFile,e) || !freeSpace(dir,m.pack.bytes,e) || !dir.scan(m.pack.revision,m.pack.sha256,e) || !createScratch(file,".part",e)) { complete(Phase::Error,e); return; }
+                       Sha sha; if(!sha.start()) { file.clean(); complete(Phase::Error,"Cannot initialize description SHA-256"); return; }
+                       uint64_t bytes=0;
+                       online::StreamRequest req; req.url=m.url; req.maxBytes=m.pack.bytes; req.allowedHosts=AssetHosts;
+          @@ -574,7 +574,7 @@ bool Work::startCheck(const std::string& root, const std::string& app, uint64_t
+               auto& p=*impl_; if(p.worker.needsJoin()) return false;
+               std::string e; unsigned v=0; Dir dir;
+               if(!version(app,v) || v < 124 || installed > MaxRevision) return p.reject("Invalid running description app version or installed revision");
+          -    if(!dir.open(root,true,e)) return p.reject(e);
+          +    if(!dir.open(root,true,e) || !dir.absent(RecoveryFile,e)) return p.reject(e);
+               { Lock lock(p.mutex); p.state={}; p.state.running=true; p.state.phase=Phase::Checking; p.available=false; p.checked={}; p.checkedRoot.clear(); p.staged.reset(); }
+               p.stop=false;
+               if(!p.worker.start([&p,root,app,installed]{p.check(root,app,installed);},e)) { p.complete(Phase::Error,e); return false; }
+          @@ -601,6 +601,46 @@ void Work::finish() {
+           Status Work::status() const { Lock lock(impl_->mutex); return impl_->state; }
+           bool Work::active() const { return status().running; }
+           
+          +bool selectRecovery(const std::string& root, const Info& i, std::string& e) {
+          +    e.clear();
+          +    try {
+          +        if(!i.revision || i.revision > MaxRevision || !hex(i.sha256) || i.bytes < 100 || i.bytes > MaxPackBytes ||
+          +           !i.descriptionCount || i.descriptionCount > MaxDescriptionRows) return fail(e,"Invalid retained description identity");
+          +        Dir dir; if(!dir.open(root,false,e)) return false;
+          +        Lease lease(dir); if(!lease.acquire(e)) return false;
+          +        const auto base="pack-"+std::to_string(i.revision)+"-"+i.sha256;
+          +        const auto pack=base+".sqlite", marker=base+".active";
+          +        if(i.path != dir.path+"/"+pack || !dir.scan(i.revision,i.sha256,e,2) || !dir.absent(RecoveryFile,e))
+          +            return fail(e,e.empty()?"Invalid recovery target path":e);
+          +        const auto markerBytes="RV-DESCRIPTION-ACTIVE-1\n"+std::to_string(i.revision)+"\n"+i.sha256+"\n"+std::to_string(i.bytes)+"\n"+std::to_string(i.descriptionCount)+"\n";
+          +        Info markerInfo; markerInfo.bytes=markerBytes.size();
+          +        Sha sha; if(!sha.start() || !sha.add(reinterpret_cast<const uint8_t*>(markerBytes.data()),markerBytes.size()) || !sha.finish(markerInfo.sha256)) return fail(e,"Cannot hash retained marker");
+          +        Stat verified{}, markerStat{};
+          +        if(!verify(dir,pack,i,nullptr,verified,e) || !verify(dir,marker,markerInfo,nullptr,markerStat,e)) return false;
+          +        const auto selection=marker+"\n";
+          +        File prepared(dir);
+          +        if(!createScratch(prepared,".recovery.part",e)) return false;
+          +        if(!prepared.write(selection.data(),selection.size(),e) || !prepared.seal(e)) { prepared.clean(); return false; }
+          +        Stat exact{};
+          +        if(!dir.still(e) || dir.stat(prepared.name,exact)<0 || !unchanged(prepared.owner,exact) || !dir.sync() || !dir.moveNew(prepared.name,RecoveryFile,e)) {
+          +            prepared.clean(); if(e.empty()) e="Recovery selection could not be committed"; return false;
+          +        }
+          +        prepared.owned=false; (void)dir.sync(); e.clear(); return true;
+          +    } catch(...) { return fail(e,"Recovery selection failed; retained packs unchanged"); }
+          +}
+          +bool clearRecovery(const std::string& root, std::string& e) {
+          +    e.clear();
+          +    try {
+          +        Dir dir; if(!dir.open(root,false,e)) return false;
+          +        Lease lease(dir); if(!lease.acquire(e)) return false;
+          +        Stat before{}, after{};
+          +        if(dir.stat(RecoveryFile,before)<0 || !regular(before) || !dir.still(e) ||
+          +           dir.stat(RecoveryFile,after)<0 || !unchanged(before,after)) return fail(e,"Recovery selection missing or unsafe; retained");
+          +        const int n=dir.remove(RecoveryFile);
+          +        if(n<0) return fail(e,ioError("Cannot clear recovery selection",dir.path+"/"+RecoveryFile,n));
+          +        (void)dir.sync(); e.clear(); return true;
+          +    } catch(...) { return fail(e,"Cannot clear recovery selection"); }
+          +}
+           bool publishPack(const std::string& root, const Manifest& m, const std::string& path, std::string& e) {
+               e.clear();
+               try {
+          @@ -613,7 +653,7 @@ bool publishPack(const std::string& root, const Manifest& m, const std::string&
+                   Lease lease(dir); if(!lease.acquire(e)) return false;
+                   const auto base="pack-"+std::to_string(m.pack.revision)+"-"+m.pack.sha256;
+                   const auto pack=base+".sqlite", marker=base+".active";
+          -        if(!dir.scan(m.pack.revision,m.pack.sha256,e) || !dir.absent(pack,e) || !dir.absent(marker,e)) return false;
+          +        if(!dir.absent(RecoveryFile,e) || !dir.scan(m.pack.revision,m.pack.sha256,e) || !dir.absent(pack,e) || !dir.absent(marker,e)) return false;
+                   Stat verified{};
+                   if(!verify(dir,staged->name,m.pack,&staged->owner,verified,e)) return false;
+                   const auto markerBytes="RV-DESCRIPTION-ACTIVE-1\n"+std::to_string(m.pack.revision)+"\n"+m.pack.sha256+"\n"+std::to_string(m.pack.bytes)+"\n"+std::to_string(m.pack.descriptionCount)+"\n";
+          diff --git a/src/main.cpp b/src/main.cpp
+          index 37be9fb..b8028c8 100644
+          --- a/src/main.cpp
+          +++ b/src/main.cpp
+          @@ -205,7 +205,7 @@ class App {
+               bool charging=false;
+               std::string localClock="--:--";
+               bool modal=false;
+          -    enum class Action {Notice,InfoReport,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply,ConfirmCoverIndexDownload,ConfirmCoverIndexApply,DescriptionLanguageChoice,ConfirmTranslationIndexDownload,ConfirmTranslationIndexApply};
+          +    enum class Action {Notice,InfoReport,StartupNews,StartupUpdate,Launch,Reset,RemoveList,LegalNotice,ReplaceCover,ReplaceRom,RestoreCover,CoverNoMatch,ConfirmDownload,ConfirmInstall,ConfirmRecovery,ConfirmProfilePassword,ConfirmProfileDelete,ConfirmProfileRemember,ConfirmDatabaseDownload,ConfirmDatabaseApply,ConfirmDescriptionRecovery,ConfirmCoverIndexDownload,ConfirmCoverIndexApply,DescriptionLanguageChoice,ConfirmTranslationIndexDownload,ConfirmTranslationIndexApply};
+               size_t removalIndex=0;
+               int removalTab=0;
+               Action modalAction=Action::Notice;
+          @@ -1604,6 +1604,7 @@ class App {
+                   if(action==Action::Launch && choice<count-1)launch(choice==0);
+                   else if(action==Action::ConfirmDatabaseDownload && choice==1)confirmDatabaseDownload();
+                   else if(action==Action::ConfirmDatabaseApply && choice==1)confirmDatabaseApply();
+          +        else if(action==Action::ConfirmDescriptionRecovery && choice==1)confirmDescriptionRecovery();
+                   else if(action==Action::ConfirmCoverIndexDownload&&choice==1)confirmCoverIndexDownload();
+                   else if(action==Action::ConfirmCoverIndexApply&&choice==1)confirmCoverIndexApply();
+                   else if(action==Action::ConfirmTranslationIndexDownload&&choice==1)confirmTranslationIndexDownload();
+          diff --git a/src/model.cpp b/src/model.cpp
+          index 43836cf..6a568cb 100644
+          --- a/src/model.cpp
+          +++ b/src/model.cpp
+          @@ -613,6 +613,7 @@ void Library::scan(std::function<void(float)> progress, bool refreshExistingMeta
+               offline::CatalogSupplement supplement;
+               descriptions::Reader descriptionPack(root, !resolveArtworkNow);
+               activeDescriptionRevision = descriptionPack.info().revision;
+          +    activeDescriptionRecovery = descriptionPack.recoveryPresent();
+               activeDescriptionDiagnostic = descriptionPack.diagnostic();
+               catalogWarning = catalog.diagnostic();
+               std::vector<Game> found;
+          @@ -1015,6 +1016,7 @@ void Library::refreshMetadata(bool resolveArtworkNow) {
+               offline::CatalogSupplement supplement;
+               descriptions::Reader descriptionPack(root, !resolveArtworkNow);
+               activeDescriptionRevision = descriptionPack.info().revision;
+          +    activeDescriptionRecovery = descriptionPack.recoveryPresent();
+               activeDescriptionDiagnostic = descriptionPack.diagnostic();
+               catalogWarning = catalog.diagnostic();
+               for (Game& game : games) {
+          diff --git a/src/startup_updates_ui.inc b/src/startup_updates_ui.inc
+          index b6bf260..6f933b0 100644
+          --- a/src/startup_updates_ui.inc
+          +++ b/src/startup_updates_ui.inc
+          @@ -72,7 +72,7 @@
+                   if(startupStage==StartupCheckStage::News&&!newsStarted&&startupCanCheck()){
+                       startupStage=StartupCheckStage::Data;
+                       // Use the already validated UI-owner snapshot; never call SQLite from a worker.
+          -            if(lib.activeDescriptionRevision||lib.activeDescriptionDiagnostic.empty())
+          +            if(!lib.activeDescriptionRecovery&&(lib.activeDescriptionRevision||lib.activeDescriptionDiagnostic.empty()))
+                           startupDataRunning=startupDataWork.startCheck(lib.root,RV_VERSION,lib.activeDescriptionRevision);
+                       if(!startupDataRunning){startupDataStatus=startupDataWork.status();startStartupApp();}
+                   }
+          @@ -83,7 +83,7 @@
+                           startupDataPending=startupDataResult==R::Available;}
+                   }
+                   // Show each available result as soon as the grid is free, even if the other check is pending.
+          -        if(startupDataPending&&startupDataStatus.manifest.pack.revision<=lib.activeDescriptionRevision)startupDataPending=false;
+          +        if(startupDataPending&&(lib.activeDescriptionRecovery||startupDataStatus.manifest.pack.revision<=lib.activeDescriptionRevision))startupDataPending=false;
+                   if(startupGridIdle()&&(startupDataPending||startupAppPending)){
+                       const bool app=startupAppPending;
+                       if(app)startupAppPending=false;else startupDataPending=false;
+          @@ -130,7 +130,7 @@
+                   using R=startup_updates::Result;
+                   auto state=[&](R r,bool running){return running?updateLocal("Checking...","Prüfung läuft...","Comprobando..."):r==R::Current?updateLocal("Up to date","Aktuell","Actualizado"):r==R::Available?updateLocal("Update available","Update verfügbar","Actualización disponible"):updateLocal("Not checked / unavailable","Nicht geprüft / nicht verfügbar","Sin comprobar / no disponible");};
+                   if(id==CheckUpdates)return std::string("v")+RV_VERSION+"  |  "+state(startupAppResult,startupAppRunning);
+          -        if(id==UpdateDatabase)return std::to_string(lib.activeDescriptionRevision)+"  |  "+state(startupDataResult,startupDataRunning);
+          +        if(id==UpdateDatabase)return std::to_string(lib.activeDescriptionRevision)+"  |  "+(lib.activeDescriptionRecovery?updateLocal("Recovery mode","Wiederherstellung","Recuperación"):state(startupDataResult,startupDataRunning));
+                   if(id==UpdateCovers)return std::to_string(coverReader?coverReader->info().revision:0)+"  |  "+state(startupCoverResult,startupCoverRunning);
+                   if(id==UpdateTranslations)return std::to_string(translationInstalled.revision)+"  |  "+state(startupTranslationResult,startupTranslationRunning);
+                   if(id==CheckNews)return newsStarted?"Checking...":newsStatus;
+          diff --git a/tests/description_pack_test.cpp b/tests/description_pack_test.cpp
+          index 2f5b538..b7ae016 100644
+          --- a/tests/description_pack_test.cpp
+          +++ b/tests/description_pack_test.cpp
+          @@ -360,6 +360,35 @@ void discovery(Fixture& f) {
+               CHECK(!Reader(f.base()).available());
+               fs::remove_all(f.directory()); CHECK(installedInfo(f.base()).revision == 0);
+           }
+          +void recoverySelection(Fixture& f, Catalog& cat) {
+          +    fs::create_directories(f.directory());
+          +    const auto old=f.build(12); f.commit(old);
+          +    Row changed; changed.description="New revision synthetic text.";
+          +    const auto newer=f.build(14,{changed}); f.commit(newer);
+          +    const auto selection=f.directory()+"/"+RecoveryFile;
+          +    std::string warning; bool selected=false;
+          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(!selected);
+          +    const auto previous=previousInfo(f.base(),14,warning); CHECK(previous.revision==12); CHECK(previous.sha256==old.sha256);
+          +    CHECK(!previousInfo(f.base(),12,warning).revision);
+          +    put(selection,fs::path(f.markerPath(old)).filename().string()+"\n");
+          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==12); CHECK(selected);
+          +    { Reader reader(f.base(),true); CHECK(reader.recoveryPresent()); CHECK(reader.info().revision==12);
+          +      auto record=canonical(cat); CHECK(reader.fillMissing(Console::NES,record)); CHECK(record.description==Row{}.description); }
+          +    CHECK(previousInfo(f.base(),14,warning).revision==12);
+          +    put(selection,"../../unsafe.active\n");
+          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(selected); CHECK(!warning.empty());
+          +    fs::remove(selection); fs::create_symlink(f.markerPath(old),selection);
+          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(selected); CHECK(!warning.empty());
+          +    fs::remove(selection);
+          +    put(selection,fs::path(f.markerPath(old)).filename().string()+"\n");
+          +    auto corrupted=get(old.path); corrupted.back()^=1; put(old.path,corrupted);
+          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(selected); CHECK(!warning.empty());
+          +    CHECK(!previousInfo(f.base(),14,warning).revision);
+          +    fs::remove(selection);
+          +    CHECK(installedInfo(f.base(),&warning,&selected).revision==14); CHECK(!selected);
+          +    CHECK(fs::exists(f.markerPath(old))); CHECK(fs::exists(f.markerPath(newer)));
+          +    fs::remove_all(f.directory());
+          +}
+           } // namespace
+           int main() {
+               try {
+          @@ -399,6 +428,7 @@ int main() {
+                   textAndAllRows(fixture, cat);
+                   schemaAndHeader(fixture, cat);
+                   discovery(fixture);
+          +        recoverySelection(fixture, cat);
+                   std::cout << "description pack: " << checks << " checks passed (synthetic host fixtures; no hardware qualification)\n";
+                   return 0;
+               } catch (const std::exception& error) {
+          diff --git a/tests/description_update_native_test.cpp b/tests/description_update_native_test.cpp
+          index b88c5f8..d8e983d 100644
+          --- a/tests/description_update_native_test.cpp
+          +++ b/tests/description_update_native_test.cpp
+          @@ -166,9 +166,29 @@ void boundaryFaults() {
+               begin(); p=stage(m); arm("rmdir",code(5),[](const auto& p,const auto&){return p==lease;});
+               ND_CHECK(desc::publishPack(root,m,p,e)); ND_CHECK(nodes.count(markerPath(m))); ND_CHECK(nodes.count(lease)); untouched(true);
+           }
+          +void recoveryOperations() {
+          +    begin(); const auto m=manifest(); auto p=stage(m); std::string e;
+          +    ND_CHECK(desc::publishPack(root,m,p,e)); auto info=m.pack; info.path=packPath(m);
+          +    const auto marker=nodes.at(markerPath(m)).bytes, data=nodes.at(packPath(m)).bytes;
+          +    const auto selected=updates+"/"+desc::RecoveryFile;
+          +    ND_CHECK(desc::selectRecovery(root,info,e));
+          +    ND_CHECK(nodes.at(selected).bytes=="pack-"+std::to_string(info.revision)+"-"+info.sha256+".active\n");
+          +    ND_CHECK(nodes.at(selected).mode==(SCE_S_IFREG|0606));
+          +    ND_CHECK(nodes.at(markerPath(m)).bytes==marker); ND_CHECK(nodes.at(packPath(m)).bytes==data);
+          +    ND_CHECK(!desc::selectRecovery(root,info,e));
+          +    ND_CHECK(desc::clearRecovery(root,e)); ND_CHECK(!nodes.count(selected));
+          +    ND_CHECK(nodes.at(markerPath(m)).bytes==marker); ND_CHECK(nodes.at(packPath(m)).bytes==data);
+          +    auto wrong=info; wrong.path=root+"/wrong.sqlite"; ND_CHECK(!desc::selectRecovery(root,wrong,e));
+          +    nodes[selected]={SCE_S_IFLNK|0606,"FOREIGN"}; ND_CHECK(!desc::clearRecovery(root,e)); ND_CHECK(nodes.at(selected).bytes=="FOREIGN"); nodes.erase(selected);
+          +    arm("rename",code(17),[&](const auto&,const auto& target){return target==selected;});
+          +    ND_CHECK(!desc::selectRecovery(root,info,e)); ND_CHECK(!nodes.count(selected)); clearFaults();
+          +    ND_CHECK(nodes.at(markerPath(m)).bytes==marker); ND_CHECK(nodes.at(packPath(m)).bytes==data);
+          +    nodes.at(packPath(m)).bytes[0]^=1; ND_CHECK(!desc::selectRecovery(root,info,e)); ND_CHECK(!nodes.count(selected));
+          +}
+          +
+           }
+           int main() {
+          -    try { successAndModes(); immutableAndOwnership(); missingErrorsAndCollisions(); storagePreflight(); boundaryFaults();
+          +    try { successAndModes(); immutableAndOwnership(); missingErrorsAndCollisions(); storagePreflight(); boundaryFaults(); recoveryOperations();
+                   std::cout<<"description_update_native_test: "<<model::checks<<" checks passed (actual native publisher branch; synthetic SDK model only)\n"; return 0;
+               } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
+           }
+          RV_ALPHA_A2_PATCH
+          echo '3e3d47f4765db5bc3dad32bee4d9924eba5ff1e50161feca2a55f6d30ef1ab93  ../evidence/alpha-a2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-a2.patch
+          git apply ../evidence/alpha-a2.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("1.26","01.26","RETROVLT1")'
+      - name: Install host test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config python3-pil python3-msgpack python3-requests libpng-dev libjpeg-dev zlib1g-dev libcairo2-dev libfreetype6-dev
+      - name: Build Alpha A2 host regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-alpha-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3 2>&1 | tee ../evidence/host-configure.log
+          cmake --build build-alpha-host --target description_pack_test description_update_test description_update_native_test cover_update_test translation_update_test catalog_test startup_performance_test --parallel 2 2>&1 | tee ../evidence/host-build.log
+          ctest --test-dir build-alpha-host -R '^(description_pack_test|description_update_test|description_update_native_test|cover_update_test|translation_update_test|catalog_test|startup_performance_test|startup_source_contract|helper_init_contract|browsing_source_contract)$' -V --output-on-failure --timeout 180 2>&1 | tee ../evidence/host-tests.log
+          grep -q '100% tests passed, 0 tests failed out of 10' ../evidence/host-tests.log
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/ui-syntax.log
+      - name: Install native build prerequisites and LLVM 21
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 libssl-dev libclang-18-dev ca-certificates gnupg pngquant libpng-dev libjpeg-dev libcairo2-dev libfreetype6-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          ln -s "$(command -v clang-format-21)" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W libclang-18-dev > evidence/llvm-packages.txt
+      - name: Install VitaSDK 2026.08
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Install Vita libraries and record toolchain
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+      - name: Install pinned Rust and cargo-vita
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+      - name: Build Nintendo DS helper from source
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+      - name: Compile native app and all remaining cores
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+      - name: Verify private native VPK and retain checksums
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
+          /usr/bin/python3 tools/verify_online_release.py build-vita-clean/RetroVault.vpk --build-dir build-vita-clean --nm "$VITASDK/bin/arm-vita-eabi-nm" --ds-helper build-ds/player_nds.self | tee ../evidence/online-verification.json
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-1.26-alphaA2.vpk
+          (cd ../output && sha256sum RetroVaultBeta-1.26-alphaA2.vpk > SHA256SUMS.txt)
+      - name: Upload unpublished test VPK (never publish a release)
+        if: ${{ inputs.build_native }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-alphaA2-private-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload Alpha A2 build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-1.26-alphaA2-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+          retention-days: 7
+          if-no-files-found: warn

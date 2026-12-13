@@ -284,6 +284,24 @@ jobs:
           echo 'c4250066862c489ca04354e5aaf434290ad6a0c98e398a8f5248a687fdbf1369  ../evidence/alpha-127-a53-pocket-database.patch' | sha256sum -c
           git apply --check ../evidence/alpha-127-a53-pocket-database.patch
           git apply ../evidence/alpha-127-a53-pocket-database.patch
+          # Reject unidentifiable RDB titles without aborting the reviewed catalog.
+          /usr/bin/python3 - <<'PYEMPTYKEY'
+          from pathlib import Path
+          p=Path('tools/build_pocket_catalog.py')
+          s=p.read_text(encoding='utf-8')
+          old="                title=display_title(rec['name']); key=canonical_key(rec)\n"
+          new="""                # The reviewed seed owns all identities. Unidentifiable upstream
+                          # rows cannot contribute safe aliases, hashes or artwork matches.
+                          if not normalize_name(rec['name']):
+                              unmatched[c].append(rec['name'])
+                              print(f"Skipping unidentifiable {c} upstream title: {rec['name']!r}")
+                              continue
+                          title=display_title(rec['name']); key=canonical_key(rec)
+          """
+          if s.count(old)!=1:
+              raise SystemExit('Unexpected Pocket catalog builder source; refusing ambiguous edit')
+          p.write_text(s.replace(old,new,1),encoding='utf-8')
+          PYEMPTYKEY
           sudo apt-get update
           sudo apt-get install -y python3-msgpack python3-pil
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"

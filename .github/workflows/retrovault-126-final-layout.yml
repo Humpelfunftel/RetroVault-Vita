@@ -35,14 +35,32 @@ jobs:
           ref: ${{ github.sha }}
           path: rv-ci
           persist-credentials: false
-          sparse-checkout: RetroVault-1.26-final-layout-patches.zip
+          sparse-checkout: |
+            /RetroVault-1.26-final-layout-patches.zip
+            /rv-ci/RetroVault-1.26-final-layout-patches.zip
           sparse-checkout-cone-mode: false
       - name: Download exact v1.25 baseline and apply cumulative Alpha A1 + A2 + B1 + B2 + C1 + C2 + Beta A + Beta B + Beta C + Beta D1 + Beta D2 + RC1 + RC2.1 + Final patches
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p evidence output
-          bundle=rv-ci/RetroVault-1.26-final-layout-patches.zip
+          bundle_name=RetroVault-1.26-final-layout-patches.zip
+          expected=9be10954697f87b53dc616efab5a1bdce2887b5afcb4da5470f7d93abb1351f8
+          bundle=''
+          for candidate in "rv-ci/$bundle_name" "rv-ci/rv-ci/$bundle_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\n' "$expected" "$candidate" | sha256sum -c; then
+                bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          if [[ -z "$bundle" ]]; then
+            echo "::error::No checksum-matching $bundle_name in the repository root or rv-ci folder at commit $GITHUB_SHA"
+            git -C rv-ci ls-tree -r --name-only HEAD | grep -iE 'final.*layout|patches\.zip' || true
+            exit 1
+          fi
+          echo "Using patch bundle: $bundle"
           printf '%s  %s\n' '9be10954697f87b53dc616efab5a1bdce2887b5afcb4da5470f7d93abb1351f8' "$bundle" | sha256sum -c | tee evidence/patch-bundle-check.txt
           unzip -tq "$bundle"
           unzip -q "$bundle" -d evidence

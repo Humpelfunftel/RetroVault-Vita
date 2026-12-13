@@ -197,6 +197,60 @@ jobs:
           echo '2a89486170da381e5bb6c738c3c14b4dc2b2df9ca11a559c517dc4dae2d0bc1e  ../evidence/alpha-127-a52-pocket.patch' | sha256sum -c
           git apply --check ../evidence/alpha-127-a52-pocket.patch
           git apply ../evidence/alpha-127-a52-pocket.patch
+      - name: Correct expanded console host-test fixtures
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > ../evidence/alpha-127-a52-console-fixtures-fix.patch <<'RVPOCKETFIX'
+          --- a/tests/description_pack_test.cpp
+          +++ b/tests/description_pack_test.cpp
+          @@ -18,7 +18,8 @@
+           // codes are the production ABI; no fake SQLite implementation is used.
+           namespace rv {
+           const char* consoleFolder(Console c) {
+          -    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md"};
+          +    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md", "ngp", "ngpc"};
+          +    static_assert(sizeof(names) / sizeof(names[0]) == ConsoleCount, "Update fixture for every console");
+               return validConsole(c) ? names[int(c)] : "";
+           }
+           }
+          @@ -392,6 +393,8 @@
+           } // namespace
+           int main() {
+               try {
+          +        CHECK(std::string(consoleFolder(Console::NGP)) == "ngp");
+          +        CHECK(std::string(consoleFolder(Console::NGPC)) == "ngpc");
+                   CHECK(sqlite3_threadsafe() == 0); // Must link the project's bundled SQLite.
+                   Fixture fixture;
+                   // Construct the large test fixture before the runtime Catalog establishes
+          --- a/tests/native_online_io_test.cpp
+          +++ b/tests/native_online_io_test.cpp
+          @@ -14,7 +14,8 @@
+           #endif
+           namespace rv {
+           const char* consoleFolder(Console c) {
+          -    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md"};
+          +    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md", "ngp", "ngpc"};
+          +    static_assert(sizeof(names) / sizeof(names[0]) == ConsoleCount, "Update fixture for every console");
+               return validConsole(c) ? names[static_cast<int>(c)] : "invalid";
+           }
+           #if defined(RV_NATIVE_CONTRACT_ART)
+          --- a/tests/native_online_worker_test.cpp
+          +++ b/tests/native_online_worker_test.cpp
+          @@ -9,7 +9,8 @@
+           
+           namespace rv {
+           const char* consoleFolder(Console c) {
+          -    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md"};
+          +    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md", "ngp", "ngpc"};
+          +    static_assert(sizeof(names) / sizeof(names[0]) == ConsoleCount, "Update fixture for every console");
+               return validConsole(c) ? names[static_cast<int>(c)] : "invalid";
+           }
+           namespace online { namespace tgdb {
+          RVPOCKETFIX
+          echo '71dc20332c04ecb05837e4b9caee9bc17bc29f41bfe933293d45480889e7d073  ../evidence/alpha-127-a52-console-fixtures-fix.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a52-console-fixtures-fix.patch
+          git apply ../evidence/alpha-127-a52-console-fixtures-fix.patch
       - name: Acquire and archive exact RACE core source (no prebuilt binaries)
         if: ${{ inputs.build_native }}
         working-directory: RetroVaultVita

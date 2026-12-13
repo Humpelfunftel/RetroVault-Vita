@@ -122,6 +122,31 @@ jobs:
           echo '4faabc65e2e02db1cfb0ac839126e72a4881a5b4f9d574dcf98c81438c70788d  ../evidence/alpha-127-a3.patch' | sha256sum -c
           git apply --check ../evidence/alpha-127-a3.patch
           git apply ../evidence/alpha-127-a3.patch
+          # Retain all cache assertions; align name/studio expectations with A3.
+          cat > ../evidence/alpha-127-a3-cache-test-fix.patch <<'RVA3FIX'
+          --- a/tests/rc1_cache_test.cpp
+          +++ b/tests/rc1_cache_test.cpp
+          @@ -53,7 +53,15 @@
+               Library loaded(temp);assert(loaded.loadCache(false));assert(loaded.games.size()==lib.games.size());
+               // Search across field separators, exact byte semantics, stable order and edits.
+               Filter f;f.search="EDITED\nsynthetic_0";assert(lib.filtered(f)==(count?std::vector<size_t>{0}:std::vector<size_t>{}));
+          -    f.search="developer";assert(lib.filtered(f).size()==size_t(count));
+          +    // A3 limits name search to title/filename; studio is a separate exact filter.
+          +    f.search="developer";assert(lib.filtered(f).empty());assert(loaded.filtered(f).empty());
+          +    f.search="studio";assert(lib.filtered(f).empty());assert(loaded.filtered(f).empty());
+          +    f.search.clear();f.studio="sTuDiO";
+          +    assert(lib.filtered(f).size()==size_t(count));assert(loaded.filtered(f)==lib.filtered(f));
+          +    f.studio="unknown";assert(lib.filtered(f).empty());assert(loaded.filtered(f).empty());
+          +    f.studio="Studio";f.search="EDITED\nsynthetic_0";
+          +    assert(lib.filtered(f)==(count?std::vector<size_t>{0}:std::vector<size_t>{}));
+          +    assert(loaded.filtered(f)==lib.filtered(f));
+               if(count){
+                   lib.games[0].description=std::string(1,char(0xff));assert(!lib.saveCache());assert(read(path)==original&&!fs::exists(path.string()+".tmp"));
+                   lib.games[0].description.assign(8*1024*1024,'x');assert(!lib.saveCache());assert(read(path)==original&&!fs::exists(path.string()+".tmp"));
+          RVA3FIX
+          echo '330ef53225d2b6fb4c649f3273f653fb3d5774561abf517c9b7324c798be3a0f  ../evidence/alpha-127-a3-cache-test-fix.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a3-cache-test-fix.patch
+          git apply ../evidence/alpha-127-a3-cache-test-fix.patch
           python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("1.27","01.27","RETROVLT1")'
       - name: Harden native build version-report pipelines against SIGPIPE
         working-directory: RetroVaultVita

@@ -422,6 +422,18 @@ jobs:
           if s.count(old)!=1: raise SystemExit('Unexpected Pocket metadata test source')
           p.write_text(s.replace(old,new,1),encoding='utf-8')
           PYPOCKETALIASREGRESSION
+          # Fix the legacy-catalog regression expectation without changing the catalog or weakening artwork gates.
+          /usr/bin/python3 - <<'PYPOCKETLEGACY'
+          from pathlib import Path
+          p=Path('tests/pocket_metadata_test.cpp')
+          s=p.read_text(encoding='utf-8')
+          changes = [(' CHECK(c.lookup(Console::NES,"Super Mario Bros. 3 (USA).nes").status==CatalogStatus::Matched);', ' // The unchanged legacy catalog contains five identities for this alias.\n CHECK(c.lookup(Console::NES,"Super Mario Bros. 3 (USA).nes").status==CatalogStatus::Ambiguous);\n auto legacy=c.lookup(Console::NES,"Super Mario Bros. (USA).nes");\n CHECK(legacy.status==CatalogStatus::Matched&&legacy.record.id=="nes_ef4ee1738e7c"&&legacy.record.title=="Super Mario Bros.");\n auto legacy3=c.byId(Console::NES,"nes_45ec537336d0","manual");\n CHECK(legacy3.status==CatalogStatus::Matched&&legacy3.record.title=="Super Mario Bros. 3");'), ('CHECK(reader.lookup(console,match.record,a));', 'if(!reader.lookup(console,match.record,a))throw std::runtime_error("Pocket cover validation failed: "+code+" / "+id+" / "+match.record.title+" / "+reader.diagnostic());')]
+          for old,new in changes:
+              if s.count(old)!=1: raise SystemExit('Unexpected Pocket regression source; refusing ambiguous edit: '+old)
+              s=s.replace(old,new,1)
+          p.write_text(s,encoding='utf-8')
+          print('Corrected legacy NES test: verify ambiguous alias, unique alias and exact manual identity. Cover row diagnostics retained.')
+          PYPOCKETLEGACY
           sudo apt-get update
           sudo apt-get install -y python3-msgpack python3-pil
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"

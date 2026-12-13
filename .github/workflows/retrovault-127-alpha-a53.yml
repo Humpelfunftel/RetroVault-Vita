@@ -302,6 +302,126 @@ jobs:
               raise SystemExit('Unexpected Pocket catalog builder source; refusing ambiguous edit')
           p.write_text(s.replace(old,new,1),encoding='utf-8')
           PYEMPTYKEY
+          # Reviewed regional and series-name matching for both Pocket consoles.
+          /usr/bin/python3 - <<'PYPOCKETALIASES'
+          from pathlib import Path
+          import csv, json, re
+          p=Path('tools/build_pocket_catalog.py')
+          s=p.read_text(encoding='utf-8')
+          def replace(old,new):
+              global s
+              if s.count(old)!=1: raise SystemExit('Unexpected Pocket builder: '+old[:100])
+              s=s.replace(old,new,1)
+          # Explicit series-name and regional-title crosswalks, not fuzzy matches.
+          extra={
+           ('ngp','Baseball Stars'):['Baseball Stars - Pocket Sports Series'],
+           ('ngp','King of Fighters R-1'):['King of Fighters R-1 - Pocket Fighting Series'],
+           ('ngp','Pocket Tennis'):['Pocket Tennis - Pocket Sports Series'],
+           ('ngp','Samurai Shodown!'):['Samurai Shodown! - Pocket Fighting Series'],
+           ('ngp',"Neo Geo Cup '98 Plus"):["NeoGeo Cup '98"],
+           ('ngpc','Baseball Stars Color'):['Baseball Stars Color - Pocket Sports Series'],
+           ('ngpc','Pocket Tennis Color'):['Pocket Tennis Color - Pocket Sports Series'],
+           ('ngpc','Densha de Go! 2'):['Densha de Go! 2 on Neo Geo Pocket'],
+           ('ngpc','Bikkuriman 2000 Viva! Pocket Festival'):['Bikkuriman 2000 - Viva! Pocket Festival!'],
+           ('ngpc','The Last Blade: Beyond the Destiny'):['Bakumatsu Rouman Tokubetsu Hen - Gekka no Kenshi - Tsuki ni Saku Hana, Chiri Yuku Hana'],
+          }
+          # Accept only known, non-semantic trailing region and language annotations.
+          regions={'usa','europe','japan','world','korea','australia','brazil','france','germany','spain','italy','canada','taiwan','china','uk','united kingdom','netherlands','argentina','asia','denmark','hong kong','mexico','norway','russia','sweden','brazil, portugal','brazil, spain','europe, asia','europe, australia','europe, brazil','japan, europe','japan, europe, brazil','japan, korea','japan, usa','japan, usa, brazil','usa, australia','usa, brazil','usa, europe','usa, europe, brazil','usa, europe, korea','usa, korea'}
+          langs=set('da de el en en-gb en-us es fi fr it ja ko nl no pl pt sv tr zh'.split())
+          def fold(t): return ' '.join(t.translate(str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')).split())
+          def base(t):
+              while True:
+                  m=re.search(r' \(([^()]*)\)$',t)
+                  if not m: return t
+                  tag=fold(m.group(1)); codes=tag.split(',')
+                  if tag not in regions and not (len(codes)<=12 and len(codes)==len(set(codes)) and all(x in langs for x in codes)): return t
+                  t=t[:m.start()]
+          # Generate an immutable, console-scoped native crosswalk from reviewed seed names.
+          # Include the upstream filename's documented substitutions as literal aliases.
+          subst=str.maketrans({k:'_' for k in '&*/:<>?\\|"'})
+          rows=list(csv.DictReader(Path('database/pocket-seed.tsv').open(encoding='utf-8',newline=''),delimiter='\t'))
+          owned={}; pairs={}
+          for row in rows:
+              c,t=row['console'],row['title']
+              names=[t,*row['aliases'].split(';'),*extra.get((c,t),[])]
+              for name in names:
+                  if not name.strip(): continue
+                  for alias in (base(name.strip()),base(name.strip()).translate(subst)):
+                      if not alias or any(x in alias for x in ('/','\\','%')): continue
+                      key=(c,fold(alias)); owned.setdefault(key,set()).add(t)
+                      pairs.setdefault((c,t),set()).add(alias)
+          reviewed={key:next(iter(ts)) for key,ts in owned.items() if len(ts)==1}
+          entries=[]
+          for (c,t),names in sorted(pairs.items()):
+              for name in sorted(names):
+                  if reviewed.get((c,fold(name)))==t:
+                      entries.append((c,t,name))
+          header='// Reviewed Pocket title/thumbnail aliases; generated before build.\n'
+          header+='\n'.join('  {Console::'+('NGP' if c=='ngp' else 'NGPC')+', '+json.dumps(fold(t),ensure_ascii=False)+', '+json.dumps(fold(a),ensure_ascii=False)+'},' for c,t,a in entries)+'\n'
+          Path('include/pocket_reviewed_aliases.inc').write_text(header,encoding='utf-8')
+          # Embed the reviewed map in the builder. Actual filenames still need Git blob,
+          # SHA-256, valid PNG pixels, bounded dimensions and unique console ownership.
+          helper='\nREVIEWED_ALIASES = '+repr(reviewed)+'\n'
+          helper+='REGIONS = '+repr(sorted(regions))+'\nLANGS = '+repr(sorted(langs))+'\n'
+          helper+='''
+          def reviewed_base(t):
+              while True:
+                  m=re.search(r' \\(([^()]*)\\)$',t)
+                  if not m: return t
+                  tag=m.group(1).lower(); codes=tag.split(',')
+                  if tag not in REGIONS and not (len(codes)<=12 and len(codes)==len(set(codes)) and all(x in LANGS for x in codes)): return t
+                  t=t[:m.start()]
+          def reviewed_fold(t):
+              return ' '.join(t.translate(str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')).split())
+          def reviewed_title(c,t):
+              return REVIEWED_ALIASES.get((c,reviewed_fold(reviewed_base(t))))
+          '''
+          replace('def build(seed, out, rdb=None, art=None):',helper+'\ndef build(seed, out, rdb=None, art=None):')
+          replace("    seed_ids=set(games)\n", "    seed_ids=set(games)\n    for (c,alias),title in REVIEWED_ALIASES.items():\n        owner=game_id(c,norm(title))\n        if owner in games and norm(alias): aliases[(c,norm(alias))].add(owner)\n")
+          # Keep previous empty-key guard. Recognized Pocket file extensions are removed
+          # by norm() before resolving RDB names and ROM-name fallbacks.
+          replace("                base=norm(title); matches=aliases.get((c,base),set())\n", "                base=norm(title); matches=aliases.get((c,base),set())\n                if not matches:\n                    reviewed=reviewed_title(c,title)\n                    if reviewed: matches={game_id(c,norm(reviewed))} & seed_ids\n")
+          replace("                if not re.fullmatch(re.escape(row[2])+r'(?: \\((?:USA|Europe|Japan|World|Japan, Europe|Japan, USA|USA, Europe)\\))*',candidate,re.I): continue\n", "                if reviewed_title(c,candidate)!=row[2]: continue\n")
+          p.write_text(s,encoding='utf-8')
+          q=Path('src/enrichment_index.cpp');cpp=q.read_text(encoding='utf-8')
+          old='''  return a == b || (a.size() > b.size() && a.compare(0, b.size(), b) == 0 &&
+                              regionSuffix(a.substr(b.size()), g.console));'''
+          new='''  if (a == b || (a.size() > b.size() && a.compare(0, b.size(), b) == 0 &&
+                           regionSuffix(a.substr(b.size()), g.console))) return true;
+            if (isPocket(g.console)) {
+              struct Alias { Console console; const char* canonical; const char* spelling; };
+              static constexpr Alias reviewed[] = {
+          #include "pocket_reviewed_aliases.inc"
+              };
+              for (const auto& entry : reviewed) {
+                if (entry.console != g.console || b != entry.canonical) continue;
+                const std::string alias(entry.spelling);
+                if (a == alias || (a.size() > alias.size() && a.compare(0, alias.size(), alias) == 0 &&
+                                   regionSuffix(a.substr(alias.size()), g.console))) return true;
+              }
+            }
+            return false;'''
+          if cpp.count(old)!=1: raise SystemExit('Unexpected native identity matcher')
+          q.write_text(cpp.replace(old,new,1),encoding='utf-8')
+          print('Prepared',len(entries),'explicit reviewed Pocket spellings; no fuzzy matching')
+          PYPOCKETALIASES
+          /usr/bin/python3 - <<'PYPOCKETALIASREGRESSION'
+          from pathlib import Path
+          p=Path('tests/pocket_metadata_test.cpp')
+          s=p.read_text(encoding='utf-8')
+          old=' Game g;g.console=Console::NGPC;'
+          new=''' Game alias;alias.console=Console::NGP;alias.filename="Pocket Tennis - Pocket Sports Series (Japan, Europe) (En,Ja).ngp";
+           CHECK(enrichment::matchesOriginal(alias,"Pocket Tennis"));
+           CHECK(!enrichment::matchesOriginal(alias,"Pocket Tennis Color"));
+           alias.filename="Pocket Tennis - Pocket Sports Series (Japan, Europe) (En,Ja) (Demo).ngp";
+           CHECK(!enrichment::matchesOriginal(alias,"Pocket Tennis"));
+           alias.console=Console::NGPC;alias.filename="Pocket Tennis Color - Pocket Sports Series (World) (En,Ja).ngpc";
+           CHECK(enrichment::matchesOriginal(alias,"Pocket Tennis Color"));
+           CHECK(!enrichment::matchesOriginal(alias,"Pocket Tennis"));
+           Game g;g.console=Console::NGPC;'''
+          if s.count(old)!=1: raise SystemExit('Unexpected Pocket metadata test source')
+          p.write_text(s.replace(old,new,1),encoding='utf-8')
+          PYPOCKETALIASREGRESSION
           sudo apt-get update
           sudo apt-get install -y python3-msgpack python3-pil
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"
@@ -339,7 +459,12 @@ jobs:
           assert r['counts']['games']==82 and r['counts']['pocket_translations']==164
           assert r['counts']['hashes']>0, 'No validated ROM fingerprint matches'
           assert r['counts']['covers']>0, 'No validated artwork matches'
-          assert all(r['consoles'][c]['covers']>0 and r['consoles'][c]['hashes']>0 for c in ('ngp','ngpc'))
+          for c in ('ngp','ngpc'):
+              counts=r['consoles'][c]
+              print(f"{c}: {counts['covers']}/{counts['identities']} artwork matches; {counts['hashes']} ROM fingerprints", flush=True)
+              print(f"{c} missing artwork: {r['missing_artwork_titles'][c]}", flush=True)
+          gaps=[c for c in ('ngp','ngpc') if r['consoles'][c]['covers']<=0 or r['consoles'][c]['hashes']<=0]
+          assert not gaps, 'Pocket per-console coverage gate failed: '+str({c:r['consoles'][c] for c in gaps})
           assert hashlib.sha256((d/'catalog.sqlite').read_bytes()).hexdigest()==json.loads((d/'coverage.json').read_text())['sqlite_sha256']
           print('Pocket reference title coverage: 82; actual artwork and fingerprint coverage:',r['consoles'])
           PYPOCKET

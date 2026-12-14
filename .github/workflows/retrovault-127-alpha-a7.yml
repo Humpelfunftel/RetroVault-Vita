@@ -449,6 +449,69 @@ jobs:
           echo '22d4277b7f13e5c5cea48dfe80ae7cc54d931f55a27813da246532704c56feab  ../evidence/alpha-127-a7-personal.patch' | sha256sum -c
           git apply --check ../evidence/alpha-127-a7-personal.patch
           git apply ../evidence/alpha-127-a7-personal.patch
+          cat > ../evidence/a7-metadata-regression-fix.patch <<'RVA7METAFIX'
+          --- a/tests/metadata_save_test.cpp
+          +++ b/tests/metadata_save_test.cpp
+          @@ -74,6 +74,9 @@
+               g.year = "1990"; g.genre = "Puzzle"; g.players = "2"; g.studio = "Studio"; g.developer = "Developer";
+               g.favorite = n % 2; g.hiddenFromRecent = n % 3 == 0;
+               g.lastPlayed = 123 + n; g.added = 99 + n; g.playSeconds = 500 + n;
+          +#ifndef RV_METADATA_BASELINE
+          +    g.launchCount = 10 + n;
+          +#endif
+               auto fields = values(g); g.metadataBaseline.assign(fields.begin(), fields.end());
+               g.metadataUserMask = static_cast<uint32_t>(n % 128);
+               return g;
+          @@ -84,6 +87,10 @@
+           Json referencePersistent(const rv::Game& g) {
+               Json entry{{"id", g.id}, {"favorite", g.favorite}, {"hidden_from_recent", g.hiddenFromRecent},
+                   {"last_played", g.lastPlayed}, {"play_seconds", g.playSeconds}, {"added", g.added}};
+          +#ifndef RV_METADATA_BASELINE
+          +    // A7 extends the persisted schema; the historical baseline stays unchanged.
+          +    entry["launch_count"] = g.launchCount;
+          +#endif
+               const auto fields = values(g);
+               uint32_t mask = g.metadataUserMask;
+               for (size_t i = 0; i < fields.size(); ++i) {
+          @@ -328,7 +335,7 @@
+               f.put("roms/nes/metadata.json", "{\"games\":{\"Game0.nes\":{\"year\":\"1988\",\"description\":\"local description\"}}}");
+               const std::string local = f.text("roms/nes/metadata.json");
+               rv::Library lib(f.root); lib.scan(); CHECK(lib.games.size() == 2);
+          -    auto& g = lib.games[0]; CHECK(g.id == "nes/Game0.nes");
+          +    auto& g = lib.games[0]; CHECK(g.id == "nes/Game0.nes"); CHECK(g.launchCount == 0);
+               // Simulate the editor's successful durable operation without a per-field
+               // cache save. Startup must use authoritative overrides above a stale cache.
+               const auto staleCache = f.text("library-cache.json");
+          @@ -345,14 +352,23 @@
+               CHECK(restart.saveCache()); rv::Library fast(f.root); CHECK(fast.loadCache(false));
+               CHECK(fast.games[0].title == "Edited title" && fast.games[0].description.empty());
+               CHECK(fast.games[0].metadataUserMask == restart.games[0].metadataUserMask);
+          -    auto& session = restart.games[0]; session.lastPlayed = 999; session.playSeconds = 1001; session.hiddenFromRecent = true;
+          +    auto& session = restart.games[0]; session.lastPlayed = 999; session.playSeconds = 1001; session.launchCount = 9; session.hiddenFromRecent = true;
+               const Json beforeSession = f.json(); CHECK(restart.saveSession(0));
+               Json expected = beforeSession;
+               for (auto& entry : expected["games"]) if (entry["id"] == session.id) {
+          -        entry["last_played"] = 999; entry["play_seconds"] = 1001; entry["hidden_from_recent"] = true;
+          +        entry["last_played"] = 999; entry["play_seconds"] = 1001; entry["launch_count"] = 9; entry["hidden_from_recent"] = true;
+               }
+               CHECK(f.json() == expected); CHECK(f.text("roms/nes/metadata.json") == local);
+               CHECK(fs::file_size(f.path("roms/nes/Game0.nes")) == 0);
+          +    // The old cache must not mask a newly persisted session counter.
+          +    rv::Library reopened(f.root); CHECK(reopened.initialize());
+          +    CHECK(reopened.games.size() == 2);
+          +    CHECK(reopened.games[0].launchCount == 9);
+          +    CHECK(reopened.games[0].playSeconds == 1001);
+          +    CHECK(reopened.games[0].description.empty() && reopened.games[0].favorite);
+          +    CHECK(reopened.games[1].launchCount == 0);
+          +    CHECK(reopened.saveCache()); rv::Library cached(f.root); CHECK(cached.loadCache(false));
+          +    CHECK(cached.games[0].launchCount == 9 && cached.games[1].launchCount == 0);
+               ++suites;
+           }
+           
+          RVA7METAFIX
+          echo '9d3f376ac3f884655550ef17ef84ca5f21c8540dca11c37407feb19a5e8ced62  ../evidence/a7-metadata-regression-fix.patch' | sha256sum -c
+          git apply --check ../evidence/a7-metadata-regression-fix.patch
+          git apply ../evidence/a7-metadata-regression-fix.patch
           sudo apt-get update
           sudo apt-get install -y python3-msgpack python3-pil
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"

@@ -724,6 +724,62 @@ jobs:
           echo '4507185b31f183f0fd009df7ffbd8cea0ee6d3477fc7709728c674a0cbaebbf0  ../evidence/v209-alpha28-alive.patch' | sha256sum -c
           git apply --check ../evidence/v209-alpha28-alive.patch
           git apply ../evidence/v209-alpha28-alive.patch
+          # Keep the independent settings-schema regression aligned with the new update-check preference.
+          cat > ../evidence/v209-alpha28-library-settings-test.patch <<'RV28TESTPATCH'
+          --- a/tests/library_view_test.cpp
+          +++ b/tests/library_view_test.cpp
+          @@ -68,6 +68,7 @@
+               CHECK(actual.showSize == expected.showSize);
+               CHECK(actual.showScreenshots == expected.showScreenshots);
+               CHECK(actual.autoScan == expected.autoScan);
+          +    CHECK(actual.autoUpdateChecks == expected.autoUpdateChecks);
+               CHECK(actual.showFPS == expected.showFPS);
+               CHECK(actual.legalNoticeAccepted == expected.legalNoticeAccepted);
+               CHECK(actual.language == expected.language);
+          @@ -94,7 +95,7 @@
+           rv::Settings nondefaults(int view = 1) {
+               rv::Settings s;
+               s.dark = false; s.music = true; s.showSize = false; s.showScreenshots = false;
+          -    s.autoScan = false; s.showFPS = false; s.legalNoticeAccepted = true;
+          +    s.autoScan = false; s.autoUpdateChecks = false; s.showFPS = false; s.legalNoticeAccepted = true;
+               s.language = 2; s.font = 3; s.fontSize = 0; s.musicTrack = 1;
+               s.volume = 83; s.gameVolume = 61; s.stateSlot = 1;
+               s.pauseHotkey = rv::hotkey::L | rv::hotkey::Select;
+          @@ -109,7 +110,7 @@
+           Json document(const rv::Settings& s, bool includeView = true) {
+               Json result{{"version", 2}, {"dark", s.dark}, {"music", s.music},
+                   {"show_size", s.showSize}, {"show_screenshots", s.showScreenshots},
+          -        {"auto_scan", s.autoScan}, {"automatic_metadata", rv::automation::enabled(s)}, {"auto_cover_new", s.autoCoverNew}, {"auto_sweep", s.autoSweep}, {"auto_sweep_descriptions", s.autoSweepDescriptions}, {"auto_sweep_cursor", s.autoSweepCursor}, {"auto_sweep_failed", s.autoSweepFailed}, {"auto_sweep_retry", s.autoSweepRetry}, {"auto_sweep_fingerprint", s.autoSweepFingerprint}, {"show_fps", s.showFPS}, {"description_language", s.descriptionLanguage},
+          +        {"auto_scan", s.autoScan}, {"auto_update_checks", s.autoUpdateChecks}, {"automatic_metadata", rv::automation::enabled(s)}, {"auto_cover_new", s.autoCoverNew}, {"auto_sweep", s.autoSweep}, {"auto_sweep_descriptions", s.autoSweepDescriptions}, {"auto_sweep_cursor", s.autoSweepCursor}, {"auto_sweep_failed", s.autoSweepFailed}, {"auto_sweep_retry", s.autoSweepRetry}, {"auto_sweep_fingerprint", s.autoSweepFingerprint}, {"show_fps", s.showFPS}, {"description_language", s.descriptionLanguage},
+                   {"legal_notice_accepted", s.legalNoticeAccepted}, {"language", s.language},
+                   {"font", s.font}, {"font_size", s.fontSize}, {"music_track", s.musicTrack},
+                   {"volume", s.volume}, {"game_volume", s.gameVolume}, {"state_slot", s.stateSlot},
+          @@ -176,6 +177,21 @@
+               CHECK(lib.loadSettings()); sameSettings(lib.settings, legacy);
+               CHECK(lib.saveSettings()); CHECK(f.json() == document(legacy));
+               CHECK(!fs::exists(f.path("settings.json.tmp")));
+          +    // Missing key in older installations retains the default automatic checks.
+          +    f.json(Json{{"version", 2}}); lib.settings.autoUpdateChecks = false;
+          +    CHECK(lib.loadSettings()); CHECK(lib.settings.autoUpdateChecks); CHECK(lib.warning.empty());
+          +    // Both choices must survive an actual settings save and restart.
+          +    for (bool enabled : {false, true}) {
+          +        lib.settings.autoUpdateChecks = enabled;
+          +        CHECK(lib.saveSettings()); CHECK(f.json() == document(lib.settings));
+          +        rv::Library restart(f.root); CHECK(restart.loadSettings());
+          +        CHECK(restart.settings.autoUpdateChecks == enabled); CHECK(restart.warning.empty());
+          +    }
+          +    for (const Json& invalid : {Json(nullptr), Json(0), Json("false"), Json::array()}) {
+          +        f.json(Json{{"auto_update_checks", invalid}}); lib.warning.clear();
+          +        CHECK(lib.loadSettings()); CHECK(lib.settings.autoUpdateChecks);
+          +        CHECK(lib.warning == "Ignored invalid boolean field: auto_update_checks");
+          +    }
+               ++suites;
+           }
+           
+          RV28TESTPATCH
+          echo 'f45f3940e7d786937094296d59b50fe1a2d4b2b8669d234e7f582a23b2ecaf43  ../evidence/v209-alpha28-library-settings-test.patch' | sha256sum -c
+          git apply --check ../evidence/v209-alpha28-library-settings-test.patch
+          git apply ../evidence/v209-alpha28-library-settings-test.patch
           python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.09","02.09","RETROVLT1")'
           /usr/bin/python3 tests/eclipse_alive_assets_test.py | tee ../evidence/v209-alpha28-assets.log
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"

@@ -559,6 +559,82 @@ jobs:
           echo 'f80e858881cfecd3d773212257531b1030e7aa997d88d412466ecda52c9a0f22  ../evidence/v204-alpha23-polish.patch' | sha256sum -c
           git apply --check ../evidence/v204-alpha23-polish.patch
           git apply ../evidence/v204-alpha23-polish.patch
+          # Alpha 2.3: update legacy regression expectations for full-field artwork and the separate Language category.
+          cat > ../evidence/v204-alpha23-test-contract-fix.patch <<'RV_ALPHA23_CONTRACT_PATCH'
+          diff --git a/tests/beta_d1_settings_source_test.py b/tests/beta_d1_settings_source_test.py
+          index 7fbf1bd..492d375 100644
+          --- a/tests/beta_d1_settings_source_test.py
+          +++ b/tests/beta_d1_settings_source_test.py
+          @@ -5,7 +5,8 @@ root=Path(__file__).resolve().parents[1]
+           ui=(root/'src/settings_ui.inc').read_text(); help=(root/'include/help_content.hpp').read_text(); contact=(root/'src/contact_ui.inc').read_text()
+           groups=re.search(r"groups\s*\{\{(.*?)\}\};",help,re.S)[1]
+           rows=[list(map(int,re.findall(r"\d+",row))) for row in re.findall(r"\{([^{}]*)\}",groups)]
+          -assert len(rows)==9 and all(rows)
+          +assert len(rows)==10 and all(rows)
+          +assert rows[9]==[1] and 1 not in rows[0], "Language must have its own category"
+           ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==43
+           assert set(ids)==set(range(49))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
+           assert 'settingsCategory=help::General;screen=Screen::Settings;' in ui
+          @@ -19,4 +20,4 @@ assert 'qrTransferMatrix={};screen=Screen::SettingsItems;' in contact
+           assert 'std::to_string(lib.settings.autoSweepCursor)+" / "+std::to_string(lib.games.size())' in ui
+           assert 'help::Chapters.back().body' in ui
+           assert 'Settings > Performance > Storage details' in help
+          -print('PASS Beta D1: 9 groups, 41 visible stable setting IDs + tutorial, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          +print('PASS Beta D1: 10 groups, 41 visible stable setting IDs + tutorial, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          diff --git a/tests/browsing_performance_source_test.py b/tests/browsing_performance_source_test.py
+          index 76d7926..5bec12f 100644
+          --- a/tests/browsing_performance_source_test.py
+          +++ b/tests/browsing_performance_source_test.py
+          @@ -44,7 +44,7 @@ def main():
+               assert 'tabMetricsContext!=metrics' in grid and 'tabWidths[i]' in grid
+               assert 'if(x-2>=932||x+t[1]+2<=28)continue;' in grid
+               assert 'fittedText.fit(s,n,width,textMetricsContext()' in text
+          -    cover=section(text,'    void cover(size_t index,float x,float y,float w,float h) {','    void wifiIndicator(')
+          +    cover=section(text,'    void cover(size_t index,float x,float y,float w,float h,bool fillCard=false) {','    void wifiIndicator(')
+               browsing=cover.split('if(browsing){',1)[1].split('}else if(!g.cover.empty())',1)[0]
+               assert 'textures.find(key)' in browsing and 'frameCoverRequests.push_back(index)' in browsing
+               assert all(x not in browsing for x in ('loadCoverPixels','resolveArtwork','image(','fopen'))
+          @@ -54,7 +54,7 @@ def main():
+               assert 'StartupPreloadTimeUs' not in preload and 'VisibleReturnTimeUs' not in preload
+               assert 'media::loadLibraryCoverPixels(lib.root,g,pixels,error,true)' in preload
+               assert 'PreloadBytes' in preload and 'roundedTextureBytes(' in preload and 'cover_cache_hits=' in text
+          -    pump=section(text,'    void pumpCoverWork(){','    void cover(size_t index,float x,float y,float w,float h) {')
+          +    pump=section(text,'    void pumpCoverWork(){','    void cover(size_t index,float x,float y,float w,float h,bool fillCard=false) {')
+               assert 'coverWorker.start' in pump and 'std::memory_order_release' in pump and 'std::memory_order_acquire' in pump
+               assert 'coverWorker.join' in pump and 'pumpCoverWork();beginFrame();' in text
+               assert 'coverJobDiscard=true' in text and 'joinCoverWorker();' in text
+          @@ -69,7 +69,7 @@ def main():
+                   for start,end in [
+                       ('    void rescan(bool reset=true) {','    void tab('),
+                       ('    void run(bool returned) {','\n};\n'),
+          -            ('    void cover(size_t index,float x,float y,float w,float h) {','    void wifiIndicator('),
+          +            ('    void cover(size_t index,float x,float y,float w,float h,bool fillCard=false) {','    void wifiIndicator('),
+                       ('    void openCover(size_t index,bool assignMissing=true) {','    void openCoverSearch() {'),
+                   ]:
+                       assert section(text,start,end)==section(baseline,start,end),start
+          diff --git a/tests/settings_ui_test.py b/tests/settings_ui_test.py
+          index 6bdf11d..e4c0582 100644
+          --- a/tests/settings_ui_test.py
+          +++ b/tests/settings_ui_test.py
+          @@ -269,9 +269,9 @@ def real_ui(executable, output, navigation_only=False):
+           
+               def touch_paths(s, mark):
+                   s.tap('START');s.touch(200,130);mark('@theme')
+          -        # XL item height = 68px; Theme is the second row, y=186..249.
+          -        s.touch(200,215);mark('@dark')
+          -        s.touch(875,215);mark('@light');s.touch(795,215);mark('@dark')
+          +        # XL item height = 68px; Theme is now the first row, y=118..181.
+          +        s.touch(200,147);mark('@dark')
+          +        s.touch(875,147);mark('@light');s.touch(795,147);mark('@dark')
+                   s.touch(110,520);s.down(5);s.tap('X');s.touch(200,215);mark('@storage_total')
+                   s.touch(340,520);mark('@storage_total')
+                   s.touch(110,520);mark('@storage_details');s.touch(110,520)
+          RV_ALPHA23_CONTRACT_PATCH
+          echo 'c64112ba23e9a43227e65c07c154955f8755fbb6a69f4d9495061ffb7ced8b18  ../evidence/v204-alpha23-test-contract-fix.patch' | sha256sum -c
+          git apply --check ../evidence/v204-alpha23-test-contract-fix.patch
+          git apply ../evidence/v204-alpha23-test-contract-fix.patch
+          python3 tests/browsing_performance_source_test.py | tee ../evidence/alpha23-browsing-contract-preflight.log
+          python3 tests/beta_d1_settings_source_test.py | tee ../evidence/alpha23-settings-contract-preflight.log
           python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.04","02.04","RETROVLT1")'
           sudo apt-get update
           sudo apt-get install -y python3-msgpack python3-pil

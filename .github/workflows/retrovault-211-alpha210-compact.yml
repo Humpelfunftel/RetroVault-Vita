@@ -885,7 +885,7 @@ jobs:
           compact_sha=97c1ef2d9a77eec0e4a9aca991c13592ff85dd6e94be78bcaec47477cc2924eb
           compact_bundle=''
           for candidate in "../rv-ci/$compact_name" "../rv-ci/rv-ci/$compact_name"; do
-            if [[ -f "$candidate" ]] && printf '%s  %s\\n' "$compact_sha" "$candidate" | sha256sum -c; then compact_bundle="$candidate"; break; fi
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$compact_sha" "$candidate" | sha256sum -c; then compact_bundle="$candidate"; break; fi
           done
           test -n "$compact_bundle"
           unzip -tq "$compact_bundle"

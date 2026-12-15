@@ -780,6 +780,53 @@ jobs:
           echo 'f45f3940e7d786937094296d59b50fe1a2d4b2b8669d234e7f582a23b2ecaf43  ../evidence/v209-alpha28-library-settings-test.patch' | sha256sum -c
           git apply --check ../evidence/v209-alpha28-library-settings-test.patch
           git apply ../evidence/v209-alpha28-library-settings-test.patch
+          # Update old source contracts for the new UI-only automatic check action.
+          cat > ../evidence/v209-alpha28-update-ui-contract-fix.patch <<'RV28UPDATECONTRACTPATCH'
+          --- a/tests/update_ui_test.py
+          +++ b/tests/update_ui_test.py
+          @@ -76,7 +76,10 @@
+               settings = (ROOT / "src/settings_ui.inc").read_text()
+               assert "Exit==29 && LibraryView==30 && CheckUpdates==31 && Profiles==32 && UpdateDatabase==33 && Contact==34 && UpdateCovers==35 && DescriptionLanguage==36 && UpdateTranslations==37 && CheckAllUpdates==38 && CheckNews==39 && DatabaseStats==40 && UpdateHistory==41 && AutoCoverNew==42 && AutoSweep==43 && AutoSweepDescriptions==44 && AutoSweepProgress==45 && AutoSweepRestart==46 && SettingCount==47" in settings
+               help_text = (ROOT / "include/help_content.hpp").read_text()
+          -    assert "{31,33,35,37,38,39,40,41}" in help_text
+          +    # Preserve all existing update actions and verify the newly added toggle.
+          +    assert "{31,33,35,37,38,39,40,41,AutoUpdateChecksAction}" in help_text
+          +    assert re.search(r"\bAutoUpdateChecksAction\s*=\s*49\s*;", help_text)
+          +    assert "if(settingRow==help::AutoUpdateChecksAction){ecToggleAutoChecks();return;}" in settings
+               chapter_ids = re.findall(r'^\{"([^"\n]+)", \{', help_text, re.M)
+               declared = re.search(r'std::array<Chapter, (\d+)> Chapters', help_text)
+               required = {'start', 'roms', 'browse', 'edit', 'online', 'covers', 'media', 'play',
+          --- a/tests/beta_d1_settings_source_test.py
+          +++ b/tests/beta_d1_settings_source_test.py
+          @@ -4,11 +4,15 @@
+           root=Path(__file__).resolve().parents[1]
+           ui=(root/'src/settings_ui.inc').read_text(); help=(root/'include/help_content.hpp').read_text(); contact=(root/'src/contact_ui.inc').read_text()
+           groups=re.search(r"groups\s*\{\{(.*?)\}\};",help,re.S)[1]
+          -rows=[list(map(int,re.findall(r"\d+",row))) for row in re.findall(r"\{([^{}]*)\}",groups)]
+          +# Resolve symbolic UI-only actions instead of silently ignoring them.
+          +actions={name:int(value) for name,value in re.findall(r"inline constexpr int (\w+)=(\d+);",help)}
+          +assert actions['AutoUpdateChecksAction']==49
+          +rows=[[int(token) if token.isdecimal() else actions[token] for token in map(str.strip,row.split(','))] for row in re.findall(r"\{([^{}]*)\}",groups)]
+           assert len(rows)==10 and all(rows)
+           assert rows[9]==[1] and 1 not in rows[0], "Language must have its own category"
+          -ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==43
+          -assert set(ids)==set(range(49))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
+          +ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==44
+          +assert set(ids)==set(range(50))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
+          +assert rows[4]==[31,33,35,37,38,39,40,41,49]
+           assert 'settingsCategory=help::General;screen=Screen::Settings;' in ui
+           assert 'id==help::TutorialAction?localHelp(help::TutorialLabel)' in ui
+           activate=ui.split('void activateSettingItem()',1)[1].split('void settingsParent()',1)[0]
+          @@ -20,4 +24,4 @@
+           assert 'std::to_string(lib.settings.autoSweepCursor)+" / "+std::to_string(lib.games.size())' in ui
+           assert 'help::Chapters.back().body' in ui
+           assert 'Settings > Performance > Storage details' in help
+          -print('PASS Beta D1: 10 groups, 41 visible stable setting IDs + tutorial, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          +print('PASS Beta D1: 10 groups, 41 visible stable setting IDs + tutorial, import and automatic update checks, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          RV28UPDATECONTRACTPATCH
+          echo 'a0fc1bfca06e1426ca64f0936fef1a8c4701367475aa229d3b16918623a55200  ../evidence/v209-alpha28-update-ui-contract-fix.patch' | sha256sum -c
+          git apply --check ../evidence/v209-alpha28-update-ui-contract-fix.patch
+          git apply ../evidence/v209-alpha28-update-ui-contract-fix.patch
           python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.09","02.09","RETROVLT1")'
           /usr/bin/python3 tests/eclipse_alive_assets_test.py | tee ../evidence/v209-alpha28-assets.log
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"

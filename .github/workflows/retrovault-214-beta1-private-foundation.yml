@@ -976,7 +976,7 @@ jobs:
           account_bundle=''
           for candidate in "../rv-ci/$account_name" "../rv-ci/rv-ci/$account_name"; do
             if [[ -f "$candidate" ]]; then
-              if printf '%s  %s\\n' 'cbb1ac7b5dba91737114bab8b5aa243b00c1f8bb5a3099679f5d02563321352b' "$candidate" | sha256sum -c; then
+              if printf '%s  %s\n' 'cbb1ac7b5dba91737114bab8b5aa243b00c1f8bb5a3099679f5d02563321352b' "$candidate" | sha256sum -c; then
                 account_bundle="$candidate"
                 break
               fi
@@ -984,11 +984,11 @@ jobs:
           done
           test -n "$account_bundle"
           unzip -p "$account_bundle" v215-beta11-account.patch > ../evidence/v215-beta11-account.patch
-          printf '%s  %s\\n' 'aa89ec0c55266857ecda4e566382be183c06403056cf0594a50c71822848d663' '../evidence/v215-beta11-account.patch' | sha256sum -c
+          printf '%s  %s\n' 'aa89ec0c55266857ecda4e566382be183c06403056cf0594a50c71822848d663' '../evidence/v215-beta11-account.patch' | sha256sum -c
           git apply --check ../evidence/v215-beta11-account.patch
           git apply ../evidence/v215-beta11-account.patch
           unzip -p "$account_bundle" v215-beta11-account-complete.patch > ../evidence/v215-beta11-account-complete.patch
-          printf '%s  %s\\n' 'd52f6d61d80317d0d3f7ee126b2cfc9017e65cd00a91a14f59ac0335eda27dc4' '../evidence/v215-beta11-account-complete.patch' | sha256sum -c
+          printf '%s  %s\n' 'd52f6d61d80317d0d3f7ee126b2cfc9017e65cd00a91a14f59ac0335eda27dc4' '../evidence/v215-beta11-account-complete.patch' | sha256sum -c
           git apply --check ../evidence/v215-beta11-account-complete.patch
           git apply ../evidence/v215-beta11-account-complete.patch
           python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.15","02.15","RETROVLT1")'
@@ -1134,7 +1134,7 @@ jobs:
           cmake --build build-alpha-host --target mbedcrypto --parallel 2
           crypto_archive=$(find build-alpha-host -name libmbedcrypto.a -print -quit)
           test -n "$crypto_archive"
-          g++ -std=c++17 -O2 -Wall -Wextra -Iinclude -Ithird_party/mbedtls/include "-DMBEDTLS_CONFIG_FILE=\\\"$PWD/third_party/mbedtls/rv_tls_config.h\\\"" tests/rv_beta_vault_test.cpp "$crypto_archive" -o "$RUNNER_TEMP/rv-beta-vault"
+          g++ -std=c++17 -O2 -Wall -Wextra -Iinclude -Ithird_party/mbedtls/include "-DMBEDTLS_CONFIG_FILE=\"$PWD/third_party/mbedtls/rv_tls_config.h\"" tests/rv_beta_vault_test.cpp "$crypto_archive" -o "$RUNNER_TEMP/rv-beta-vault"
           "$RUNNER_TEMP/rv-beta-vault" "$RUNNER_TEMP/rv-beta-vault-files" | tee ../evidence/v215-beta11-vault-tests.log
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_final_polish_test.cpp -o "$RUNNER_TEMP/eclipse-final-polish"
           "$RUNNER_TEMP/eclipse-final-polish" | tee ../evidence/v213-final-polish-tests.log

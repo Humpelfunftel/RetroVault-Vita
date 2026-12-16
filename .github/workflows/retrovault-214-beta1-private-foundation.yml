@@ -1,4 +1,4 @@
-name: RetroVault 2.0 Beta 1 - Connected Eclipse private foundation
+name: RetroVault 2.0 Beta 1.1 Complete - Private account integration
 on:
   workflow_dispatch:
     inputs:
@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: retrovault-native-214-beta1-private-foundation
+  group: retrovault-native-215-beta11-account-complete
   cancel-in-progress: false
 jobs:
   final:
@@ -58,6 +58,8 @@ jobs:
             /rv-ci/RetroVault-2.0-alpha2.12-final-polish-incremental.zip
             /RetroVault-2.0-beta1-private-foundation-incremental.zip
             /rv-ci/RetroVault-2.0-beta1-private-foundation-incremental.zip
+            /RetroVault-2.0-beta1.1-account-complete-incremental.zip
+            /rv-ci/RetroVault-2.0-beta1.1-account-complete-incremental.zip
           sparse-checkout-cone-mode: false
       - name: Download exact v1.25 baseline and apply cumulative Alpha A1 + A2 + B1 + B2 + C1 + C2 + Beta A + Beta B + Beta C + Beta D1 + Beta D2 + RC1 + RC2.1 + Final + 1.27 A1 + A2 + A3 + A4 + A5 preview patches
         shell: bash
@@ -970,6 +972,26 @@ jobs:
           git apply --check ../evidence/v214-beta1-private-foundation.patch
           git apply ../evidence/v214-beta1-private-foundation.patch
           python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.14","02.14","RETROVLT1")'
+          account_name=RetroVault-2.0-beta1.1-account-complete-incremental.zip
+          account_bundle=''
+          for candidate in "../rv-ci/$account_name" "../rv-ci/rv-ci/$account_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\\n' 'cbb1ac7b5dba91737114bab8b5aa243b00c1f8bb5a3099679f5d02563321352b' "$candidate" | sha256sum -c; then
+                account_bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          test -n "$account_bundle"
+          unzip -p "$account_bundle" v215-beta11-account.patch > ../evidence/v215-beta11-account.patch
+          printf '%s  %s\\n' 'aa89ec0c55266857ecda4e566382be183c06403056cf0594a50c71822848d663' '../evidence/v215-beta11-account.patch' | sha256sum -c
+          git apply --check ../evidence/v215-beta11-account.patch
+          git apply ../evidence/v215-beta11-account.patch
+          unzip -p "$account_bundle" v215-beta11-account-complete.patch > ../evidence/v215-beta11-account-complete.patch
+          printf '%s  %s\\n' 'd52f6d61d80317d0d3f7ee126b2cfc9017e65cd00a91a14f59ac0335eda27dc4' '../evidence/v215-beta11-account-complete.patch' | sha256sum -c
+          git apply --check ../evidence/v215-beta11-account-complete.patch
+          git apply ../evidence/v215-beta11-account-complete.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.15","02.15","RETROVLT1")'
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"
           pin=ede7f0e392cc58af98e9755363bafa3e0bc6bc01
           for code in ngp ngpc; do
@@ -1033,7 +1055,7 @@ jobs:
           from pathlib import Path
           import zipfile
           root=Path('RetroVaultVita')
-          out=Path('source-output/RetroVault-Vita-2.0-beta1-private-foundation.source.code.zip')
+          out=Path('source-output/RetroVault-Vita-2.0-beta1.1-account-complete.source.code.zip')
           with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
               for p in sorted(root.rglob('*')):
                   if p.is_file() and '__pycache__' not in p.parts:
@@ -1043,7 +1065,7 @@ jobs:
               assert 'RetroVaultVita/src/online_work.cpp' in z.namelist()
               print('Source archive entries:',len(z.namelist()))
           PYSOURCE
-          (cd source-output && sha256sum RetroVault-Vita-2.0-beta1-private-foundation.source.code.zip > SHA256SUMS.txt)
+          (cd source-output && sha256sum RetroVault-Vita-2.0-beta1.1-account-complete.source.code.zip > SHA256SUMS.txt)
           cp evidence/workflow-commit.txt source-output/BUILD-COMMIT.txt
           cp source-output/SHA256SUMS.txt evidence/source-SHA256SUMS.txt
       - name: Install host test dependencies
@@ -1108,7 +1130,12 @@ jobs:
           g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/eclipse_refinement_test.cpp "$RUNNER_TEMP/a5-media.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/eclipse-refinement"
           "$RUNNER_TEMP/eclipse-refinement" | tee ../evidence/v212-refinement-tests.log
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/rv_beta_private_test.cpp -o "$RUNNER_TEMP/rv-beta-private"
-          "$RUNNER_TEMP/rv-beta-private" | tee ../evidence/v214-beta1-private-tests.log
+          "$RUNNER_TEMP/rv-beta-private" | tee ../evidence/v215-beta11-account-tests.log
+          cmake --build build-alpha-host --target mbedcrypto --parallel 2
+          crypto_archive=$(find build-alpha-host -name libmbedcrypto.a -print -quit)
+          test -n "$crypto_archive"
+          g++ -std=c++17 -O2 -Wall -Wextra -Iinclude -Ithird_party/mbedtls/include "-DMBEDTLS_CONFIG_FILE=\\\"$PWD/third_party/mbedtls/rv_tls_config.h\\\"" tests/rv_beta_vault_test.cpp "$crypto_archive" -o "$RUNNER_TEMP/rv-beta-vault"
+          "$RUNNER_TEMP/rv-beta-vault" "$RUNNER_TEMP/rv-beta-vault-files" | tee ../evidence/v215-beta11-vault-tests.log
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_final_polish_test.cpp -o "$RUNNER_TEMP/eclipse-final-polish"
           "$RUNNER_TEMP/eclipse-final-polish" | tee ../evidence/v213-final-polish-tests.log
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_polish_test.cpp -o "$RUNNER_TEMP/eclipse-alpha23"
@@ -1291,13 +1318,13 @@ jobs:
                   assert v.read(name) == Path(name).read_bytes(), name
               print('PASS: Alpha 2.4 shell icon, LiveArea and fallback branding match source assets')
           PY
-          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.0-beta1-private-foundation.vpk
-          (cd ../output && sha256sum RetroVaultBeta-2.0-beta1-private-foundation.vpk > SHA256SUMS.txt)
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.0-beta1.1-account-complete.vpk
+          (cd ../output && sha256sum RetroVaultBeta-2.0-beta1.1-account-complete.vpk > SHA256SUMS.txt)
       - name: Upload unpublished test VPK (never publish a release)
         if: ${{ inputs.build_native }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1-private-foundation-private-VPK
+          name: RetroVault-2.0-beta1.1-account-complete-private-VPK
           path: output/
           retention-days: 7
           if-no-files-found: error
@@ -1305,7 +1332,7 @@ jobs:
         if: ${{ inputs.build_native }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1-private-foundation-source
+          name: RetroVault-2.0-beta1.1-account-complete-source
           path: source-output/
           retention-days: 7
           if-no-files-found: error
@@ -1321,13 +1348,13 @@ jobs:
                   data=p.read_bytes()
                   if len(data)>512*1024: data=b'[Log excerpt: first 64 KiB and last 448 KiB; full log in GitHub evidence]\n'+data[:65536]+b'\n...\n'+data[-458752:]
                   (out/p.name).write_bytes(data)
-          (out/'README.txt').write_text('Beta 1 private foundation logs. Full source, patch history, ELF and symbols remain in the private GitHub artifacts. No ROMs or local user data.\n')
+          (out/'README.txt').write_text('Beta 1.1 private account integration logs. Full source, patch history, ELF and symbols remain in the private GitHub artifacts. No ROMs or local user data.\n')
           PYSMALL
       - name: Upload compact diagnostic evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1-private-foundation-evidence-small
+          name: RetroVault-2.0-beta1.1-account-complete-evidence-small
           path: compact-evidence/
           retention-days: 7
           if-no-files-found: warn
@@ -1335,7 +1362,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1-private-foundation-full-evidence
+          name: RetroVault-2.0-beta1.1-account-complete-full-evidence
           path: |
             evidence/
             RetroVaultVita/build-logs/
@@ -1343,4 +1370,4 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-# END RETROVAULT 2.0 BETA 1 PRIVATE FOUNDATION WORKFLOW
+# END RETROVAULT 2.0 BETA 1.1 ACCOUNT WORKFLOW

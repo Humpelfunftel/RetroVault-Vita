@@ -1168,42 +1168,42 @@ jobs:
                   path = 'assets/avatars/'+name+'.png'
                   assert v.read(path) == Path(path).read_bytes(), path
           print('PASS: all ten pixel avatar PNGs in native VPK match source assets')
-           import sys
-           sys.path.insert(0, 'tools')
-           from prepare_eclipse_compact import is_frame, unpack, verify_package
-           with zipfile.ZipFile('build-vita-clean/RetroVault.vpk') as v:
-               artwork = sorted(Path('assets/eclipse').glob('*.png'))
-               assert len(artwork) >= 54
-               assert Path("assets/eclipse/brand-splash.png") in artwork
-               assert all(Path("assets/eclipse/"+n+".png") in artwork for n in ("heart","check"))
-               # Standalone artwork must remain byte-identical; animated PNGs are now in RVFRM001.
-               for path in artwork:
-                   if not is_frame(path.name):
-                       assert v.read(path.as_posix()) == path.read_bytes(), path
-               assert verify_package(v, Path('.')) == 1120
-               frames = unpack(v.read('assets/eclipse/frames.rvpack'))
-               assert len(frames) == 1120
-               assert sum(n.startswith('alive-sprite') for n in frames) == 240
-               assert sum(n.startswith('identity-effect') for n in frames) == 120
-               assert sum(n.startswith('outfit') for n in frames) == 720
-               assert sum(n.startswith('companion') for n in frames) == 40
-               assert len([p for p in artwork if p.name.startswith('alive-')]) == 258
-               assert len([p for p in artwork if p.name.startswith("season-banner")]) == 30
-               print('PASS: all Eclipse graphic assets and 1120 packed animation PNGs in native VPK match source assets',len(artwork))
-               print('PASS: 240 Alive frames, 120 avatar effects, 720 outfit frames, 40 companion frames and 30 seasonal banners')
-               for track in ('chiptune','piano'):
-                   path = Path(f'assets/music/{track}.wav')
-                   assert v.read(path.as_posix()) == path.read_bytes(), path
-               for track in range(11):
-                   path = Path(f'assets/music/companion{track}.ogg')
-                   assert v.read(path.as_posix()) == path.read_bytes(), path
-                   assert f'assets/music/companion{track}.wav' not in v.namelist()
-               license_path = Path('assets/music/TREMOR-LICENSE.txt')
-               assert v.read(license_path.as_posix()) == license_path.read_bytes()
-               print('PASS: eleven compact OGG soundtracks, original WAVs and Tremor license in native VPK match source')
-               for name in ('sce_sys/icon0.png','sce_sys/livearea/contents/bg.png','sce_sys/livearea/contents/startup.png','assets/logo.png'):
-                   assert v.read(name) == Path(name).read_bytes(), name
-               print('PASS: Alpha 2.4 shell icon, LiveArea and fallback branding match source assets')
+          import sys
+          sys.path.insert(0, 'tools')
+          from prepare_eclipse_compact import is_frame, unpack, verify_package
+          with zipfile.ZipFile('build-vita-clean/RetroVault.vpk') as v:
+              artwork = sorted(Path('assets/eclipse').glob('*.png'))
+              assert len(artwork) >= 54
+              assert Path("assets/eclipse/brand-splash.png") in artwork
+              assert all(Path("assets/eclipse/"+n+".png") in artwork for n in ("heart","check"))
+              # Standalone artwork must remain byte-identical; animated PNGs are now in RVFRM001.
+              for path in artwork:
+                  if not is_frame(path.name):
+                      assert v.read(path.as_posix()) == path.read_bytes(), path
+              assert verify_package(v, Path('.')) == 1120
+              frames = unpack(v.read('assets/eclipse/frames.rvpack'))
+              assert len(frames) == 1120
+              assert sum(n.startswith('alive-sprite') for n in frames) == 240
+              assert sum(n.startswith('identity-effect') for n in frames) == 120
+              assert sum(n.startswith('outfit') for n in frames) == 720
+              assert sum(n.startswith('companion') for n in frames) == 40
+              assert len([p for p in artwork if p.name.startswith('alive-')]) == 258
+              assert len([p for p in artwork if p.name.startswith("season-banner")]) == 30
+              print('PASS: all Eclipse graphic assets and 1120 packed animation PNGs in native VPK match source assets',len(artwork))
+              print('PASS: 240 Alive frames, 120 avatar effects, 720 outfit frames, 40 companion frames and 30 seasonal banners')
+              for track in ('chiptune','piano'):
+                  path = Path(f'assets/music/{track}.wav')
+                  assert v.read(path.as_posix()) == path.read_bytes(), path
+              for track in range(11):
+                  path = Path(f'assets/music/companion{track}.ogg')
+                  assert v.read(path.as_posix()) == path.read_bytes(), path
+                  assert f'assets/music/companion{track}.wav' not in v.namelist()
+              license_path = Path('assets/music/TREMOR-LICENSE.txt')
+              assert v.read(license_path.as_posix()) == license_path.read_bytes()
+              print('PASS: eleven compact OGG soundtracks, original WAVs and Tremor license in native VPK match source')
+              for name in ('sce_sys/icon0.png','sce_sys/livearea/contents/bg.png','sce_sys/livearea/contents/startup.png','assets/logo.png'):
+                  assert v.read(name) == Path(name).read_bytes(), name
+              print('PASS: Alpha 2.4 shell icon, LiveArea and fallback branding match source assets')
           PY
           cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.0-alpha2.10-compact.vpk
           (cd ../output && sha256sum RetroVaultBeta-2.0-alpha2.10-compact.vpk > SHA256SUMS.txt)

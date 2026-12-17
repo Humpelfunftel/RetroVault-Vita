@@ -1,4 +1,4 @@
-name: RetroVault 2.18 Eclipse - Private community UI preview
+name: RetroVault 2.18 Eclipse - Private approved community integration test
 on:
   workflow_dispatch:
     inputs:
@@ -64,8 +64,8 @@ jobs:
             /rv-ci/RetroVault-2.0-beta1.2-account-usability-incremental.zip
             /RetroVault-2.0-beta1.3-authentication-incremental.zip
             /rv-ci/RetroVault-2.0-beta1.3-authentication-incremental.zip
-            /RetroVault-2.18-Eclipse-community-session-incremental.zip
-            /rv-ci/RetroVault-2.18-Eclipse-community-session-incremental.zip
+            /RetroVault-2.18-Eclipse-closed-native-incremental.zip
+            /rv-ci/RetroVault-2.18-Eclipse-closed-native-incremental.zip
           sparse-checkout-cone-mode: false
       - name: Download exact v1.25 baseline and apply cumulative Alpha A1 + A2 + B1 + B2 + C1 + C2 + Beta A + Beta B + Beta C + Beta D1 + Beta D2 + RC1 + RC2.1 + Final + 1.27 A1 + A2 + A3 + A4 + A5 preview patches
         shell: bash
@@ -1206,17 +1206,17 @@ jobs:
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
-          bundle_name=RetroVault-2.18-Eclipse-community-session-incremental.zip
+          bundle_name=RetroVault-2.18-Eclipse-closed-native-incremental.zip
           bundle=''
           for candidate in "../rv-ci/$bundle_name" "../rv-ci/rv-ci/$bundle_name"; do
-            if [[ -f "$candidate" ]] && printf '%s  %s\n' '533bd0d3ce581c2acb1b8bfa22ebad651f0b7dec102675490a8a78ceba99738c' "$candidate" | sha256sum -c; then
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' 'fe15ffc37db6b2c9c6bb4657093cbada20773b961d93a38e86830d54f80b8b11' "$candidate" | sha256sum -c; then
               bundle="$candidate"
               break
             fi
           done
           test -n "$bundle"
           unzip -tq "$bundle"
-          for patch in eclipse-offline-first.patch eclipse-bot-preview.patch eclipse-combined-fix.patch eclipse-community-ui.patch eclipse-community-transport.patch eclipse-community-session-runtime.patch; do
+          for patch in eclipse-offline-first.patch eclipse-bot-preview.patch eclipse-combined-fix.patch eclipse-community-ui.patch eclipse-community-transport.patch eclipse-community-session-runtime.patch eclipse-community-closed-auth.patch eclipse-community-native-closed-test.patch; do
             unzip -p "$bundle" "$patch" > "../evidence/$patch"
             git apply --check "../evidence/$patch"
             git apply "../evidence/$patch"
@@ -1227,11 +1227,12 @@ jobs:
           ctest --test-dir build-alpha-host -R '^(profiles_test|a8_profile_store_test|eclipse_local_profile_test)$' -V --output-on-failure --timeout 180 2>&1 | tee ../evidence/v218-profile-tests.log
           g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/eclipse_bot_test.cpp -o "$RUNNER_TEMP/eclipse-bot"
           "$RUNNER_TEMP/eclipse-bot" | tee ../evidence/v218-bot-test.log
-          for test in community_contract_test community_view_state_test community_closed_transport_test community_session_runtime_test; do
+          for test in community_contract_test community_view_state_test community_closed_transport_test community_session_runtime_test community_closed_auth_test; do
             g++ -std=c++17 -pthread -Wall -Wextra -Werror -Iinclude "tests/$test.cpp" -o "$RUNNER_TEMP/$test"
             "$RUNNER_TEMP/$test" | tee "../evidence/v218-$test.log"
           done
           g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/v218-ui-syntax.log
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -DRV_CLOSED_COMMUNITY_TEST=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/v218-closed-ui-syntax.log
       - name: Archive exact final source inputs (before build outputs)
         if: ${{ inputs.build_native }}
         run: |
@@ -1241,7 +1242,7 @@ jobs:
           from pathlib import Path
           import zipfile
           root=Path('RetroVaultVita')
-          out=Path('source-output/RetroVault-Vita-2.18-Eclipse-offline-preview.source.code.zip')
+          out=Path('source-output/RetroVault-Vita-2.18-Eclipse-closed-native-test.source.code.zip')
           with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
               for p in sorted(root.rglob('*')):
                   if p.is_file() and not any(part in ('__pycache__','build-alpha-host','.git') for part in p.parts):
@@ -1251,7 +1252,7 @@ jobs:
               assert 'RetroVaultVita/src/online_work.cpp' in z.namelist()
               print('Source archive entries:',len(z.namelist()))
           PYSOURCE
-          (cd source-output && sha256sum RetroVault-Vita-2.18-Eclipse-offline-preview.source.code.zip > SHA256SUMS.txt)
+          (cd source-output && sha256sum RetroVault-Vita-2.18-Eclipse-closed-native-test.source.code.zip > SHA256SUMS.txt)
           cp evidence/workflow-commit.txt source-output/BUILD-COMMIT.txt
           cp source-output/SHA256SUMS.txt evidence/source-SHA256SUMS.txt
       - name: Install native build prerequisites and LLVM 21
@@ -1312,7 +1313,7 @@ jobs:
           set -euo pipefail
           cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
             -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
-            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON -DRV_CLOSED_COMMUNITY_TEST=ON \
             -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
           cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
           # Preserve the exact native ELF and link map privately for future crash symbolication.
@@ -1385,13 +1386,13 @@ jobs:
                   assert v.read(name) == Path(name).read_bytes(), name
               print('PASS: Alpha 2.4 shell icon, LiveArea and fallback branding match source assets')
           PY
-          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.18-Eclipse-community-UI-preview.vpk
-          (cd ../output && sha256sum RetroVaultBeta-2.18-Eclipse-community-UI-preview.vpk > SHA256SUMS.txt)
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.18-Eclipse-closed-native-test.vpk
+          (cd ../output && sha256sum RetroVaultBeta-2.18-Eclipse-closed-native-test.vpk > SHA256SUMS.txt)
       - name: Upload unpublished test VPK (never publish a release)
         if: ${{ inputs.build_native }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.18-Eclipse-offline-preview-private-VPK
+          name: RetroVault-2.18-Eclipse-closed-native-test-private-VPK
           path: output/
           retention-days: 7
           if-no-files-found: error
@@ -1399,7 +1400,7 @@ jobs:
         if: ${{ inputs.build_native }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.18-Eclipse-offline-preview-source
+          name: RetroVault-2.18-Eclipse-closed-native-test-source
           path: source-output/
           retention-days: 7
           if-no-files-found: error
@@ -1421,7 +1422,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.18-Eclipse-offline-preview-evidence-small
+          name: RetroVault-2.18-Eclipse-closed-native-test-evidence-small
           path: compact-evidence/
           retention-days: 7
           if-no-files-found: warn
@@ -1429,7 +1430,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.18-Eclipse-offline-preview-full-evidence
+          name: RetroVault-2.18-Eclipse-closed-native-test-full-evidence
           path: |
             evidence/
             RetroVaultVita/build-logs/

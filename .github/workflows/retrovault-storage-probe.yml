@@ -1,0 +1,44 @@
+name: RetroVault isolated storage probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Extract and run host tests
+        run: |
+          set -euo pipefail
+          mkdir -p rv-storage-probe
+          unzip -q rv-storage-probe-source.zip -d rv-storage-probe
+          cd rv-storage-probe
+          gcc -std=c99 -Wall -Wextra -Werror -pedantic probe.c test_probe.c -o host-test
+          ./host-test | tee host-test-results.txt
+      - name: Install VitaSDK 2026.08 (same channel as previous build)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee rv-storage-probe/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Compile isolated VPK
+        working-directory: rv-storage-probe
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          test -s build/rv-storage-probe.vpk
+      - name: Upload diagnostic
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rv-storage-probe
+          path: |
+            rv-storage-probe/build/rv-storage-probe.vpk
+            rv-storage-probe/host-test-results.txt
+            rv-storage-probe/vdpm-commit.txt
+            rv-storage-probe/README.txt
+          if-no-files-found: error

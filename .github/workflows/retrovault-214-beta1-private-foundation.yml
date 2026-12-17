@@ -1,4 +1,4 @@
-name: RetroVault 2.0 Beta 1.2 - Private account usability RC
+name: RetroVault 2.0 Beta 1.3 - Private authentication RC
 on:
   workflow_dispatch:
     inputs:
@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: retrovault-native-216-beta12-account-usability
+  group: retrovault-native-217-beta13-authentication
   cancel-in-progress: false
 jobs:
   final:
@@ -62,6 +62,8 @@ jobs:
             /rv-ci/RetroVault-2.0-beta1.1-account-complete-incremental.zip
             /RetroVault-2.0-beta1.2-account-usability-incremental.zip
             /rv-ci/RetroVault-2.0-beta1.2-account-usability-incremental.zip
+            /RetroVault-2.0-beta1.3-authentication-incremental.zip
+            /rv-ci/RetroVault-2.0-beta1.3-authentication-incremental.zip
           sparse-checkout-cone-mode: false
       - name: Download exact v1.25 baseline and apply cumulative Alpha A1 + A2 + B1 + B2 + C1 + C2 + Beta A + Beta B + Beta C + Beta D1 + Beta D2 + RC1 + RC2.1 + Final + 1.27 A1 + A2 + A3 + A4 + A5 preview patches
         shell: bash
@@ -1009,6 +1011,22 @@ jobs:
           git apply --check ../evidence/v216-account-usability.patch
           git apply ../evidence/v216-account-usability.patch
           python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.16","02.16","RETROVLT1")'
+          auth_name=RetroVault-2.0-beta1.3-authentication-incremental.zip
+          auth_bundle=''
+          for candidate in "../rv-ci/$auth_name" "../rv-ci/rv-ci/$auth_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\n' 'abcb15a96bf447552543afa774ef3fd6e28acce066740b64c000c59828b0d27d' "$candidate" | sha256sum -c; then
+                auth_bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          test -n "$auth_bundle"
+          unzip -p "$auth_bundle" v217-authentication.patch > ../evidence/v217-authentication.patch
+          printf '%s  %s\n' '6035037bd425879857c89d1b26d30739c2b2b277639ffd930d009b26d2a62b74' '../evidence/v217-authentication.patch' | sha256sum -c
+          git apply --check ../evidence/v217-authentication.patch
+          git apply ../evidence/v217-authentication.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.17","02.17","RETROVLT1")'
           mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"
           pin=ede7f0e392cc58af98e9755363bafa3e0bc6bc01
           for code in ngp ngpc; do
@@ -1072,7 +1090,7 @@ jobs:
           from pathlib import Path
           import zipfile
           root=Path('RetroVaultVita')
-          out=Path('source-output/RetroVault-Vita-2.0-beta1.2-account-usability.source.code.zip')
+          out=Path('source-output/RetroVault-Vita-2.0-beta1.3-authentication.source.code.zip')
           with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
               for p in sorted(root.rglob('*')):
                   if p.is_file() and '__pycache__' not in p.parts:
@@ -1082,7 +1100,7 @@ jobs:
               assert 'RetroVaultVita/src/online_work.cpp' in z.namelist()
               print('Source archive entries:',len(z.namelist()))
           PYSOURCE
-          (cd source-output && sha256sum RetroVault-Vita-2.0-beta1.2-account-usability.source.code.zip > SHA256SUMS.txt)
+          (cd source-output && sha256sum RetroVault-Vita-2.0-beta1.3-authentication.source.code.zip > SHA256SUMS.txt)
           cp evidence/workflow-commit.txt source-output/BUILD-COMMIT.txt
           cp source-output/SHA256SUMS.txt evidence/source-SHA256SUMS.txt
       - name: Install host test dependencies
@@ -1335,13 +1353,13 @@ jobs:
                   assert v.read(name) == Path(name).read_bytes(), name
               print('PASS: Alpha 2.4 shell icon, LiveArea and fallback branding match source assets')
           PY
-          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.0-beta1.2-account-usability.vpk
-          (cd ../output && sha256sum RetroVaultBeta-2.0-beta1.2-account-usability.vpk > SHA256SUMS.txt)
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.0-beta1.3-authentication.vpk
+          (cd ../output && sha256sum RetroVaultBeta-2.0-beta1.3-authentication.vpk > SHA256SUMS.txt)
       - name: Upload unpublished test VPK (never publish a release)
         if: ${{ inputs.build_native }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1.2-account-usability-private-VPK
+          name: RetroVault-2.0-beta1.3-authentication-private-VPK
           path: output/
           retention-days: 7
           if-no-files-found: error
@@ -1349,7 +1367,7 @@ jobs:
         if: ${{ inputs.build_native }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1.2-account-usability-source
+          name: RetroVault-2.0-beta1.3-authentication-source
           path: source-output/
           retention-days: 7
           if-no-files-found: error
@@ -1371,7 +1389,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1.2-account-usability-evidence-small
+          name: RetroVault-2.0-beta1.3-authentication-evidence-small
           path: compact-evidence/
           retention-days: 7
           if-no-files-found: warn
@@ -1379,7 +1397,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.0-beta1.2-account-usability-full-evidence
+          name: RetroVault-2.0-beta1.3-authentication-full-evidence
           path: |
             evidence/
             RetroVaultVita/build-logs/

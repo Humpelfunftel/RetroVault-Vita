@@ -1,0 +1,1612 @@
+name: RetroVault 2.18 Eclipse - R6 EXPERIMENTAL pending World Chat
+on:
+  workflow_dispatch:
+    inputs:
+      build_native:
+        description: Build uncertified R6 Vita VPK after offline host tests pass
+        required: true
+        type: boolean
+        default: true
+      test_rendered_ui:
+        description: Full Linux tutorial render matrix (recommended for final QA)
+        required: false
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: retrovault-native-218-r6-experimental
+  cancel-in-progress: false
+jobs:
+  final:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      LIBCLANG_PATH: /usr/lib/llvm-18/lib
+    steps:
+      # Source patches are in the separately uploaded checksum-verified ZIP.
+      - name: Checkout pinned workflow commit for patch bundle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: rv-ci
+          persist-credentials: false
+          sparse-checkout: |
+            /RetroVault-2.0-alpha2.3-patches.zip
+            /rv-ci/RetroVault-2.0-alpha2.3-patches.zip
+            /RetroVault-2.0-alpha2.4-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.4-incremental.zip
+            /RetroVault-2.0-alpha2.5-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.5-incremental.zip
+            /RetroVault-2.0-alpha2.6-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.6-incremental.zip
+            /RetroVault-2.0-alpha2.7-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.7-incremental.zip
+            /RetroVault-2.0-alpha2.8-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.8-incremental.zip
+            /RetroVault-2.0-alpha2.10-combined-navigation-fixed.zip
+            /rv-ci/RetroVault-2.0-alpha2.10-combined-navigation-fixed.zip
+            /RetroVault-2.0-alpha2.10-compact-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.10-compact-incremental.zip
+            /RetroVault-2.0-alpha2.11-refinement-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.11-refinement-incremental.zip
+            /RetroVault-2.0-alpha2.12-final-polish-incremental.zip
+            /rv-ci/RetroVault-2.0-alpha2.12-final-polish-incremental.zip
+            /RetroVault-2.0-beta1-private-foundation-incremental.zip
+            /rv-ci/RetroVault-2.0-beta1-private-foundation-incremental.zip
+            /RetroVault-2.0-beta1.1-account-complete-incremental.zip
+            /rv-ci/RetroVault-2.0-beta1.1-account-complete-incremental.zip
+            /RetroVault-2.0-beta1.2-account-usability-incremental.zip
+            /rv-ci/RetroVault-2.0-beta1.2-account-usability-incremental.zip
+            /RetroVault-2.0-beta1.3-authentication-incremental.zip
+            /rv-ci/RetroVault-2.0-beta1.3-authentication-incremental.zip
+            /RetroVault-2.18-Eclipse-phase2-lease-validation-incremental.zip
+            /rv-ci/RetroVault-2.18-Eclipse-phase2-lease-validation-incremental.zip
+            /RetroVault-2.18-isolated-closed-online-test-r2.zip
+            /rv-ci/RetroVault-2.18-isolated-closed-online-test-r2.zip
+            /RetroVault-2.18-R3-offline-native-inputs.zip
+            /rv-ci/RetroVault-2.18-R3-offline-native-inputs.zip
+            /RetroVault-2.18-R4-offline-native-inputs.zip
+            /rv-ci/RetroVault-2.18-R4-offline-native-inputs.zip
+            /RetroVault-2.18-R6-experimental.patch
+            /rv-ci/RetroVault-2.18-R6-experimental.patch
+          sparse-checkout-cone-mode: false
+      - name: Download exact v1.25 baseline and apply cumulative Alpha A1 + A2 + B1 + B2 + C1 + C2 + Beta A + Beta B + Beta C + Beta D1 + Beta D2 + RC1 + RC2.1 + Final + 1.27 A1 + A2 + A3 + A4 + A5 preview patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence output
+          bundle_name=RetroVault-2.0-alpha2.3-patches.zip
+          expected=3ae60b4a941ded5fdc643309d04510195c08e3364f5a23eccccf0e3c6b3762e1
+          bundle=''
+          for candidate in "rv-ci/$bundle_name" "rv-ci/rv-ci/$bundle_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\n' "$expected" "$candidate" | sha256sum -c; then
+                bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          if [[ -z "$bundle" ]]; then
+            echo "::error::No checksum-matching $bundle_name in the repository root or rv-ci folder at commit $GITHUB_SHA"
+            git -C rv-ci ls-tree -r --name-only HEAD | grep -iE 'final.*layout|patches\.zip' || true
+            exit 1
+          fi
+          echo "Using patch bundle: $bundle"
+          printf '%s  %s\n' '3ae60b4a941ded5fdc643309d04510195c08e3364f5a23eccccf0e3c6b3762e1' "$bundle" | sha256sum -c | tee evidence/patch-bundle-check.txt
+          unzip -tq "$bundle"
+          unzip -q "$bundle" -d evidence
+          curl -fL --retry 3 --retry-all-errors --retry-delay 3 'https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v1.25/RetroVault-Vita-1.25.source.code.zip' -o source.zip
+          echo '6debf13d77a1037e1fe9d3984542e01aa8667b0bba418991a745a47ac97b239c  source.zip' | sha256sum -c | tee evidence/baseline-check.txt
+          unzip -tq source.zip
+          unzip -q source.zip
+          echo '5407bae81b0172a4830e1acb495497ebec7b9327d2304287f0c33b4abc2a89ab  evidence/alpha-a1.patch' | sha256sum -c
+          printf '%s\n' "$GITHUB_SHA" > evidence/workflow-commit.txt
+          printf '%s\n' 'c1e22bffb3e2ad44229f3f65f9dfd9acf2fb3278' > evidence/baseline-build-commit.txt
+          cd RetroVaultVita
+          git apply --check ../evidence/alpha-a1.patch
+          git apply ../evidence/alpha-a1.patch
+          echo '3e3d47f4765db5bc3dad32bee4d9924eba5ff1e50161feca2a55f6d30ef1ab93  ../evidence/alpha-a2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-a2.patch
+          git apply ../evidence/alpha-a2.patch
+          echo '5a39c62728c93422434236ccde0790826e17914e480b02cc029d52befcd00391  ../evidence/alpha-b1.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-b1.patch
+          git apply ../evidence/alpha-b1.patch
+          echo 'c42ac0cf032a31342c94ea4d44bbd2746abafa539e676a21ef9802107f00ae1c  ../evidence/alpha-b2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-b2.patch
+          git apply ../evidence/alpha-b2.patch
+          echo '285a56c1e4e7aad86fc7e0736fb444796e91f9d1cb6ba91e4645646cfa8ebe0e  ../evidence/alpha-c1.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-c1.patch
+          git apply ../evidence/alpha-c1.patch
+          echo '7c088edc731286f737793a7269710dd7875e052652295ef07a5929d65a50fb19  ../evidence/alpha-c2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-c2.patch
+          git apply ../evidence/alpha-c2.patch
+          echo '73517bc42e919abe01e86e8150552e92e64264a7e1ee0b474e25e3e90bb7f52b  ../evidence/beta-a.patch' | sha256sum -c
+          git apply --check ../evidence/beta-a.patch
+          git apply ../evidence/beta-a.patch
+          echo 'a1824090ef35f60111ac97e120c0dae781c0eb699635f3884f3a20428d5edc24  ../evidence/beta-b.patch' | sha256sum -c
+          git apply --check ../evidence/beta-b.patch
+          git apply ../evidence/beta-b.patch
+          echo 'dc477fc64e522156b762d57f6db58da9b27a4e7643fd399971321fe58a32a258  ../evidence/beta-c-cover-capacity.patch' | sha256sum -c
+          git apply --check ../evidence/beta-c-cover-capacity.patch
+          git apply ../evidence/beta-c-cover-capacity.patch
+          echo '4d34dd79f3810fc2b8e11406fb822324eaff2d1846c746058f46ec0cfc04f661  ../evidence/beta-d1.patch' | sha256sum -c
+          git apply --check ../evidence/beta-d1.patch
+          git apply ../evidence/beta-d1.patch
+          echo '5824f9f3759a1d857391a836ebd86889dd1056978fd883dfc9993b4d2760e716  ../evidence/beta-d2.patch' | sha256sum -c
+          git apply --check ../evidence/beta-d2.patch
+          git apply ../evidence/beta-d2.patch
+          echo '27a2314d2359a04fc2e8e75c508c035ec65296d1411b6b1c05411f9fb72833e9  ../evidence/rc1.patch' | sha256sum -c
+          git apply --check ../evidence/rc1.patch
+          git apply ../evidence/rc1.patch
+          echo '3ff715b509d914600cd11367bb8b4c114dedbe9d6113e7f8a71878b4f9c877ab  ../evidence/rc21.patch' | sha256sum -c
+          git apply --check ../evidence/rc21.patch
+          git apply ../evidence/rc21.patch
+          echo '8118edb5b2c1e069b4bdb5cf9ec970985d0a2239c43b969324870412169670cb  ../evidence/final-layout.patch' | sha256sum -c
+          git apply --check ../evidence/final-layout.patch
+          git apply ../evidence/final-layout.patch
+          echo '3b3ebd8378a102068b375ea73a3e2f5364c016bce348ccd3d0735fcfd9f5abe0  ../evidence/alpha-127-a1.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a1.patch
+          git apply ../evidence/alpha-127-a1.patch
+          echo 'c2bb2dd3d125a3afaa25b3e7f92045ea1037ad948ca2bdc932a9ec7664ab0264  ../evidence/alpha-127-a2.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a2.patch
+          git apply ../evidence/alpha-127-a2.patch
+          echo '4faabc65e2e02db1cfb0ac839126e72a4881a5b4f9d574dcf98c81438c70788d  ../evidence/alpha-127-a3.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a3.patch
+          git apply ../evidence/alpha-127-a3.patch
+          # Retain all cache assertions; align name/studio expectations with A3.
+          cat > ../evidence/alpha-127-a3-cache-test-fix.patch <<'RVA3FIX'
+          --- a/tests/rc1_cache_test.cpp
+          +++ b/tests/rc1_cache_test.cpp
+          @@ -53,7 +53,15 @@
+               Library loaded(temp);assert(loaded.loadCache(false));assert(loaded.games.size()==lib.games.size());
+               // Search across field separators, exact byte semantics, stable order and edits.
+               Filter f;f.search="EDITED\nsynthetic_0";assert(lib.filtered(f)==(count?std::vector<size_t>{0}:std::vector<size_t>{}));
+          -    f.search="developer";assert(lib.filtered(f).size()==size_t(count));
+          +    // A3 limits name search to title/filename; studio is a separate exact filter.
+          +    f.search="developer";assert(lib.filtered(f).empty());assert(loaded.filtered(f).empty());
+          +    f.search="studio";assert(lib.filtered(f).empty());assert(loaded.filtered(f).empty());
+          +    f.search.clear();f.studio="sTuDiO";
+          +    assert(lib.filtered(f).size()==size_t(count));assert(loaded.filtered(f)==lib.filtered(f));
+          +    f.studio="unknown";assert(lib.filtered(f).empty());assert(loaded.filtered(f).empty());
+          +    f.studio="Studio";f.search="EDITED\nsynthetic_0";
+          +    assert(lib.filtered(f)==(count?std::vector<size_t>{0}:std::vector<size_t>{}));
+          +    assert(loaded.filtered(f)==lib.filtered(f));
+               if(count){
+                   lib.games[0].description=std::string(1,char(0xff));assert(!lib.saveCache());assert(read(path)==original&&!fs::exists(path.string()+".tmp"));
+                   lib.games[0].description.assign(8*1024*1024,'x');assert(!lib.saveCache());assert(read(path)==original&&!fs::exists(path.string()+".tmp"));
+          RVA3FIX
+          echo '330ef53225d2b6fb4c649f3273f653fb3d5774561abf517c9b7324c798be3a0f  ../evidence/alpha-127-a3-cache-test-fix.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a3-cache-test-fix.patch
+          git apply ../evidence/alpha-127-a3-cache-test-fix.patch
+          echo '56dac498d13ab7862cd530461b0857faf4c42606644cf51cc9a4bc904604b42d  ../evidence/alpha-127-a4.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a4.patch
+          git apply ../evidence/alpha-127-a4.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("1.27","01.27","RETROVLT1")'
+      - name: Harden native build version-report pipelines against SIGPIPE
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          import difflib
+          import re
+          expected = {
+              'tools/build_sega_vita.sh': 2,
+              'tools/build_extra_cores.sh': 1,
+              'tools/build_handheld_cores.sh': 3,
+          }
+          pattern = r"\| head -(?:n )?1(?=\s|;|$)"
+          changes = []
+          for name, count in expected.items():
+              path = Path(name)
+              old = path.read_text()
+              new, actual = re.subn(pattern, "| sed -n '1p'", old)
+              if actual != count:
+                  raise SystemExit(f'{name}: expected {count} version pipelines, got {actual}')
+              path.write_text(new)
+              changes.extend(difflib.unified_diff(old.splitlines(True), new.splitlines(True), fromfile='a/'+name, tofile='b/'+name))
+              print(f'{name}: hardened {actual} version-report pipelines')
+          Path('../evidence/native-build-sigpipe-fix.patch').write_text(''.join(changes))
+          PYFIX
+          for script in tools/build_sega_vita.sh tools/build_extra_cores.sh tools/build_handheld_cores.sh; do
+            bash -n "$script"
+          done
+          # Large output exposes early-reader SIGPIPE deterministically; keep pipefail enabled.
+          test "$(seq 1 100000 | sed -n '1p')" = 1
+          echo 'PASS: six version-report pipelines now drain producer output; strict error handling retained' | tee ../evidence/native-build-sigpipe-fix.log
+      - name: Apply A5 preview description import patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'f66e43f9b3747b90cc11e120e337f0f3aabfc8f2bbed9e4e34c8df230b4248be  ../evidence/alpha-127-a5-description-import.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a5-description-import.patch
+          git apply ../evidence/alpha-127-a5-description-import.patch
+      - name: Apply A5.2 Pocket integration patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '2a89486170da381e5bb6c738c3c14b4dc2b2df9ca11a559c517dc4dae2d0bc1e  ../evidence/alpha-127-a52-pocket.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a52-pocket.patch
+          git apply ../evidence/alpha-127-a52-pocket.patch
+      - name: Correct expanded console host-test fixtures
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > ../evidence/alpha-127-a52-console-fixtures-fix.patch <<'RVPOCKETFIX'
+          --- a/tests/description_pack_test.cpp
+          +++ b/tests/description_pack_test.cpp
+          @@ -18,7 +18,8 @@
+           // codes are the production ABI; no fake SQLite implementation is used.
+           namespace rv {
+           const char* consoleFolder(Console c) {
+          -    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md"};
+          +    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md", "ngp", "ngpc"};
+          +    static_assert(sizeof(names) / sizeof(names[0]) == ConsoleCount, "Update fixture for every console");
+               return validConsole(c) ? names[int(c)] : "";
+           }
+           }
+          @@ -392,6 +393,8 @@
+           } // namespace
+           int main() {
+               try {
+          +        CHECK(std::string(consoleFolder(Console::NGP)) == "ngp");
+          +        CHECK(std::string(consoleFolder(Console::NGPC)) == "ngpc");
+                   CHECK(sqlite3_threadsafe() == 0); // Must link the project's bundled SQLite.
+                   Fixture fixture;
+                   // Construct the large test fixture before the runtime Catalog establishes
+          --- a/tests/native_online_io_test.cpp
+          +++ b/tests/native_online_io_test.cpp
+          @@ -14,7 +14,8 @@
+           #endif
+           namespace rv {
+           const char* consoleFolder(Console c) {
+          -    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md"};
+          +    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md", "ngp", "ngpc"};
+          +    static_assert(sizeof(names) / sizeof(names[0]) == ConsoleCount, "Update fixture for every console");
+               return validConsole(c) ? names[static_cast<int>(c)] : "invalid";
+           }
+           #if defined(RV_NATIVE_CONTRACT_ART)
+          --- a/tests/native_online_worker_test.cpp
+          +++ b/tests/native_online_worker_test.cpp
+          @@ -9,7 +9,8 @@
+           
+           namespace rv {
+           const char* consoleFolder(Console c) {
+          -    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md"};
+          +    static const char* names[] = {"nes", "snes", "gb", "gbc", "gba", "nds", "sms", "gg", "md", "ngp", "ngpc"};
+          +    static_assert(sizeof(names) / sizeof(names[0]) == ConsoleCount, "Update fixture for every console");
+               return validConsole(c) ? names[static_cast<int>(c)] : "invalid";
+           }
+           namespace online { namespace tgdb {
+          RVPOCKETFIX
+          echo '71dc20332c04ecb05837e4b9caee9bc17bc29f41bfe933293d45480889e7d073  ../evidence/alpha-127-a52-console-fixtures-fix.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a52-console-fixtures-fix.patch
+          git apply ../evidence/alpha-127-a52-console-fixtures-fix.patch
+      - name: Acquire and archive exact RACE core source (no prebuilt binaries)
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          # Preserve the exact core revision successfully built in Alpha A5.2.
+          race_pin=c660d9ab5aafb47aefff90182ca90d319ad9b077
+          git init "$RUNNER_TEMP/rv-race"
+          git -C "$RUNNER_TEMP/rv-race" remote add origin https://github.com/libretro/RACE.git
+          git -C "$RUNNER_TEMP/rv-race" fetch --depth 1 origin "$race_pin"
+          git -C "$RUNNER_TEMP/rv-race" checkout --detach FETCH_HEAD
+          revision=$(git -C "$RUNNER_TEMP/rv-race" rev-parse HEAD)
+          test "$revision" = "$race_pin"
+          echo "$revision" | tee ../evidence/race-commit.txt
+          mkdir -p third_party/cores/race
+          git -C "$RUNNER_TEMP/rv-race" archive HEAD | tar -x -C third_party/cores/race
+          test -f third_party/cores/race/Makefile
+          test -f third_party/cores/race/license.txt
+          printf '# RACE source snapshot\n\nUpstream: https://github.com/libretro/RACE\nRevision: %s\nLicense: see unmodified license.txt and source notices.\nBuilt from source with upstream platform=vita; API symbols renamed by RetroVault build script.\n' "$revision" > third_party/cores/race/RETROVAULT_SOURCE.md
+      - name: Generate original Pocket placeholders
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
+          /usr/bin/python3 tools/prepare_pocket_placeholders.py
+      - name: Apply A5.3 companion catalog and acquire upstream metadata and artwork inventory
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'c4250066862c489ca04354e5aaf434290ad6a0c98e398a8f5248a687fdbf1369  ../evidence/alpha-127-a53-pocket-database.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a53-pocket-database.patch
+          git apply ../evidence/alpha-127-a53-pocket-database.patch
+          # Reject unidentifiable RDB titles without aborting the reviewed catalog.
+          /usr/bin/python3 - <<'PYEMPTYKEY'
+          from pathlib import Path
+          p=Path('tools/build_pocket_catalog.py')
+          s=p.read_text(encoding='utf-8')
+          old="                title=display_title(rec['name']); key=canonical_key(rec)\n"
+          new="""                # The reviewed seed owns all identities. Unidentifiable upstream
+                          # rows cannot contribute safe aliases, hashes or artwork matches.
+                          if not normalize_name(rec['name']):
+                              unmatched[c].append(rec['name'])
+                              print(f"Skipping unidentifiable {c} upstream title: {rec['name']!r}")
+                              continue
+                          title=display_title(rec['name']); key=canonical_key(rec)
+          """
+          if s.count(old)!=1:
+              raise SystemExit('Unexpected Pocket catalog builder source; refusing ambiguous edit')
+          p.write_text(s.replace(old,new,1),encoding='utf-8')
+          PYEMPTYKEY
+          # Reviewed regional and series-name matching for both Pocket consoles.
+          /usr/bin/python3 - <<'PYPOCKETALIASES'
+          from pathlib import Path
+          import csv, json, re
+          p=Path('tools/build_pocket_catalog.py')
+          s=p.read_text(encoding='utf-8')
+          def replace(old,new):
+              global s
+              if s.count(old)!=1: raise SystemExit('Unexpected Pocket builder: '+old[:100])
+              s=s.replace(old,new,1)
+          # Explicit series-name and regional-title crosswalks, not fuzzy matches.
+          extra={
+           ('ngp','Baseball Stars'):['Baseball Stars - Pocket Sports Series'],
+           ('ngp','King of Fighters R-1'):['King of Fighters R-1 - Pocket Fighting Series'],
+           ('ngp','Pocket Tennis'):['Pocket Tennis - Pocket Sports Series'],
+           ('ngp','Samurai Shodown!'):['Samurai Shodown! - Pocket Fighting Series'],
+           ('ngp',"Neo Geo Cup '98 Plus"):["NeoGeo Cup '98"],
+           ('ngpc','Baseball Stars Color'):['Baseball Stars Color - Pocket Sports Series'],
+           ('ngpc','Pocket Tennis Color'):['Pocket Tennis Color - Pocket Sports Series'],
+           ('ngpc','Densha de Go! 2'):['Densha de Go! 2 on Neo Geo Pocket'],
+           ('ngpc','Bikkuriman 2000 Viva! Pocket Festival'):['Bikkuriman 2000 - Viva! Pocket Festival!'],
+           ('ngpc','The Last Blade: Beyond the Destiny'):['Bakumatsu Rouman Tokubetsu Hen - Gekka no Kenshi - Tsuki ni Saku Hana, Chiri Yuku Hana'],
+          }
+          # Accept only known, non-semantic trailing region and language annotations.
+          regions={'usa','europe','japan','world','korea','australia','brazil','france','germany','spain','italy','canada','taiwan','china','uk','united kingdom','netherlands','argentina','asia','denmark','hong kong','mexico','norway','russia','sweden','brazil, portugal','brazil, spain','europe, asia','europe, australia','europe, brazil','japan, europe','japan, europe, brazil','japan, korea','japan, usa','japan, usa, brazil','usa, australia','usa, brazil','usa, europe','usa, europe, brazil','usa, europe, korea','usa, korea'}
+          langs=set('da de el en en-gb en-us es fi fr it ja ko nl no pl pt sv tr zh'.split())
+          def fold(t): return ' '.join(t.translate(str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')).split())
+          def base(t):
+              while True:
+                  m=re.search(r' \(([^()]*)\)$',t)
+                  if not m: return t
+                  tag=fold(m.group(1)); codes=tag.split(',')
+                  if tag not in regions and not (len(codes)<=12 and len(codes)==len(set(codes)) and all(x in langs for x in codes)): return t
+                  t=t[:m.start()]
+          # Generate an immutable, console-scoped native crosswalk from reviewed seed names.
+          # Include the upstream filename's documented substitutions as literal aliases.
+          subst=str.maketrans({k:'_' for k in '&*/:<>?\\|"'})
+          rows=list(csv.DictReader(Path('database/pocket-seed.tsv').open(encoding='utf-8',newline=''),delimiter='\t'))
+          owned={}; pairs={}
+          for row in rows:
+              c,t=row['console'],row['title']
+              names=[t,*row['aliases'].split(';'),*extra.get((c,t),[])]
+              for name in names:
+                  if not name.strip(): continue
+                  for alias in (base(name.strip()),base(name.strip()).translate(subst)):
+                      if not alias or any(x in alias for x in ('/','\\','%')): continue
+                      key=(c,fold(alias)); owned.setdefault(key,set()).add(t)
+                      pairs.setdefault((c,t),set()).add(alias)
+          reviewed={key:next(iter(ts)) for key,ts in owned.items() if len(ts)==1}
+          entries=[]
+          for (c,t),names in sorted(pairs.items()):
+              for name in sorted(names):
+                  if reviewed.get((c,fold(name)))==t:
+                      entries.append((c,t,name))
+          header='// Reviewed Pocket title/thumbnail aliases; generated before build.\n'
+          header+='\n'.join('  {Console::'+('NGP' if c=='ngp' else 'NGPC')+', '+json.dumps(fold(t),ensure_ascii=False)+', '+json.dumps(fold(a),ensure_ascii=False)+'},' for c,t,a in entries)+'\n'
+          Path('include/pocket_reviewed_aliases.inc').write_text(header,encoding='utf-8')
+          # Embed the reviewed map in the builder. Actual filenames still need Git blob,
+          # SHA-256, valid PNG pixels, bounded dimensions and unique console ownership.
+          helper='\nREVIEWED_ALIASES = '+repr(reviewed)+'\n'
+          helper+='REGIONS = '+repr(sorted(regions))+'\nLANGS = '+repr(sorted(langs))+'\n'
+          helper+='''
+          def reviewed_base(t):
+              while True:
+                  m=re.search(r' \\(([^()]*)\\)$',t)
+                  if not m: return t
+                  tag=m.group(1).lower(); codes=tag.split(',')
+                  if tag not in REGIONS and not (len(codes)<=12 and len(codes)==len(set(codes)) and all(x in LANGS for x in codes)): return t
+                  t=t[:m.start()]
+          def reviewed_fold(t):
+              return ' '.join(t.translate(str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')).split())
+          def reviewed_title(c,t):
+              return REVIEWED_ALIASES.get((c,reviewed_fold(reviewed_base(t))))
+          '''
+          replace('def build(seed, out, rdb=None, art=None):',helper+'\ndef build(seed, out, rdb=None, art=None):')
+          replace("    seed_ids=set(games)\n", "    seed_ids=set(games)\n    for (c,alias),title in REVIEWED_ALIASES.items():\n        owner=game_id(c,norm(title))\n        if owner in games and norm(alias): aliases[(c,norm(alias))].add(owner)\n")
+          # Keep previous empty-key guard. Recognized Pocket file extensions are removed
+          # by norm() before resolving RDB names and ROM-name fallbacks.
+          replace("                base=norm(title); matches=aliases.get((c,base),set())\n", "                base=norm(title); matches=aliases.get((c,base),set())\n                if not matches:\n                    reviewed=reviewed_title(c,title)\n                    if reviewed: matches={game_id(c,norm(reviewed))} & seed_ids\n")
+          replace("                if not re.fullmatch(re.escape(row[2])+r'(?: \\((?:USA|Europe|Japan|World|Japan, Europe|Japan, USA|USA, Europe)\\))*',candidate,re.I): continue\n", "                if reviewed_title(c,candidate)!=row[2]: continue\n")
+          p.write_text(s,encoding='utf-8')
+          q=Path('src/enrichment_index.cpp');cpp=q.read_text(encoding='utf-8')
+          old='''  return a == b || (a.size() > b.size() && a.compare(0, b.size(), b) == 0 &&
+                              regionSuffix(a.substr(b.size()), g.console));'''
+          new='''  if (a == b || (a.size() > b.size() && a.compare(0, b.size(), b) == 0 &&
+                           regionSuffix(a.substr(b.size()), g.console))) return true;
+            if (isPocket(g.console)) {
+              struct Alias { Console console; const char* canonical; const char* spelling; };
+              static constexpr Alias reviewed[] = {
+          #include "pocket_reviewed_aliases.inc"
+              };
+              for (const auto& entry : reviewed) {
+                if (entry.console != g.console || b != entry.canonical) continue;
+                const std::string alias(entry.spelling);
+                if (a == alias || (a.size() > alias.size() && a.compare(0, alias.size(), alias) == 0 &&
+                                   regionSuffix(a.substr(alias.size()), g.console))) return true;
+              }
+            }
+            return false;'''
+          if cpp.count(old)!=1: raise SystemExit('Unexpected native identity matcher')
+          q.write_text(cpp.replace(old,new,1),encoding='utf-8')
+          print('Prepared',len(entries),'explicit reviewed Pocket spellings; no fuzzy matching')
+          PYPOCKETALIASES
+          /usr/bin/python3 - <<'PYPOCKETALIASREGRESSION'
+          from pathlib import Path
+          p=Path('tests/pocket_metadata_test.cpp')
+          s=p.read_text(encoding='utf-8')
+          old=' Game g;g.console=Console::NGPC;'
+          new=''' Game alias;alias.console=Console::NGP;alias.filename="Pocket Tennis - Pocket Sports Series (Japan, Europe) (En,Ja).ngp";
+           CHECK(enrichment::matchesOriginal(alias,"Pocket Tennis"));
+           CHECK(!enrichment::matchesOriginal(alias,"Pocket Tennis Color"));
+           alias.filename="Pocket Tennis - Pocket Sports Series (Japan, Europe) (En,Ja) (Demo).ngp";
+           CHECK(!enrichment::matchesOriginal(alias,"Pocket Tennis"));
+           alias.console=Console::NGPC;alias.filename="Pocket Tennis Color - Pocket Sports Series (World) (En,Ja).ngpc";
+           CHECK(enrichment::matchesOriginal(alias,"Pocket Tennis Color"));
+           CHECK(!enrichment::matchesOriginal(alias,"Pocket Tennis"));
+           Game g;g.console=Console::NGPC;'''
+          if s.count(old)!=1: raise SystemExit('Unexpected Pocket metadata test source')
+          p.write_text(s.replace(old,new,1),encoding='utf-8')
+          PYPOCKETALIASREGRESSION
+          # Fix the legacy-catalog regression expectation without changing the catalog or weakening artwork gates.
+          /usr/bin/python3 - <<'PYPOCKETLEGACY'
+          from pathlib import Path
+          p=Path('tests/pocket_metadata_test.cpp')
+          s=p.read_text(encoding='utf-8')
+          changes = [(' CHECK(c.lookup(Console::NES,"Super Mario Bros. 3 (USA).nes").status==CatalogStatus::Matched);', ' // The unchanged legacy catalog contains five identities for this alias.\n CHECK(c.lookup(Console::NES,"Super Mario Bros. 3 (USA).nes").status==CatalogStatus::Ambiguous);\n auto legacy=c.lookup(Console::NES,"Super Mario Bros. (USA).nes");\n CHECK(legacy.status==CatalogStatus::Matched&&legacy.record.id=="nes_ef4ee1738e7c"&&legacy.record.title=="Super Mario Bros.");\n auto legacy3=c.byId(Console::NES,"nes_45ec537336d0","manual");\n CHECK(legacy3.status==CatalogStatus::Matched&&legacy3.record.title=="Super Mario Bros. 3");'), ('CHECK(reader.lookup(console,match.record,a));', 'if(!reader.lookup(console,match.record,a))throw std::runtime_error("Pocket cover validation failed: "+code+" / "+id+" / "+match.record.title+" / "+reader.diagnostic());')]
+          for old,new in changes:
+              if s.count(old)!=1: raise SystemExit('Unexpected Pocket regression source; refusing ambiguous edit: '+old)
+              s=s.replace(old,new,1)
+          p.write_text(s,encoding='utf-8')
+          print('Corrected legacy NES test: verify ambiguous alias, unique alias and exact manual identity. Cover row diagnostics retained.')
+          PYPOCKETLEGACY
+          echo '483e51b8ca759942434f477fc2faf748612927bba7fdb2671c3998891cb5f4cd  ../evidence/alpha-127-a54-pocket-artwork.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a54-pocket-artwork.patch
+          git apply ../evidence/alpha-127-a54-pocket-artwork.patch
+          echo 'e7ed9c46880eb1e2c9a88d98030b791dcb5830288d2b3bdf81e3faaa7fa0ee4b  ../evidence/alpha-127-a55-rom-variants.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a55-rom-variants.patch
+          git apply ../evidence/alpha-127-a55-rom-variants.patch
+          echo '43230990cfbb0f4532c0e2dd2479d596139d8afd9ce5ec65b78de44710eb5856  ../evidence/alpha-127-a56-metadata-retry.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a56-metadata-retry.patch
+          git apply ../evidence/alpha-127-a56-metadata-retry.patch
+          echo '302fcac32b4156af40080eb4abda3163fabaf71471143f2de990e20931244493  ../evidence/alpha-127-a6-save-pocket.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a6-save-pocket.patch
+          git apply ../evidence/alpha-127-a6-save-pocket.patch
+          echo '22d4277b7f13e5c5cea48dfe80ae7cc54d931f55a27813da246532704c56feab  ../evidence/alpha-127-a7-personal.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a7-personal.patch
+          git apply ../evidence/alpha-127-a7-personal.patch
+          cat > ../evidence/a7-metadata-regression-fix.patch <<'RVA7METAFIX'
+          --- a/tests/metadata_save_test.cpp
+          +++ b/tests/metadata_save_test.cpp
+          @@ -74,6 +74,9 @@
+               g.year = "1990"; g.genre = "Puzzle"; g.players = "2"; g.studio = "Studio"; g.developer = "Developer";
+               g.favorite = n % 2; g.hiddenFromRecent = n % 3 == 0;
+               g.lastPlayed = 123 + n; g.added = 99 + n; g.playSeconds = 500 + n;
+          +#ifndef RV_METADATA_BASELINE
+          +    g.launchCount = 10 + n;
+          +#endif
+               auto fields = values(g); g.metadataBaseline.assign(fields.begin(), fields.end());
+               g.metadataUserMask = static_cast<uint32_t>(n % 128);
+               return g;
+          @@ -84,6 +87,10 @@
+           Json referencePersistent(const rv::Game& g) {
+               Json entry{{"id", g.id}, {"favorite", g.favorite}, {"hidden_from_recent", g.hiddenFromRecent},
+                   {"last_played", g.lastPlayed}, {"play_seconds", g.playSeconds}, {"added", g.added}};
+          +#ifndef RV_METADATA_BASELINE
+          +    // A7 extends the persisted schema; the historical baseline stays unchanged.
+          +    entry["launch_count"] = g.launchCount;
+          +#endif
+               const auto fields = values(g);
+               uint32_t mask = g.metadataUserMask;
+               for (size_t i = 0; i < fields.size(); ++i) {
+          @@ -328,7 +335,7 @@
+               f.put("roms/nes/metadata.json", "{\"games\":{\"Game0.nes\":{\"year\":\"1988\",\"description\":\"local description\"}}}");
+               const std::string local = f.text("roms/nes/metadata.json");
+               rv::Library lib(f.root); lib.scan(); CHECK(lib.games.size() == 2);
+          -    auto& g = lib.games[0]; CHECK(g.id == "nes/Game0.nes");
+          +    auto& g = lib.games[0]; CHECK(g.id == "nes/Game0.nes"); CHECK(g.launchCount == 0);
+               // Simulate the editor's successful durable operation without a per-field
+               // cache save. Startup must use authoritative overrides above a stale cache.
+               const auto staleCache = f.text("library-cache.json");
+          @@ -345,14 +352,23 @@
+               CHECK(restart.saveCache()); rv::Library fast(f.root); CHECK(fast.loadCache(false));
+               CHECK(fast.games[0].title == "Edited title" && fast.games[0].description.empty());
+               CHECK(fast.games[0].metadataUserMask == restart.games[0].metadataUserMask);
+          -    auto& session = restart.games[0]; session.lastPlayed = 999; session.playSeconds = 1001; session.hiddenFromRecent = true;
+          +    auto& session = restart.games[0]; session.lastPlayed = 999; session.playSeconds = 1001; session.launchCount = 9; session.hiddenFromRecent = true;
+               const Json beforeSession = f.json(); CHECK(restart.saveSession(0));
+               Json expected = beforeSession;
+               for (auto& entry : expected["games"]) if (entry["id"] == session.id) {
+          -        entry["last_played"] = 999; entry["play_seconds"] = 1001; entry["hidden_from_recent"] = true;
+          +        entry["last_played"] = 999; entry["play_seconds"] = 1001; entry["launch_count"] = 9; entry["hidden_from_recent"] = true;
+               }
+               CHECK(f.json() == expected); CHECK(f.text("roms/nes/metadata.json") == local);
+               CHECK(fs::file_size(f.path("roms/nes/Game0.nes")) == 0);
+          +    // The old cache must not mask a newly persisted session counter.
+          +    rv::Library reopened(f.root); CHECK(reopened.initialize());
+          +    CHECK(reopened.games.size() == 2);
+          +    CHECK(reopened.games[0].launchCount == 9);
+          +    CHECK(reopened.games[0].playSeconds == 1001);
+          +    CHECK(reopened.games[0].description.empty() && reopened.games[0].favorite);
+          +    CHECK(reopened.games[1].launchCount == 0);
+          +    CHECK(reopened.saveCache()); rv::Library cached(f.root); CHECK(cached.loadCache(false));
+          +    CHECK(cached.games[0].launchCount == 9 && cached.games[1].launchCount == 0);
+               ++suites;
+           }
+           
+          RVA7METAFIX
+          echo '9d3f376ac3f884655550ef17ef84ca5f21c8540dca11c37407feb19a5e8ced62  ../evidence/a7-metadata-regression-fix.patch' | sha256sum -c
+          git apply --check ../evidence/a7-metadata-regression-fix.patch
+          git apply ../evidence/a7-metadata-regression-fix.patch
+          echo '0ee8bdd8490c9f3ce8613a873f206707a5fcbddcf0187d0f2876c89fd26e4d3e  ../evidence/alpha-127-a8-progression.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a8-progression.patch
+          git apply ../evidence/alpha-127-a8-progression.patch
+          echo 'a97c759d8100debc529100a1fb52d653f15967b84c5f457a60fcd2d942697032  ../evidence/alpha-127-a9-warm-return.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-a9-warm-return.patch
+          git apply ../evidence/alpha-127-a9-warm-return.patch
+          echo 'b2e7019d915e88de8efeb8c74e5b0f22a664c90174d1b4e8eda50bb69208d8df  ../evidence/alpha-127-rc1-completion.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-rc1-completion.patch
+          git apply ../evidence/alpha-127-rc1-completion.patch
+          echo '5d25376caef316314c91f392753a54b4a322b3e1428fd14585c699bff6e7706e  ../evidence/alpha-127-rc1-pixel-avatars.patch' | sha256sum -c
+          git apply --check ../evidence/alpha-127-rc1-pixel-avatars.patch
+          git apply ../evidence/alpha-127-rc1-pixel-avatars.patch
+          echo 'bde7d05358c5e6fa780788d5c2fbb9dc4427446831794e5b5219434403896a4c  ../evidence/v128-refinement.patch' | sha256sum -c
+          git apply --check ../evidence/v128-refinement.patch
+          git apply ../evidence/v128-refinement.patch
+          echo 'a8799438a8852c7f63d1c4bf2d8291ecb4c520e0ee4eee8bdd815718912b2972  ../evidence/v1281-ui-correction.patch' | sha256sum -c
+          git apply --check ../evidence/v1281-ui-correction.patch
+          git apply ../evidence/v1281-ui-correction.patch
+          echo '5e184f0473309831723600d0bf21cd7e5e385b08222b6e88b2519bd5e3b72f86  ../evidence/v1282-cover-avatar.patch' | sha256sum -c
+          git apply --check ../evidence/v1282-cover-avatar.patch
+          git apply ../evidence/v1282-cover-avatar.patch
+          echo 'e3b01f7a686230a9dab38f5912221091bf859bd0d2fb9a89d9f4c0f286a3563a  ../evidence/v1283-seamless-return-avatar.patch' | sha256sum -c
+          git apply --check ../evidence/v1283-seamless-return-avatar.patch
+          git apply ../evidence/v1283-seamless-return-avatar.patch
+          echo '8b1caf16fb896087d011d3584d80d67ed8a6eec87b126e6bf15421f02a540534  ../evidence/v129-eclipse-foundation.patch' | sha256sum -c
+          git apply --check ../evidence/v129-eclipse-foundation.patch
+          git apply ../evidence/v129-eclipse-foundation.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("1.29","01.29","RETROVLT1")'
+          echo '53d67e09eaf2d8a1969a3f082af2dd9f018af088313b090309d6f35a278a2fa6  ../evidence/v200-alpha1-ui.patch' | sha256sum -c
+          git apply --check ../evidence/v200-alpha1-ui.patch
+          git apply ../evidence/v200-alpha1-ui.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.00","02.00","RETROVLT1")'
+          echo 'bedc79e4890d9a25163ce2f24e768f950eb77e3554dec6149a2529942a4ce78b  ../evidence/v201-alpha2-ui.patch' | sha256sum -c
+          git apply --check ../evidence/v201-alpha2-ui.patch
+          git apply ../evidence/v201-alpha2-ui.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.01","02.01","RETROVLT1")'
+          echo 'f2b8028094b7a48b6a99f83316e7828d388be9cfd77a47a8569f990cbd24a94a  ../evidence/v202-alpha21-stability.patch' | sha256sum -c
+          git apply --check ../evidence/v202-alpha21-stability.patch
+          git apply ../evidence/v202-alpha21-stability.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.02","02.02","RETROVLT1")'
+          echo '2126fb5601c15262fd3ddd1623dd63504bc6fe6a9fecb162ff1ad8bebaa6605a  ../evidence/v203-alpha22-visual.patch' | sha256sum -c
+          git apply --check ../evidence/v203-alpha22-visual.patch
+          git apply ../evidence/v203-alpha22-visual.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.03","02.03","RETROVLT1")'
+          echo 'f80e858881cfecd3d773212257531b1030e7aa997d88d412466ecda52c9a0f22  ../evidence/v204-alpha23-polish.patch' | sha256sum -c
+          git apply --check ../evidence/v204-alpha23-polish.patch
+          git apply ../evidence/v204-alpha23-polish.patch
+          # Alpha 2.3: update legacy regression expectations for full-field artwork and the separate Language category.
+          cat > ../evidence/v204-alpha23-test-contract-fix.patch <<'RV_ALPHA23_CONTRACT_PATCH'
+          diff --git a/tests/beta_d1_settings_source_test.py b/tests/beta_d1_settings_source_test.py
+          index 7fbf1bd..492d375 100644
+          --- a/tests/beta_d1_settings_source_test.py
+          +++ b/tests/beta_d1_settings_source_test.py
+          @@ -5,7 +5,8 @@ root=Path(__file__).resolve().parents[1]
+           ui=(root/'src/settings_ui.inc').read_text(); help=(root/'include/help_content.hpp').read_text(); contact=(root/'src/contact_ui.inc').read_text()
+           groups=re.search(r"groups\s*\{\{(.*?)\}\};",help,re.S)[1]
+           rows=[list(map(int,re.findall(r"\d+",row))) for row in re.findall(r"\{([^{}]*)\}",groups)]
+          -assert len(rows)==9 and all(rows)
+          +assert len(rows)==10 and all(rows)
+          +assert rows[9]==[1] and 1 not in rows[0], "Language must have its own category"
+           ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==43
+           assert set(ids)==set(range(49))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
+           assert 'settingsCategory=help::General;screen=Screen::Settings;' in ui
+          @@ -19,4 +20,4 @@ assert 'qrTransferMatrix={};screen=Screen::SettingsItems;' in contact
+           assert 'std::to_string(lib.settings.autoSweepCursor)+" / "+std::to_string(lib.games.size())' in ui
+           assert 'help::Chapters.back().body' in ui
+           assert 'Settings > Performance > Storage details' in help
+          -print('PASS Beta D1: 9 groups, 41 visible stable setting IDs + tutorial, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          +print('PASS Beta D1: 10 groups, 41 visible stable setting IDs + tutorial, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          diff --git a/tests/browsing_performance_source_test.py b/tests/browsing_performance_source_test.py
+          index 76d7926..5bec12f 100644
+          --- a/tests/browsing_performance_source_test.py
+          +++ b/tests/browsing_performance_source_test.py
+          @@ -44,7 +44,7 @@ def main():
+               assert 'tabMetricsContext!=metrics' in grid and 'tabWidths[i]' in grid
+               assert 'if(x-2>=932||x+t[1]+2<=28)continue;' in grid
+               assert 'fittedText.fit(s,n,width,textMetricsContext()' in text
+          -    cover=section(text,'    void cover(size_t index,float x,float y,float w,float h) {','    void wifiIndicator(')
+          +    cover=section(text,'    void cover(size_t index,float x,float y,float w,float h,bool fillCard=false) {','    void wifiIndicator(')
+               browsing=cover.split('if(browsing){',1)[1].split('}else if(!g.cover.empty())',1)[0]
+               assert 'textures.find(key)' in browsing and 'frameCoverRequests.push_back(index)' in browsing
+               assert all(x not in browsing for x in ('loadCoverPixels','resolveArtwork','image(','fopen'))
+          @@ -54,7 +54,7 @@ def main():
+               assert 'StartupPreloadTimeUs' not in preload and 'VisibleReturnTimeUs' not in preload
+               assert 'media::loadLibraryCoverPixels(lib.root,g,pixels,error,true)' in preload
+               assert 'PreloadBytes' in preload and 'roundedTextureBytes(' in preload and 'cover_cache_hits=' in text
+          -    pump=section(text,'    void pumpCoverWork(){','    void cover(size_t index,float x,float y,float w,float h) {')
+          +    pump=section(text,'    void pumpCoverWork(){','    void cover(size_t index,float x,float y,float w,float h,bool fillCard=false) {')
+               assert 'coverWorker.start' in pump and 'std::memory_order_release' in pump and 'std::memory_order_acquire' in pump
+               assert 'coverWorker.join' in pump and 'pumpCoverWork();beginFrame();' in text
+               assert 'coverJobDiscard=true' in text and 'joinCoverWorker();' in text
+          @@ -69,7 +69,7 @@ def main():
+                   for start,end in [
+                       ('    void rescan(bool reset=true) {','    void tab('),
+                       ('    void run(bool returned) {','\n};\n'),
+          -            ('    void cover(size_t index,float x,float y,float w,float h) {','    void wifiIndicator('),
+          +            ('    void cover(size_t index,float x,float y,float w,float h,bool fillCard=false) {','    void wifiIndicator('),
+                       ('    void openCover(size_t index,bool assignMissing=true) {','    void openCoverSearch() {'),
+                   ]:
+                       assert section(text,start,end)==section(baseline,start,end),start
+          diff --git a/tests/settings_ui_test.py b/tests/settings_ui_test.py
+          index 6bdf11d..e4c0582 100644
+          --- a/tests/settings_ui_test.py
+          +++ b/tests/settings_ui_test.py
+          @@ -269,9 +269,9 @@ def real_ui(executable, output, navigation_only=False):
+           
+               def touch_paths(s, mark):
+                   s.tap('START');s.touch(200,130);mark('@theme')
+          -        # XL item height = 68px; Theme is the second row, y=186..249.
+          -        s.touch(200,215);mark('@dark')
+          -        s.touch(875,215);mark('@light');s.touch(795,215);mark('@dark')
+          +        # XL item height = 68px; Theme is now the first row, y=118..181.
+          +        s.touch(200,147);mark('@dark')
+          +        s.touch(875,147);mark('@light');s.touch(795,147);mark('@dark')
+                   s.touch(110,520);s.down(5);s.tap('X');s.touch(200,215);mark('@storage_total')
+                   s.touch(340,520);mark('@storage_total')
+                   s.touch(110,520);mark('@storage_details');s.touch(110,520)
+          RV_ALPHA23_CONTRACT_PATCH
+          echo 'c64112ba23e9a43227e65c07c154955f8755fbb6a69f4d9495061ffb7ced8b18  ../evidence/v204-alpha23-test-contract-fix.patch' | sha256sum -c
+          git apply --check ../evidence/v204-alpha23-test-contract-fix.patch
+          git apply ../evidence/v204-alpha23-test-contract-fix.patch
+          python3 tests/browsing_performance_source_test.py | tee ../evidence/alpha23-browsing-contract-preflight.log
+          python3 tests/beta_d1_settings_source_test.py | tee ../evidence/alpha23-settings-contract-preflight.log
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.04","02.04","RETROVLT1")'
+          # Alpha 2.4 is a separately uploaded incremental bundle; keep the tested Alpha 2.3 bundle untouched.
+          increment_name=RetroVault-2.0-alpha2.4-incremental.zip
+          increment_sha=f049a78ef10b8374e76d0fefc73b3c136cf87bbf808999cebb6d8b731924a1bf
+          increment=''
+          for candidate in "../rv-ci/$increment_name" "../rv-ci/rv-ci/$increment_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$increment_sha" "$candidate" | sha256sum -c; then increment="$candidate"; break; fi
+          done
+          if [[ -z "$increment" ]]; then echo "::error::Missing checksum-matching $increment_name"; exit 1; fi
+          printf '%s  %s\n' "$increment_sha" "$increment" | sha256sum -c | tee ../evidence/alpha24-increment-check.txt
+          unzip -tq "$increment"
+          unzip -p "$increment" v205-alpha24-unified.patch > ../evidence/v205-alpha24-unified.patch
+          echo 'e01c7ff424900892a1e4643088372ce2dc2c049ed112595ddca28c72ea37f43b  ../evidence/v205-alpha24-unified.patch' | sha256sum -c
+          git apply --check ../evidence/v205-alpha24-unified.patch
+          git apply ../evidence/v205-alpha24-unified.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.05","02.05","RETROVLT1")'
+          # Apply the separately uploaded Alpha 2.5 patch after the verified Alpha 2.4 base.
+          increment_name=RetroVault-2.0-alpha2.5-incremental.zip
+          increment_sha=54225134c4ea3bb4827b1ddfaf8621c6e7d7e3c9cded7acc5774e40a0ed2d71b
+          increment=''
+          for candidate in "../rv-ci/$increment_name" "../rv-ci/rv-ci/$increment_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$increment_sha" "$candidate" | sha256sum -c; then increment="$candidate"; break; fi
+          done
+          if [[ -z "$increment" ]]; then echo "::error::Missing checksum-matching $increment_name"; exit 1; fi
+          printf '%s  %s\n' "$increment_sha" "$increment" | sha256sum -c | tee ../evidence/alpha25-increment-check.txt
+          unzip -tq "$increment"
+          unzip -p "$increment" v206-alpha25-personalization.patch > ../evidence/v206-alpha25-personalization.patch
+          echo '96ca9c4c6aa1f9f35ee6006d3c64817da3ed13ac90d508ad0f213343d6eadf72  ../evidence/v206-alpha25-personalization.patch' | sha256sum -c
+          git apply --check ../evidence/v206-alpha25-personalization.patch
+          git apply ../evidence/v206-alpha25-personalization.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.06","02.06","RETROVLT1")'
+          # Apply the separately uploaded Alpha 2.6 patch after the verified Alpha 2.5 base.
+          increment_name=RetroVault-2.0-alpha2.6-incremental.zip
+          increment_sha=387fd48f39361a88c0abc169d9922230f4cd46a30edbdd7c65bf5254e79c4d5b
+          increment=''
+          for candidate in "../rv-ci/$increment_name" "../rv-ci/rv-ci/$increment_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$increment_sha" "$candidate" | sha256sum -c; then increment="$candidate"; break; fi
+          done
+          if [[ -z "$increment" ]]; then echo "::error::Missing checksum-matching $increment_name"; exit 1; fi
+          printf '%s  %s\n' "$increment_sha" "$increment" | sha256sum -c | tee ../evidence/alpha26-increment-check.txt
+          unzip -tq "$increment"
+          unzip -p "$increment" v207-alpha26-identity.patch > ../evidence/v207-alpha26-identity.patch
+          echo '381e74576322f6ec81c0104539aea87642a95bf60d106178dc06f8b2ddcec496  ../evidence/v207-alpha26-identity.patch' | sha256sum -c
+          git apply --check ../evidence/v207-alpha26-identity.patch
+          git apply ../evidence/v207-alpha26-identity.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.07","02.07","RETROVLT1")'
+          # Apply Alpha 2.7 only after the verified Alpha 2.6 source.
+          increment_name=RetroVault-2.0-alpha2.7-incremental.zip
+          increment_sha=98204148b3b0960e8bef84fbeaf7907e1ac2c44da5050033b1863d25efb59bf5
+          increment=''
+          for candidate in "../rv-ci/$increment_name" "../rv-ci/rv-ci/$increment_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$increment_sha" "$candidate" | sha256sum -c; then increment="$candidate"; break; fi
+          done
+          if [[ -z "$increment" ]]; then echo "::error::Missing checksum-matching $increment_name"; exit 1; fi
+          printf '%s  %s\n' "$increment_sha" "$increment" | sha256sum -c | tee ../evidence/alpha27-increment-check.txt
+          unzip -tq "$increment"
+          unzip -p "$increment" v208-alpha27-customization.patch > ../evidence/v208-alpha27-customization.patch
+          echo '6ff453e46ff3014fe11b832860b4bf9ee4759bbbb7780bb96d1a784d433a09f4  ../evidence/v208-alpha27-customization.patch' | sha256sum -c
+          git apply --check ../evidence/v208-alpha27-customization.patch
+          git apply ../evidence/v208-alpha27-customization.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.08","02.08","RETROVLT1")'
+          sudo apt-get update
+          sudo apt-get install -y python3-msgpack python3-pil
+          /usr/bin/python3 tools/prepare_eclipse_custom.py --audio-only
+          /usr/bin/python3 tests/eclipse_custom_assets_test.py | tee ../evidence/v208-alpha27-assets.log
+          # Apply Alpha 2.8 to the exact Alpha 2.7 foundation after generating its original audio.
+          increment_name=RetroVault-2.0-alpha2.8-incremental.zip
+          increment_sha=744e08ec2b083d4b6e064b82da539e539a0847752982e005ba7f423b0f38f76e
+          increment=''
+          for candidate in "../rv-ci/$increment_name" "../rv-ci/rv-ci/$increment_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$increment_sha" "$candidate" | sha256sum -c; then increment="$candidate"; break; fi
+          done
+          if [[ -z "$increment" ]]; then echo "::error::Missing checksum-matching $increment_name"; exit 1; fi
+          printf '%s  %s\n' "$increment_sha" "$increment" | sha256sum -c | tee ../evidence/alpha28-increment-check.txt
+          unzip -tq "$increment"
+          unzip -p "$increment" v209-alpha28-alive.patch > ../evidence/v209-alpha28-alive.patch
+          echo '4507185b31f183f0fd009df7ffbd8cea0ee6d3477fc7709728c674a0cbaebbf0  ../evidence/v209-alpha28-alive.patch' | sha256sum -c
+          git apply --check ../evidence/v209-alpha28-alive.patch
+          git apply ../evidence/v209-alpha28-alive.patch
+          # Keep the independent settings-schema regression aligned with the new update-check preference.
+          cat > ../evidence/v209-alpha28-library-settings-test.patch <<'RV28TESTPATCH'
+          --- a/tests/library_view_test.cpp
+          +++ b/tests/library_view_test.cpp
+          @@ -68,6 +68,7 @@
+               CHECK(actual.showSize == expected.showSize);
+               CHECK(actual.showScreenshots == expected.showScreenshots);
+               CHECK(actual.autoScan == expected.autoScan);
+          +    CHECK(actual.autoUpdateChecks == expected.autoUpdateChecks);
+               CHECK(actual.showFPS == expected.showFPS);
+               CHECK(actual.legalNoticeAccepted == expected.legalNoticeAccepted);
+               CHECK(actual.language == expected.language);
+          @@ -94,7 +95,7 @@
+           rv::Settings nondefaults(int view = 1) {
+               rv::Settings s;
+               s.dark = false; s.music = true; s.showSize = false; s.showScreenshots = false;
+          -    s.autoScan = false; s.showFPS = false; s.legalNoticeAccepted = true;
+          +    s.autoScan = false; s.autoUpdateChecks = false; s.showFPS = false; s.legalNoticeAccepted = true;
+               s.language = 2; s.font = 3; s.fontSize = 0; s.musicTrack = 1;
+               s.volume = 83; s.gameVolume = 61; s.stateSlot = 1;
+               s.pauseHotkey = rv::hotkey::L | rv::hotkey::Select;
+          @@ -109,7 +110,7 @@
+           Json document(const rv::Settings& s, bool includeView = true) {
+               Json result{{"version", 2}, {"dark", s.dark}, {"music", s.music},
+                   {"show_size", s.showSize}, {"show_screenshots", s.showScreenshots},
+          -        {"auto_scan", s.autoScan}, {"automatic_metadata", rv::automation::enabled(s)}, {"auto_cover_new", s.autoCoverNew}, {"auto_sweep", s.autoSweep}, {"auto_sweep_descriptions", s.autoSweepDescriptions}, {"auto_sweep_cursor", s.autoSweepCursor}, {"auto_sweep_failed", s.autoSweepFailed}, {"auto_sweep_retry", s.autoSweepRetry}, {"auto_sweep_fingerprint", s.autoSweepFingerprint}, {"show_fps", s.showFPS}, {"description_language", s.descriptionLanguage},
+          +        {"auto_scan", s.autoScan}, {"auto_update_checks", s.autoUpdateChecks}, {"automatic_metadata", rv::automation::enabled(s)}, {"auto_cover_new", s.autoCoverNew}, {"auto_sweep", s.autoSweep}, {"auto_sweep_descriptions", s.autoSweepDescriptions}, {"auto_sweep_cursor", s.autoSweepCursor}, {"auto_sweep_failed", s.autoSweepFailed}, {"auto_sweep_retry", s.autoSweepRetry}, {"auto_sweep_fingerprint", s.autoSweepFingerprint}, {"show_fps", s.showFPS}, {"description_language", s.descriptionLanguage},
+                   {"legal_notice_accepted", s.legalNoticeAccepted}, {"language", s.language},
+                   {"font", s.font}, {"font_size", s.fontSize}, {"music_track", s.musicTrack},
+                   {"volume", s.volume}, {"game_volume", s.gameVolume}, {"state_slot", s.stateSlot},
+          @@ -176,6 +177,21 @@
+               CHECK(lib.loadSettings()); sameSettings(lib.settings, legacy);
+               CHECK(lib.saveSettings()); CHECK(f.json() == document(legacy));
+               CHECK(!fs::exists(f.path("settings.json.tmp")));
+          +    // Missing key in older installations retains the default automatic checks.
+          +    f.json(Json{{"version", 2}}); lib.settings.autoUpdateChecks = false;
+          +    CHECK(lib.loadSettings()); CHECK(lib.settings.autoUpdateChecks); CHECK(lib.warning.empty());
+          +    // Both choices must survive an actual settings save and restart.
+          +    for (bool enabled : {false, true}) {
+          +        lib.settings.autoUpdateChecks = enabled;
+          +        CHECK(lib.saveSettings()); CHECK(f.json() == document(lib.settings));
+          +        rv::Library restart(f.root); CHECK(restart.loadSettings());
+          +        CHECK(restart.settings.autoUpdateChecks == enabled); CHECK(restart.warning.empty());
+          +    }
+          +    for (const Json& invalid : {Json(nullptr), Json(0), Json("false"), Json::array()}) {
+          +        f.json(Json{{"auto_update_checks", invalid}}); lib.warning.clear();
+          +        CHECK(lib.loadSettings()); CHECK(lib.settings.autoUpdateChecks);
+          +        CHECK(lib.warning == "Ignored invalid boolean field: auto_update_checks");
+          +    }
+               ++suites;
+           }
+           
+          RV28TESTPATCH
+          echo 'f45f3940e7d786937094296d59b50fe1a2d4b2b8669d234e7f582a23b2ecaf43  ../evidence/v209-alpha28-library-settings-test.patch' | sha256sum -c
+          git apply --check ../evidence/v209-alpha28-library-settings-test.patch
+          git apply ../evidence/v209-alpha28-library-settings-test.patch
+          # Update old source contracts for the new UI-only automatic check action.
+          cat > ../evidence/v209-alpha28-update-ui-contract-fix.patch <<'RV28UPDATECONTRACTPATCH'
+          --- a/tests/update_ui_test.py
+          +++ b/tests/update_ui_test.py
+          @@ -76,7 +76,10 @@
+               settings = (ROOT / "src/settings_ui.inc").read_text()
+               assert "Exit==29 && LibraryView==30 && CheckUpdates==31 && Profiles==32 && UpdateDatabase==33 && Contact==34 && UpdateCovers==35 && DescriptionLanguage==36 && UpdateTranslations==37 && CheckAllUpdates==38 && CheckNews==39 && DatabaseStats==40 && UpdateHistory==41 && AutoCoverNew==42 && AutoSweep==43 && AutoSweepDescriptions==44 && AutoSweepProgress==45 && AutoSweepRestart==46 && SettingCount==47" in settings
+               help_text = (ROOT / "include/help_content.hpp").read_text()
+          -    assert "{31,33,35,37,38,39,40,41}" in help_text
+          +    # Preserve all existing update actions and verify the newly added toggle.
+          +    assert "{31,33,35,37,38,39,40,41,AutoUpdateChecksAction}" in help_text
+          +    assert re.search(r"\bAutoUpdateChecksAction\s*=\s*49\s*;", help_text)
+          +    assert "if(settingRow==help::AutoUpdateChecksAction){ecToggleAutoChecks();return;}" in settings
+               chapter_ids = re.findall(r'^\{"([^"\n]+)", \{', help_text, re.M)
+               declared = re.search(r'std::array<Chapter, (\d+)> Chapters', help_text)
+               required = {'start', 'roms', 'browse', 'edit', 'online', 'covers', 'media', 'play',
+          --- a/tests/beta_d1_settings_source_test.py
+          +++ b/tests/beta_d1_settings_source_test.py
+          @@ -4,11 +4,15 @@
+           root=Path(__file__).resolve().parents[1]
+           ui=(root/'src/settings_ui.inc').read_text(); help=(root/'include/help_content.hpp').read_text(); contact=(root/'src/contact_ui.inc').read_text()
+           groups=re.search(r"groups\s*\{\{(.*?)\}\};",help,re.S)[1]
+          -rows=[list(map(int,re.findall(r"\d+",row))) for row in re.findall(r"\{([^{}]*)\}",groups)]
+          +# Resolve symbolic UI-only actions instead of silently ignoring them.
+          +actions={name:int(value) for name,value in re.findall(r"inline constexpr int (\w+)=(\d+);",help)}
+          +assert actions['AutoUpdateChecksAction']==49
+          +rows=[[int(token) if token.isdecimal() else actions[token] for token in map(str.strip,row.split(','))] for row in re.findall(r"\{([^{}]*)\}",groups)]
+           assert len(rows)==10 and all(rows)
+           assert rows[9]==[1] and 1 not in rows[0], "Language must have its own category"
+          -ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==43
+          -assert set(ids)==set(range(49))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
+          +ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==44
+          +assert set(ids)==set(range(50))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
+          +assert rows[4]==[31,33,35,37,38,39,40,41,49]
+           assert 'settingsCategory=help::General;screen=Screen::Settings;' in ui
+           assert 'id==help::TutorialAction?localHelp(help::TutorialLabel)' in ui
+           activate=ui.split('void activateSettingItem()',1)[1].split('void settingsParent()',1)[0]
+          @@ -20,4 +24,4 @@
+           assert 'std::to_string(lib.settings.autoSweepCursor)+" / "+std::to_string(lib.games.size())' in ui
+           assert 'help::Chapters.back().body' in ui
+           assert 'Settings > Performance > Storage details' in help
+          -print('PASS Beta D1: 10 groups, 41 visible stable setting IDs + tutorial, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          +print('PASS Beta D1: 10 groups, 41 visible stable setting IDs + tutorial, import and automatic update checks, consistent parent routes, safe tutorial dispatch, live automation count, retained legal chapter')
+          RV28UPDATECONTRACTPATCH
+          echo 'a0fc1bfca06e1426ca64f0936fef1a8c4701367475aa229d3b16918623a55200  ../evidence/v209-alpha28-update-ui-contract-fix.patch' | sha256sum -c
+          git apply --check ../evidence/v209-alpha28-update-ui-contract-fix.patch
+          git apply ../evidence/v209-alpha28-update-ui-contract-fix.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.09","02.09","RETROVLT1")'
+          /usr/bin/python3 tests/eclipse_alive_assets_test.py | tee ../evidence/v209-alpha28-assets.log
+          # Verify the combined archive and extract its exact embedded Alpha 2.9 archive.
+          combined_name=RetroVault-2.0-alpha2.10-combined-navigation-fixed.zip
+          combined_sha=c8c2e3c3bb3aaef29fac19341ad0366331ba9e0ba118749790e3c5b4dcf172a6
+          combined=''
+          for candidate in "../rv-ci/$combined_name" "../rv-ci/rv-ci/$combined_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$combined_sha" "$candidate" | sha256sum -c; then combined="$candidate"; break; fi
+          done
+          if [[ -z "$combined" ]]; then echo "::error::Missing checksum-matching $combined_name"; exit 1; fi
+          unzip -tq "$combined"
+          unzip -p "$combined" RetroVault-2.0-alpha2.9-incremental.zip > ../evidence/RetroVault-2.0-alpha2.9-incremental.zip
+          # Apply Alpha 2.9 after both tested Alpha 2.8 corrections.
+          increment_name=RetroVault-2.0-alpha2.9-incremental.zip
+          increment_sha=63adbbbce8e6b41d68cb6fca7dcc3c60f58ca7a14d3e9ce795837e1387f1ea55
+          increment=''
+          for candidate in "../evidence/$increment_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$increment_sha" "$candidate" | sha256sum -c; then increment="$candidate"; break; fi
+          done
+          if [[ -z "$increment" ]]; then echo "::error::Missing checksum-matching $increment_name"; exit 1; fi
+          printf '%s  %s\n' "$increment_sha" "$increment" | sha256sum -c | tee ../evidence/alpha29-increment-check.txt
+          unzip -tq "$increment"
+          unzip -p "$increment" v210-alpha29-harmony.patch > ../evidence/v210-alpha29-harmony.patch
+          echo 'de292eb2b66beb1dd93fda03117f0cab58317afd1e6d48b8209cd93782ed865d  ../evidence/v210-alpha29-harmony.patch' | sha256sum -c
+          git apply --check ../evidence/v210-alpha29-harmony.patch
+          git apply ../evidence/v210-alpha29-harmony.patch
+          sudo apt-get install -y python3-numpy
+          /usr/bin/python3 tools/prepare_eclipse_effects.py
+          /usr/bin/python3 tools/prepare_eclipse_soundtracks.py | tee ../evidence/v210-soundtracks.log
+          /usr/bin/python3 tests/eclipse_identity_effects_test.py | tee ../evidence/v210-effects.log
+          /usr/bin/python3 tests/eclipse_custom_assets_test.py | tee ../evidence/v210-music-assets.log
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.10","02.10","RETROVLT1")'
+          # Apply the Christmas / News Hub patch and generate the seasonal assets.
+          unzip -p "$combined" v211-alpha210-christmas.patch > ../evidence/v211-alpha210-christmas.patch
+          echo 'bda7fe597e2981093232e93558e0223afafb8c8b0dd09e6823811ce5c53709a1  ../evidence/v211-alpha210-christmas.patch' | sha256sum -c
+          git apply --check ../evidence/v211-alpha210-christmas.patch
+          git apply ../evidence/v211-alpha210-christmas.patch
+          # Apply D-pad navigation correction and verify focus reachability before native build.
+          unzip -p "$combined" v211-alpha210-profile-navigation.patch > ../evidence/v211-alpha210-profile-navigation.patch
+          echo 'bef3c18dae79f80cb6a3163d88931c75c9a0bb32a643945ba720ae5819755c05  ../evidence/v211-alpha210-profile-navigation.patch' | sha256sum -c
+          git apply --check ../evidence/v211-alpha210-profile-navigation.patch
+          git apply ../evidence/v211-alpha210-profile-navigation.patch
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_profile_nav_test.cpp -o "$RUNNER_TEMP/eclipse-profile-nav"
+          "$RUNNER_TEMP/eclipse-profile-nav" | tee ../evidence/v211-profile-navigation.log
+          unzip -jo "$combined" 'christmas-art/*.png' -d assets/eclipse
+          /usr/bin/python3 tools/prepare_eclipse_christmas.py | tee ../evidence/v211-christmas-audio.log
+          /usr/bin/python3 tests/eclipse_christmas_assets_test.py | tee ../evidence/v211-christmas-assets.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_christmas_test.cpp -o "$RUNNER_TEMP/eclipse-alpha210"
+          "$RUNNER_TEMP/eclipse-alpha210" | tee ../evidence/v211-christmas-tests.log
+          # Compact packaging revision: exact original frames and menu soundtrack duration.
+          compact_name=RetroVault-2.0-alpha2.10-compact-incremental.zip
+          compact_sha=97c1ef2d9a77eec0e4a9aca991c13592ff85dd6e94be78bcaec47477cc2924eb
+          compact_bundle=''
+          for candidate in "../rv-ci/$compact_name" "../rv-ci/rv-ci/$compact_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$compact_sha" "$candidate" | sha256sum -c; then compact_bundle="$candidate"; break; fi
+          done
+          test -n "$compact_bundle"
+          unzip -tq "$compact_bundle"
+          unzip -p "$compact_bundle" v211-alpha210-compact.patch > ../evidence/v211-alpha210-compact.patch
+          echo '2e138574baa23ae9c09b0ef6093b2b398e0be9cb63cd868e895440ce534ab6aa  ../evidence/v211-alpha210-compact.patch' | sha256sum -c
+          git apply --check ../evidence/v211-alpha210-compact.patch
+          git apply ../evidence/v211-alpha210-compact.patch
+          sudo apt-get install -y ffmpeg
+          /usr/bin/python3 tools/prepare_eclipse_compact.py | tee ../evidence/v211-compact-assets.json
+          tremor="$PWD/third_party/cores/genesis_plus_gx/core/sound/tremor"
+          gcc -O2 -fPIC -shared -I"$tremor" "$tremor"/*.c -o "$RUNNER_TEMP/librv_tremor.so"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Wno-error=ignored-attributes -Iinclude -I"$tremor" tests/eclipse_compact_test.cpp src/music_pcm.cpp src/music_vorbis.cpp -L"$RUNNER_TEMP" -lrv_tremor -Wl,-rpath,"$RUNNER_TEMP" -o "$RUNNER_TEMP/eclipse-compact"
+          "$RUNNER_TEMP/eclipse-compact" "$PWD" | tee ../evidence/v211-compact-tests.log
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.11","02.11","RETROVLT1")'
+          refine_name=RetroVault-2.0-alpha2.11-refinement-incremental.zip
+          refine_sha=64fc5f582daeb7d4682d493293b7be8d0d5f5a26126602d3c45a5fb5b9abf6ef
+          refine_bundle=''
+          for candidate in "../rv-ci/$refine_name" "../rv-ci/rv-ci/$refine_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$refine_sha" "$candidate" | sha256sum -c; then refine_bundle="$candidate"; break; fi
+          done
+          test -n "$refine_bundle"
+          unzip -tq "$refine_bundle"
+          unzip -p "$refine_bundle" v212-alpha211-refinement.patch > ../evidence/v212-alpha211-refinement.patch
+          printf '%s  %s\n' '2ca73c02283a218b9703605eb0d791c63a5767b36a2797d504c00086378ee93a' '../evidence/v212-alpha211-refinement.patch' | sha256sum -c
+          git apply --check ../evidence/v212-alpha211-refinement.patch
+          git apply ../evidence/v212-alpha211-refinement.patch
+          /usr/bin/python3 tools/prepare_eclipse_refinement.py | tee ../evidence/v212-refinement-assets.log
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.12","02.12","RETROVLT1")'
+          polish_name=RetroVault-2.0-alpha2.12-final-polish-incremental.zip
+          polish_sha=69a2680f0747b6f6bc96b19d57548f5393c10be30a6ae67b9005c64c2af40a07
+          polish_bundle=''
+          for candidate in "../rv-ci/$polish_name" "../rv-ci/rv-ci/$polish_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$polish_sha" "$candidate" | sha256sum -c; then polish_bundle="$candidate"; break; fi
+          done
+          test -n "$polish_bundle"
+          unzip -tq "$polish_bundle"
+          unzip -p "$polish_bundle" v213-alpha212-final-polish.patch > ../evidence/v213-alpha212-final-polish.patch
+          printf '%s  %s\n' '938753e632e3ec16a3e71d767dd89cfdeec1e17bbe6942a74e2e36dbf6a8262e' '../evidence/v213-alpha212-final-polish.patch' | sha256sum -c
+          git apply --check ../evidence/v213-alpha212-final-polish.patch
+          git apply ../evidence/v213-alpha212-final-polish.patch
+          unzip -p "$polish_bundle" final-art.zip > "$RUNNER_TEMP/final-art.zip"
+          printf '%s  %s\n' 'afbe76abddc62d1a577cc21407e0cf6c33458bf645ec46d8e021f5ad9b4eb066' "$RUNNER_TEMP/final-art.zip" | sha256sum -c
+          unzip -tq "$RUNNER_TEMP/final-art.zip"
+          unzip -oq "$RUNNER_TEMP/final-art.zip"
+          /usr/bin/python3 - <<'PYPOLISH'
+          from pathlib import Path
+          from PIL import Image
+          import hashlib
+          import zipfile
+          import os
+          with zipfile.ZipFile(Path(os.environ['RUNNER_TEMP'])/'final-art.zip') as z:
+              assert len(z.namelist()) == 50
+              for n in z.namelist():
+                  assert Path(n).read_bytes() == z.read(n), n
+              portraits = sorted(Path('assets/avatars').glob('*.png'))
+              assert len(portraits) == 40
+              assert len({hashlib.sha256(Image.open(p).convert('RGBA').tobytes()).hexdigest() for p in portraits}) == 40
+              assert all(Image.open(p).size == (128,128) for p in portraits)
+              assert all(Image.open(Path('assets/eclipse')/f'season-banner{3*i}.png').size == (576,140) for i in range(10))
+          print('PASS: 40 distinct final portraits and 10 classic banners verified against checksum-pinned artwork')
+          PYPOLISH
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.13","02.13","RETROVLT1")'
+          beta_name=RetroVault-2.0-beta1-private-foundation-incremental.zip
+          beta_bundle=''
+          for candidate in "../rv-ci/$beta_name" "../rv-ci/rv-ci/$beta_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\n' '47c6258c59fe223fef9d6d1859943f2af62b02fd9f7da976dd4f85227e00110c' "$candidate" | sha256sum -c; then
+                beta_bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          test -n "$beta_bundle"
+          unzip -p "$beta_bundle" v214-beta1-private-foundation.patch > ../evidence/v214-beta1-private-foundation.patch
+          printf '%s  %s\n' '6a5c3f07bc6faf71969bacaf60e0f0766eac6809241242ddbbc801765a2cbe0a' '../evidence/v214-beta1-private-foundation.patch' | sha256sum -c
+          git apply --check ../evidence/v214-beta1-private-foundation.patch
+          git apply ../evidence/v214-beta1-private-foundation.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.14","02.14","RETROVLT1")'
+          account_name=RetroVault-2.0-beta1.1-account-complete-incremental.zip
+          account_bundle=''
+          for candidate in "../rv-ci/$account_name" "../rv-ci/rv-ci/$account_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\n' 'cbb1ac7b5dba91737114bab8b5aa243b00c1f8bb5a3099679f5d02563321352b' "$candidate" | sha256sum -c; then
+                account_bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          test -n "$account_bundle"
+          unzip -p "$account_bundle" v215-beta11-account.patch > ../evidence/v215-beta11-account.patch
+          printf '%s  %s\n' 'aa89ec0c55266857ecda4e566382be183c06403056cf0594a50c71822848d663' '../evidence/v215-beta11-account.patch' | sha256sum -c
+          git apply --check ../evidence/v215-beta11-account.patch
+          git apply ../evidence/v215-beta11-account.patch
+          unzip -p "$account_bundle" v215-beta11-account-complete.patch > ../evidence/v215-beta11-account-complete.patch
+          printf '%s  %s\n' 'd52f6d61d80317d0d3f7ee126b2cfc9017e65cd00a91a14f59ac0335eda27dc4' '../evidence/v215-beta11-account-complete.patch' | sha256sum -c
+          git apply --check ../evidence/v215-beta11-account-complete.patch
+          git apply ../evidence/v215-beta11-account-complete.patch
+          usability_name=RetroVault-2.0-beta1.2-account-usability-incremental.zip
+          usability_bundle=''
+          for candidate in "../rv-ci/$usability_name" "../rv-ci/rv-ci/$usability_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\n' '4f37cf0d9d4481dbcf5500c029c9ed872bcfd2858cbb5a068820e983e10beebb' "$candidate" | sha256sum -c; then
+                usability_bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          test -n "$usability_bundle"
+          unzip -p "$usability_bundle" v216-account-usability.patch > ../evidence/v216-account-usability.patch
+          printf '%s  %s\n' 'c408a7e2914c1108b2d08b2073b69ae7e6c1259c784dd15c5e3c0c7ba4c6171b' '../evidence/v216-account-usability.patch' | sha256sum -c
+          git apply --check ../evidence/v216-account-usability.patch
+          git apply ../evidence/v216-account-usability.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.16","02.16","RETROVLT1")'
+          auth_name=RetroVault-2.0-beta1.3-authentication-incremental.zip
+          auth_bundle=''
+          for candidate in "../rv-ci/$auth_name" "../rv-ci/rv-ci/$auth_name"; do
+            if [[ -f "$candidate" ]]; then
+              if printf '%s  %s\n' 'abcb15a96bf447552543afa774ef3fd6e28acce066740b64c000c59828b0d27d' "$candidate" | sha256sum -c; then
+                auth_bundle="$candidate"
+                break
+              fi
+            fi
+          done
+          test -n "$auth_bundle"
+          unzip -p "$auth_bundle" v217-authentication.patch > ../evidence/v217-authentication.patch
+          printf '%s  %s\n' '6035037bd425879857c89d1b26d30739c2b2b277639ffd930d009b26d2a62b74' '../evidence/v217-authentication.patch' | sha256sum -c
+          git apply --check ../evidence/v217-authentication.patch
+          git apply ../evidence/v217-authentication.patch
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.17","02.17","RETROVLT1")'
+          mkdir -p "$RUNNER_TEMP/rv-pocket-rdb" "$RUNNER_TEMP/rv-pocket-art"
+          pin=ede7f0e392cc58af98e9755363bafa3e0bc6bc01
+          for code in ngp ngpc; do
+            if [[ "$code" == ngp ]]; then system='SNK - Neo Geo Pocket'; else system='SNK - Neo Geo Pocket Color'; fi
+            encoded=$(/usr/bin/python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$system.rdb")
+            curl -fL --retry 3 --retry-all-errors --retry-delay 3 "https://raw.githubusercontent.com/libretro/libretro-database/$pin/rdb/$encoded" -o "$RUNNER_TEMP/rv-pocket-rdb/$system.rdb"
+            repo=${system// /_}
+            if [[ "$code" == ngp ]]; then artpin=3932af2130b55ae1d666632c79fc99515ed5438c; else artpin=1ce701a6ca52d4258e67c5db75e9ca42f566fa11; fi
+            git init -q "$RUNNER_TEMP/rv-pocket-art/$code"
+            git -C "$RUNNER_TEMP/rv-pocket-art/$code" fetch --depth 1 "https://github.com/libretro-thumbnails/$repo.git" "$artpin"
+            git -C "$RUNNER_TEMP/rv-pocket-art/$code" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$RUNNER_TEMP/rv-pocket-art/$code" rev-parse HEAD)" = "$artpin"
+          done
+          /usr/bin/python3 tools/build_pocket_catalog.py --rdb "$RUNNER_TEMP/rv-pocket-rdb" --art "$RUNNER_TEMP/rv-pocket-art" | tee ../evidence/pocket-catalog-build.log
+          cp database/pocket-coverage.json ../evidence/
+          /usr/bin/python3 - <<'PYCOVERS'
+          import os,json
+          from pathlib import Path
+          r=json.loads(Path('database/pocket-coverage.json').read_text())
+          lines=['## Pocket metadata coverage','', '| Console | Titles | EN | DE | ES | Validated cover links | ROM fingerprints |','|---|---:|---:|---:|---:|---:|---:|']
+          for c,label in [('ngp','Neo Geo Pocket'),('ngpc','Neo Geo Pocket Color')]:
+              x=r['consoles'][c]
+              lines.append(f"| {label} | {x['identities']} | {x['english']} | {x['de']} | {x['es']} | {x['covers']}/{x['identities']} | {x['hashes']} |")
+          lines += ['', 'Cover links are checked against upstream source blobs. Actual image files are not bundled. The Vita must download them before offline use.', '', '### Missing artwork titles']
+          for c in ('ngp','ngpc'):
+              lines += [f"- {c}: " + (', '.join(r['missing_artwork_titles'][c]) or 'None')]
+          text='\n'.join(lines)+'\n'
+          Path('../evidence/pocket-artwork-summary.md').write_text(text)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f: f.write(text)
+          if r['counts']['covers'] != r['counts']['games']:
+              print('::warning::Incomplete Pocket artwork coverage; see build summary. Candidate is for testing only.')
+          PYCOVERS
+          /usr/bin/python3 - <<'PYPOCKET'
+          import json,hashlib,sqlite3
+          from pathlib import Path
+          d=Path('database');p=d/'pocket.sqlite';r=json.loads((d/'pocket-coverage.json').read_text())
+          assert r['counts']['games']==82 and r['counts']['pocket_translations']==164
+          assert all(r['description_words'][lang]['at_least_70']==82 for lang in ('en','de','es')), 'Description length regression'
+          assert r['counts']['hashes']>0, 'No validated ROM fingerprint matches'
+          assert r['counts']['covers']==82, 'Artwork coverage regression below verified A7 baseline'
+          assert r['consoles']['ngp']['covers']==9 and r['consoles']['ngpc']['covers']==73, 'Per-console artwork regression'
+          assert r['counts']['hashes']>=104, 'ROM fingerprint regression below verified A5.4 baseline'
+          for c in ('ngp','ngpc'):
+              counts=r['consoles'][c]
+              print(f"{c}: {counts['covers']}/{counts['identities']} artwork matches; {counts['hashes']} ROM fingerprints", flush=True)
+              print(f"{c} missing artwork: {r['missing_artwork_titles'][c]}", flush=True)
+          gaps=[c for c in ('ngp','ngpc') if r['consoles'][c]['covers']<=0 or r['consoles'][c]['hashes']<=0]
+          assert not gaps, 'Pocket per-console coverage gate failed: '+str({c:r['consoles'][c] for c in gaps})
+          assert hashlib.sha256((d/'catalog.sqlite').read_bytes()).hexdigest()==json.loads((d/'coverage.json').read_text())['sqlite_sha256']
+          print('Pocket reference title coverage: 82; actual artwork and fingerprint coverage:',r['consoles'])
+          if r['counts']['covers']!=82:
+              print('::warning::RC1 remains a testing candidate: '+str(82-r['counts']['covers'])+' reference titles still lack verified covers.')
+          PYPOCKET
+          /usr/bin/python3 tools/v128_coverage.py --output ../evidence | tee ../evidence/v128-coverage.log
+      - name: Install host test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config python3-pil python3-msgpack python3-requests libpng-dev libjpeg-dev zlib1g-dev libcairo2-dev libfreetype6-dev
+      - name: Build final host regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-alpha-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3 2>&1 | tee ../evidence/host-configure.log
+          cmake --build build-alpha-host --target description_pack_test description_update_test description_update_native_test cover_update_test translation_update_test catalog_test catalog_data_test startup_scan_test model_test description_model_test startup_performance_test online_work_test help_settings_test library_view_test library_layout_test media_test pocket_integration_test pocket_metadata_test online_art_test native_online_worker_test metadata_save_test text_input_test online_store_test return_state_test library_performance_test rc1_cache_test transfer_test player_helpers_test player_display_test state_management_test frame_counter_test --parallel 2 2>&1 | tee ../evidence/host-build.log
+          ctest --test-dir build-alpha-host -R '^(description_pack_test|description_update_test|description_update_native_test|cover_update_test|translation_update_test|catalog_test|catalog_data_test|startup_scan_test|model_test|description_model_test|startup_performance_test|startup_source_contract|helper_init_contract|browsing_source_contract|online_work_test|help_settings_test|library_view_test|library_layout_test|media_test|pocket_integration_test|pocket_metadata_test|online_art_test|native_online_worker_test|metadata_save_test|text_input_test|online_store_test|return_state_test|library_performance_test|rc1_cache_test|transfer_test|player_helpers_test|player_display_test|state_management_test|frame_counter_test|native_audio|texture_lifecycle)$' -V --output-on-failure --timeout 300 2>&1 | tee ../evidence/host-tests.log
+          grep -q '100% tests passed, 0 tests failed out of 36' ../evidence/host-tests.log
+          g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/a7_personal_test.cpp -lz -o "$RUNNER_TEMP/a7-personal"
+          "$RUNNER_TEMP/a7-personal" | tee ../evidence/a7-personal-tests.log
+          g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/rc1_completion_test.cpp -lz -o "$RUNNER_TEMP/rc1-completion"
+          "$RUNNER_TEMP/rc1-completion" | tee ../evidence/rc1-completion-tests.log
+          g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/v128_refinement_test.cpp -lz -o "$RUNNER_TEMP/v128-refinement"
+          "$RUNNER_TEMP/v128-refinement" | tee ../evidence/v128-refinement-tests.log
+          python3 tests/test_release_version.py 2>&1 | tee ../evidence/v128-version-tests.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Iinclude tests/v1281_ui_test.cpp -o "$RUNNER_TEMP/v1281-ui"
+          "$RUNNER_TEMP/v1281-ui" | tee ../evidence/v1281-ui-tests.log
+          python3 tests/v1281_ui_source_test.py | tee ../evidence/v1281-ui-source.log
+          python3 tests/profiles_ui_test.py | tee ../evidence/rc1-profile-source-contract.log
+          python3 -m py_compile tools/a7_restore_stage.py
+          g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/a8_progress_test.cpp -lz -o "$RUNNER_TEMP/a8-progress"
+          "$RUNNER_TEMP/a8-progress" | tee ../evidence/a8-progression-tests.log
+          cmake --build build-alpha-host --target a8_profile_store_test profiles_test --parallel 2 2>&1 | tee ../evidence/a8-profile-build.log
+          ctest --test-dir build-alpha-host -R '^(a8_profile_store_test|profiles_test)$' -V --output-on-failure --timeout 180 2>&1 | tee ../evidence/a8-profile-tests.log
+          grep -Fq 'A1 indexed artwork fallback passed' ../evidence/host-tests.log
+          grep -Fq '25 x 3 localized chapters; 300 lossless measured wrap cases' ../evidence/host-tests.log
+          grep -Fq 'PASS console-normalized library artwork: 121 source/console combinations' ../evidence/host-tests.log
+          g++ -std=c++17 -O0 -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections -c src/enrichment_index.cpp -o "$RUNNER_TEMP/a55-enrichment.o"
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/rom_variant_test.cpp "$RUNNER_TEMP/a55-enrichment.o" -o "$RUNNER_TEMP/a55-rom-variants"
+          "$RUNNER_TEMP/a55-rom-variants" | tee ../evidence/a55-rom-variant-tests.log
+          g++ -std=c++17 -O0 -Iinclude -ffunction-sections -fdata-sections -c src/media.cpp -o "$RUNNER_TEMP/a5-media.o"
+          g++ -std=c++17 -O0 -Iinclude -ffunction-sections -fdata-sections -c src/model.cpp -o "$RUNNER_TEMP/a5-model.o"
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/a5_description_import_test.cpp "$RUNNER_TEMP/a5-media.o" "$RUNNER_TEMP/a5-model.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/a5-description-test"
+          "$RUNNER_TEMP/a5-description-test" | tee ../evidence/a5-description-import-tests.log
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/a9_warm_cache_test.cpp "$RUNNER_TEMP/a5-media.o" "$RUNNER_TEMP/a5-model.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/a9-warm-cache"
+          "$RUNNER_TEMP/a9-warm-cache" | tee ../evidence/a9-warm-cache-tests.log
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/rc1_avatar_test.cpp "$RUNNER_TEMP/a5-media.o" "$RUNNER_TEMP/a5-model.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/rc1-avatar"
+          "$RUNNER_TEMP/rc1-avatar" | tee ../evidence/rc1-avatar-tests.log
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/v1282_corrective_test.cpp "$RUNNER_TEMP/a5-media.o" "$RUNNER_TEMP/a5-model.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/v1282-corrective"
+          "$RUNNER_TEMP/v1282-corrective" | tee ../evidence/v1282-corrective-tests.log
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections -Wl,--wrap=stat tests/v1283_return_avatar_test.cpp "$RUNNER_TEMP/a5-media.o" "$RUNNER_TEMP/a5-model.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/v1283-corrective"
+          "$RUNNER_TEMP/v1283-corrective" | tee ../evidence/v1283-corrective-tests.log
+          python3 tests/v1283_return_source_test.py | tee ../evidence/v1283-return-source.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_ui_test.cpp -o "$RUNNER_TEMP/eclipse-ui"
+          "$RUNNER_TEMP/eclipse-ui" | tee ../evidence/v129-ui.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_alpha_test.cpp -o "$RUNNER_TEMP/eclipse-alpha"
+          "$RUNNER_TEMP/eclipse-alpha" | tee ../evidence/v201-alpha2-ui.log
+          python3 tests/eclipse_alpha2_source_test.py | tee ../evidence/v201-alpha2-source.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_alpha21_test.cpp -o "$RUNNER_TEMP/eclipse-alpha21"
+          "$RUNNER_TEMP/eclipse-alpha21" | tee ../evidence/v202-alpha21-ui.log
+          python3 tests/eclipse_alpha21_source_test.py | tee ../evidence/v202-alpha21-source.log
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/eclipse_completion_test.cpp "$RUNNER_TEMP/a5-media.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/eclipse-alpha22"
+          "$RUNNER_TEMP/eclipse-alpha22" | tee ../evidence/v203-alpha22-tests.log
+          python3 tests/eclipse_completion_source_test.py | tee ../evidence/v203-alpha22-source.log
+          g++ -std=c++17 -O0 -Iinclude -Wl,--gc-sections tests/eclipse_refinement_test.cpp "$RUNNER_TEMP/a5-media.o" -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/eclipse-refinement"
+          "$RUNNER_TEMP/eclipse-refinement" | tee ../evidence/v212-refinement-tests.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/rv_beta_private_test.cpp -o "$RUNNER_TEMP/rv-beta-private"
+          "$RUNNER_TEMP/rv-beta-private" | tee ../evidence/v215-beta11-account-tests.log
+          cmake --build build-alpha-host --target mbedcrypto --parallel 2
+          crypto_archive=$(find build-alpha-host -name libmbedcrypto.a -print -quit)
+          test -n "$crypto_archive"
+          g++ -std=c++17 -O2 -Wall -Wextra -Iinclude -Ithird_party/mbedtls/include "-DMBEDTLS_CONFIG_FILE=\"$PWD/third_party/mbedtls/rv_tls_config.h\"" tests/rv_beta_vault_test.cpp "$crypto_archive" -o "$RUNNER_TEMP/rv-beta-vault"
+          "$RUNNER_TEMP/rv-beta-vault" "$RUNNER_TEMP/rv-beta-vault-files" | tee ../evidence/v215-beta11-vault-tests.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_final_polish_test.cpp -o "$RUNNER_TEMP/eclipse-final-polish"
+          "$RUNNER_TEMP/eclipse-final-polish" | tee ../evidence/v213-final-polish-tests.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_polish_test.cpp -o "$RUNNER_TEMP/eclipse-alpha23"
+          "$RUNNER_TEMP/eclipse-alpha23" | tee ../evidence/v204-alpha23-tests.log
+          python3 tests/eclipse_polish_source_test.py | tee ../evidence/v204-alpha23-source.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_unified_test.cpp -o "$RUNNER_TEMP/eclipse-alpha24"
+          "$RUNNER_TEMP/eclipse-alpha24" | tee ../evidence/v205-alpha24-tests.log
+          python3 tests/eclipse_unified_source_test.py | tee ../evidence/v205-alpha24-source.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_discovery_test.cpp -o "$RUNNER_TEMP/eclipse-alpha26"
+          "$RUNNER_TEMP/eclipse-alpha26" | tee ../evidence/v207-alpha26-tests.log
+          python3 tests/eclipse_discovery_source_test.py | tee ../evidence/v207-alpha26-source.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Wno-error=ignored-attributes -Iinclude tests/eclipse_custom_test.cpp src/music_pcm.cpp -o "$RUNNER_TEMP/eclipse-alpha27"
+          "$RUNNER_TEMP/eclipse-alpha27" assets/music | tee ../evidence/v208-alpha27-tests.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iinclude tests/eclipse_alive_test.cpp -o "$RUNNER_TEMP/eclipse-alpha28"
+          "$RUNNER_TEMP/eclipse-alpha28" | tee ../evidence/v209-alpha28-tests.log
+          python3 tests/startup_updates_source_test.py | tee ../evidence/v209-startup-notifications.log
+          python3 tests/eclipse_alive_assets_test.py | tee ../evidence/v209-alpha28-source.log
+          python3 tests/eclipse_identity_effects_test.py | tee ../evidence/v210-harmony-source.log
+          python3 eclipse/backend/test_service.py 2>&1 | tee ../evidence/v129-backend.log
+          python3 tests/a9_warm_return_source_test.py | tee ../evidence/a9-warm-return-source.log
+          grep -Fq 'PASS A9 cache-only warm return:' ../evidence/host-tests.log
+          grep -Fq 'PASS A9 bounded restored viewport:' ../evidence/host-tests.log
+          python3 tests/alpha_c1_automation_source_test.py | tee ../evidence/automation-source-contract.log
+          python3 tests/alpha_c2_automation_source_test.py | tee ../evidence/automation-c2-source-contract.log
+          python3 tests/alpha_127_a2_automation_source_test.py | tee ../evidence/automation-a2-source-contract.log
+          python3 tests/alpha_127_a3_ui_source_test.py | tee ../evidence/alpha-a3-ui-source-contract.log
+          python3 tests/alpha_127_a4_performance_source_test.py | tee ../evidence/alpha-a4-performance-source-contract.log
+          grep -Fq 'A4 native-rate PCM fast path passed' ../evidence/host-tests.log
+          python3 tests/settings_ui_test.py | tee ../evidence/settings-source-contract.log
+          python3 -c 'import sys; sys.path.insert(0, "tests"); import update_ui_test; update_ui_test.source_contract(); print("PASS: updater tutorial and stable Settings contract")' | tee ../evidence/rc21-updater-tutorial-contract.log
+          python3 tests/beta_a_editor_source_test.py | tee ../evidence/beta-a-editor-source-contract.log
+          python3 tests/beta_b_filters_source_test.py | tee ../evidence/beta-b-filters-source-contract.log
+          python3 tests/beta_d1_settings_source_test.py | tee ../evidence/beta-d1-settings-source-contract.log
+          python3 tests/beta_d2_navigation_source_test.py | tee ../evidence/beta-d2-navigation-source-contract.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Iinclude tests/beta_d2_navigation_test.cpp -o "$RUNNER_TEMP/rv-beta-d2-navigation-test"
+          "$RUNNER_TEMP/rv-beta-d2-navigation-test" | tee ../evidence/beta-d2-navigation-tests.log
+          for count in 0 5000; do
+            build-alpha-host/rc1_cache_test "$count" | tee "../evidence/rc1-cache-${count}-checks.log"
+          done
+          for count in 100 1000 5000; do
+            build-alpha-host/rc1_cache_test "$count" benchmark
+          done | tee ../evidence/rc1-cache-benchmarks.jsonl
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/ui-syntax.log
+      - name: Optional full rendered tutorial and Settings test
+        if: ${{ inputs.test_rendered_ui }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tests/settings_ui_test.py --build --output "$RUNNER_TEMP/rv-rc21-preview" --tls-dir build-alpha-host/third_party/mbedtls/library --sqlite-object build-alpha-host/CMakeFiles/rv_sqlite.dir/third_party/sqlite/sqlite3.c.o 2>&1 | tee ../evidence/rendered-settings-test.log
+          cp "$RUNNER_TEMP/rv-rc21-preview/summary.json" ../evidence/rendered-settings-summary.json
+          python3 -c 'import json; d=json.load(open("../evidence/rendered-settings-summary.json")); assert d["chapter_count"]==25 and d["complete_chapter_renders"]==325'
+      - name: Apply cumulative 2.18 Phase 2 stability and direct entry changes after baseline regression gates
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          bundle_name=RetroVault-2.18-Eclipse-phase2-lease-validation-incremental.zip
+          bundle=''
+          for candidate in "../rv-ci/$bundle_name" "../rv-ci/rv-ci/$bundle_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' '8bbd0437a71d162a1ccb0d35b35203b1e9e9410a77459b237976c10af141d42a' "$candidate" | sha256sum -c; then
+              bundle="$candidate"
+              break
+            fi
+          done
+          test -n "$bundle"
+          unzip -tq "$bundle"
+          for patch in eclipse-offline-first.patch eclipse-bot-preview.patch eclipse-combined-fix.patch eclipse-community-ui.patch eclipse-community-transport.patch eclipse-community-session-runtime.patch eclipse-community-closed-auth.patch eclipse-community-native-closed-test.patch eclipse-phase2-stability.patch eclipse-phase2-entry.patch eclipse-phase2-scroll.patch eclipse-phase2-view-indicator.patch eclipse-phase2-player-card.patch eclipse-phase2-bot-notice.patch eclipse-phase2-session-renewal.patch eclipse-phase2-unread-foundation.patch eclipse-phase2-unread-integration.patch eclipse-phase2-reentry.patch eclipse-phase2-final-review.patch eclipse-phase2-home-alerts.patch eclipse-phase2-navigation-privacy.patch eclipse-phase2-auth-boundary.patch eclipse-phase2-lease-validation.patch; do
+            unzip -p "$bundle" "$patch" > "../evidence/$patch"
+            git apply --check "../evidence/$patch"
+            git apply "../evidence/$patch"
+          done
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.18","02.18","RETROVLT1")'
+          cmake -S . -B build-alpha-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
+          cmake --build build-alpha-host --target profiles_test a8_profile_store_test eclipse_local_profile_test --parallel 2
+          ctest --test-dir build-alpha-host -R '^(profiles_test|a8_profile_store_test|eclipse_local_profile_test)$' -V --output-on-failure --timeout 180 2>&1 | tee ../evidence/v218-profile-tests.log
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/eclipse_bot_test.cpp -o "$RUNNER_TEMP/eclipse-bot"
+          "$RUNNER_TEMP/eclipse-bot" | tee ../evidence/v218-bot-test.log
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/eclipse_world_bot_notice_test.cpp -o "$RUNNER_TEMP/eclipse-world-bot-notice"
+          "$RUNNER_TEMP/eclipse-world-bot-notice" | tee ../evidence/v218-world-bot-notice.log
+          for test in community_contract_test community_view_state_test community_closed_transport_test community_session_runtime_test community_closed_auth_test community_feed_cursor_test community_player_card_test community_unread_badge_test community_reentry_grant_test; do
+            g++ -std=c++17 -pthread -Wall -Wextra -Werror -Iinclude "tests/$test.cpp" -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test" | tee "../evidence/v218-$test.log"
+          done
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/v218-ui-syntax.log
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -DRV_CLOSED_COMMUNITY_TEST=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/v218-closed-ui-syntax.log
+      - name: Apply exact closed online review patches and run focused host regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          bundle_name=RetroVault-2.18-isolated-closed-online-test-r2.zip
+          bundle=''
+          for candidate in "../rv-ci/$bundle_name" "../rv-ci/rv-ci/$bundle_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' '583383ed4c512750cd93c9e331dc970c29aceea1b78fd30c57d6320a2081fd41' "$candidate" | sha256sum -c; then
+              bundle="$candidate"
+              break
+            fi
+          done
+          test -n "$bundle"
+          unzip -tq "$bundle"
+          patch=RetroVault-2.18-durable-auth-integration-review.patch
+          unzip -p "$bundle" "$patch" > "../evidence/$patch"
+          printf '%s  %s\n' '52f8cec230caf518f68bb2a22de491d4d7d31e1c29838083111417fe4fd5dfc8' "../evidence/$patch" | sha256sum -c | tee -a ../evidence/fixture-patch-check.txt
+          git apply --check "../evidence/$patch"
+          git apply "../evidence/$patch"
+          patch=RetroVault-2.18-gate-recovery-review.patch
+          unzip -p "$bundle" "$patch" > "../evidence/$patch"
+          printf '%s  %s\n' '4d3ac81ea1c985f11f622e6968b855d29d4fb8a59e3386a0e79e2a4ad3e25269' "../evidence/$patch" | sha256sum -c | tee -a ../evidence/fixture-patch-check.txt
+          git apply --check "../evidence/$patch"
+          git apply "../evidence/$patch"
+          patch=RetroVault-2.18-isolated-fixture-provider-review.patch
+          unzip -p "$bundle" "$patch" > "../evidence/$patch"
+          printf '%s  %s\n' '5a000f599b2e606a7354d111dd95eed07bd74137c850449f84c997090c814963' "../evidence/$patch" | sha256sum -c | tee -a ../evidence/fixture-patch-check.txt
+          git apply --check "../evidence/$patch"
+          git apply "../evidence/$patch"
+          patch=RetroVault-2.18-closed-test-select-routing-r2.patch
+          unzip -p "$bundle" "$patch" > "../evidence/$patch"
+          printf '%s  %s\n' 'bf8f749b3d18c3784c93cc25fe40a3844ab7ed8344c1b991059eb0abc4952fde' "../evidence/$patch" | sha256sum -c | tee -a ../evidence/fixture-patch-check.txt
+          git apply --check "../evidence/$patch"
+          git apply "../evidence/$patch"
+          python3 tests/community_fixture_select_routing_test.py | tee ../evidence/fixture-select-routing-r2.log
+          # R3 delta is applied only after the checksum-verified R2 chain.
+          r3_name=RetroVault-2.18-R3-offline-native-inputs.zip
+          r3_bundle=''
+          for candidate in "../rv-ci/$r3_name" "../rv-ci/rv-ci/$r3_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' '39fb804b87335b37a8f39c93dcccb235d3448b51246524ba46fb3790bd035478' "$candidate" | sha256sum -c; then
+              r3_bundle="$candidate"
+              break
+            fi
+          done
+          test -n "$r3_bundle"
+          unzip -tq "$r3_bundle"
+          cp src/eclipse_community_closed_ui.inc "$RUNNER_TEMP/r2-original-ui.inc"
+          patch=RetroVault-2.18-R3-offline-stability.patch
+          unzip -p "$r3_bundle" "$patch" > "../evidence/$patch"
+          git apply --check "../evidence/$patch"
+          git apply "../evidence/$patch"
+          python3 tests/community_r3_offline_ui_test.py --r2 "$RUNNER_TEMP/r2-original-ui.inc" | tee ../evidence/r3-original-ui-reproduction.log
+          python3 tests/community_r3_offline_ui_test.py | tee ../evidence/r3-offline-ui-tests.log
+          python3 tests/community_fixture_select_routing_test.py | tee ../evidence/r3-select-regression.log
+          unzip -p "$r3_bundle" community_offline_fixture.hpp > include/community_offline_fixture.hpp
+          unzip -p "$r3_bundle" community_offline_fixture_test.cpp > tests/community_offline_fixture_test.cpp
+          unzip -p "$r3_bundle" prepare_r3_offline_ui_fixture.py > tools/prepare_r3_offline_ui_fixture.py
+          unzip -p "$r3_bundle" run_without_network.py > tools/run_without_network.py
+          g++ -std=c++17 -pthread -Iinclude tests/community_offline_fixture_test.cpp -o "$RUNNER_TEMP/r3-offline-mock"
+          python3 tools/run_without_network.py "$RUNNER_TEMP/r3-offline-mock" | tee ../evidence/r3-offline-mock-runtime.log
+          # Mark this private native review build without changing its title ID,
+          # release version, save folders, theme or packaged emulation assets.
+          python3 - <<'PYLABEL'
+          from pathlib import Path
+          p=Path('include/version.hpp')
+          s=p.read_text()
+          old='#define RV_BUILD_LABEL "2.0 Beta 1.4 Entry Test"'
+          assert s.count(old)==1, 'Unexpected source baseline build label'
+          p.write_text(s.replace(old,'#define RV_BUILD_LABEL "2.18 Auth Review"'))
+          PYLABEL
+          cmake -S . -B build-alpha-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
+          cmake --build build-alpha-host --target profiles_test a8_profile_store_test eclipse_local_profile_test community_room_entry_test community_restart_recovery_test community_identity_enrollment_test community_startup_test community_durable_renewal_test community_closed_auth_test community_reentry_grant_test community_session_storage_candidate_test community_vita_storage_candidate_test community_durable_auth_worker_test community_closed_fixture_provider_test --parallel 2
+          ctest --test-dir build-alpha-host -R '^(profiles_test|a8_profile_store_test|eclipse_local_profile_test|community_room_entry_test|community_restart_recovery_test|community_identity_enrollment_test|community_startup_test|community_durable_renewal_test|community_closed_auth_test|community_reentry_grant_test|community_session_storage_candidate_test|community_vita_storage_candidate_test|community_durable_auth_worker_test|community_closed_fixture_provider_test)$' -V --output-on-failure --timeout 180 2>&1 | tee ../evidence/durable-auth-host-tests.log
+          for test in community_contract_test community_view_state_test community_closed_transport_test community_session_runtime_test community_feed_cursor_test community_player_card_test community_unread_badge_test; do
+            g++ -std=c++17 -pthread -Wall -Wextra -Werror -Iinclude "tests/$test.cpp" -o "$RUNNER_TEMP/review-$test"
+            "$RUNNER_TEMP/review-$test" | tee "../evidence/review-$test.log"
+          done
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/review-ui-syntax.log
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -DRV_CLOSED_COMMUNITY_TEST=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/review-closed-ui-syntax.log
+          grep -F 'bool protectedAvailable() const override { return false; }' include/community_session_storage_candidate.hpp
+          grep -F '#ifdef RV_CLOSED_DURABLE_FIXTURE_TEST' src/eclipse_community_closed_ui.inc
+      - name: Prepare R3 isolated offline synthetic baseline and validate fixture UI syntax
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tools/prepare_closed_fixture_build.py | tee ../evidence/isolated-fixture-paths.json
+          python3 tools/prepare_r3_offline_ui_fixture.py | tee ../evidence/r3-offline-isolation.txt
+          python3 -c 'import sys; sys.path.insert(0,"tools"); import release_version as r; assert (r.VERSION,r.APP_VERSION,r.TITLE_ID)==("2.18","02.18","RVOF00001")'
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -DRV_CLOSED_COMMUNITY_TEST=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/r3-offline-fixture-ui-syntax.log
+          g++ -std=c++17 -fsyntax-only -Iinclude -Ithird_party/mbedtls/include src/online_http.cpp 2>&1 | tee ../evidence/r3-offline-http-syntax.log
+      - name: Apply exact R4 offline-only delta and test slow refresh interactions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          # Never apply this patch to the real service or an ordinary title.
+          grep -F '#define RV_TITLE_ID "RVOF00001"' include/version.hpp
+          grep -F '#define RV_BUILD_LABEL "2.18 R3 OFFLINE TEST"' include/version.hpp
+          test "$(grep -c 'Offline diagnostic: never connect' src/online_http.cpp)" = 2
+          if grep -F 'online::fetch(' src/eclipse_community_closed_ui.inc; then exit 1; fi
+          printf '%s  %s\n' '6bb4daec13e9486023e7ae6ed32bafb816f92d5466cbd9127eb0fde1a6830ac6' src/eclipse_community_closed_ui.inc | sha256sum -c
+          r4_name=RetroVault-2.18-R4-offline-native-inputs.zip
+          r4_bundle=''
+          for candidate in "../rv-ci/$r4_name" "../rv-ci/rv-ci/$r4_name"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' 'd11f8686639b4da39838ea4c246d69b9ec3483a2767565ae86cc9b25f384da8b' "$candidate" | sha256sum -c; then
+              r4_bundle="$candidate"
+              break
+            fi
+          done
+          test -n "$r4_bundle"
+          unzip -tq "$r4_bundle"
+          cp src/eclipse_community_closed_ui.inc "$RUNNER_TEMP/r3-original-offline-ui.inc"
+          patch=RetroVault-2.18-R4-offline-stability.patch
+          unzip -p "$r4_bundle" "$patch" > "../evidence/$patch"
+          git apply --check "../evidence/$patch"
+          git apply "../evidence/$patch"
+          unzip -p "$r4_bundle" community_r4_offline_ui_test.py > tests/community_r4_offline_ui_test.py
+          unzip -p "$r4_bundle" community_r4_http_guard_test.cpp > tests/community_r4_http_guard_test.cpp
+          python3 tests/community_r4_offline_ui_test.py --r3 "$RUNNER_TEMP/r3-original-offline-ui.inc" | tee ../evidence/r4-original-r3-reproduction.log
+          python3 tests/community_r4_offline_ui_test.py | tee ../evidence/r4-offline-ui-tests.log
+          python3 tests/community_r4_offline_ui_test.py --sanitize | tee ../evidence/r4-ui-sanitizers.log
+          python3 tests/community_r4_offline_ui_test.py --runtime | tee ../evidence/r4-runtime-integration.log
+          python3 tests/community_r4_offline_ui_test.py --runtime --sanitize | tee ../evidence/r4-runtime-sanitizers.log
+          python3 tests/community_fixture_select_routing_test.py | tee ../evidence/r4-select-regression.log
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -DRV_CLOSED_COMMUNITY_TEST=1 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/r4-offline-ui-syntax.log
+          g++ -std=c++17 -ffunction-sections -fdata-sections -Iinclude -Ithird_party/mbedtls/include src/online_http.cpp tests/community_r4_http_guard_test.cpp -Wl,--gc-sections -pthread -o "$RUNNER_TEMP/r4-http-guard"
+          python3 tools/run_without_network.py "$RUNNER_TEMP/r4-http-guard" | tee ../evidence/r4-http-guard.log
+          grep -F '#define RV_BUILD_LABEL "2.18 R4 OFFLINE TEST"' include/version.hpp
+          grep -F 'ux0:/data/RVOfflineR3' src/main.cpp
+          test "$(grep -c 'Offline diagnostic: never connect' src/online_http.cpp)" = 2
+          if grep -F 'online::fetch(' src/eclipse_community_closed_ui.inc; then exit 1; fi
+          if grep -F 'signInClosedTest(' src/eclipse_community_closed_ui.inc; then exit 1; fi
+      - name: Apply exact R6 pending World Chat overlay and test
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          patch=RetroVault-2.18-R6-experimental.patch
+          expected=b21effde02b375ea77e8922b9b2afabb5d12224a4a07570b02c54b3181344e13
+          selected=''
+          for candidate in "../rv-ci/$patch" "../rv-ci/rv-ci/$patch"; do
+            if [[ -f "$candidate" ]] && printf '%s  %s\n' "$expected" "$candidate" | sha256sum -c; then
+              selected="$candidate"
+              break
+            fi
+          done
+          test -n "$selected"
+          cp "$selected" "../evidence/$patch"
+          git apply --check "$selected"
+          git apply "$selected"
+          grep -F '#define RV_TITLE_ID "RVOF00001"' include/version.hpp
+          grep -F '#define RV_BUILD_LABEL "2.18 R6 EXPERIMENTAL"' include/version.hpp
+          test "$(grep -c 'Offline diagnostic: never connect' src/online_http.cpp)" = 2
+          g++ -std=c++17 -DRV_R6_EXPERIMENTAL_LIVE=1 -pthread -Wall -Wextra -Werror -Iinclude tests/community_r6_auth_test.cpp -o "$RUNNER_TEMP/r6-auth"
+          python3 tools/run_without_network.py "$RUNNER_TEMP/r6-auth" | tee ../evidence/r6-auth.log
+          g++ -std=c++17 -pthread -Wall -Wextra -Werror -Iinclude tests/community_world_only_safety_test.cpp -o "$RUNNER_TEMP/r6-world"
+          python3 tools/run_without_network.py "$RUNNER_TEMP/r6-world" | tee ../evidence/r6-world.log
+          python3 tests/community_r4_offline_ui_test.py | tee ../evidence/r6-ui.log
+          python3 tests/community_r4_offline_ui_test.py --runtime | tee ../evidence/r6-ui-runtime.log
+          g++ -std=c++17 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 -DRV_DESCRIPTION_UPDATE_TESTING=1 -DRV_CLOSED_COMMUNITY_TEST=1 -DRV_R6_EXPERIMENTAL_LIVE=1 '-DRV_R6_PUBLISHABLE_KEY="sb_publishable_synthetic_r6_syntax"' -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp 2>&1 | tee ../evidence/r6-ui-syntax.log
+          g++ -std=c++17 -DRV_R6_EXPERIMENTAL_LIVE=1 -fsyntax-only -Iinclude -Ithird_party/mbedtls/include src/online_http.cpp 2>&1 | tee ../evidence/r6-http-syntax.log
+          test -s supabase/rv218_r6_pending_world_only.sql
+      - name: Archive exact final source inputs (before build outputs)
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          mkdir -p source-output
+          python3 - <<'PYSOURCE'
+          from pathlib import Path
+          import zipfile
+          root=Path('RetroVaultVita')
+          out=Path('source-output/RetroVault-Vita-2.18-Eclipse-r6-experimental.source.code.zip')
+          with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+              for p in sorted(root.rglob('*')):
+                  if p.is_file() and not any(part in ('__pycache__','build-alpha-host','.git') for part in p.parts):
+                      z.write(p,p.as_posix())
+          with zipfile.ZipFile(out) as z:
+              assert z.testzip() is None
+              assert 'RetroVaultVita/src/online_work.cpp' in z.namelist()
+              print('Source archive entries:',len(z.namelist()))
+          PYSOURCE
+          (cd source-output && sha256sum RetroVault-Vita-2.18-Eclipse-r6-experimental.source.code.zip > SHA256SUMS.txt)
+          cp evidence/workflow-commit.txt source-output/BUILD-COMMIT.txt
+          cp source-output/SHA256SUMS.txt evidence/source-SHA256SUMS.txt
+      - name: Install native build prerequisites and LLVM 21
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git curl bzip2 unzip \
+            pkg-config python3-pil python3-msgpack python3-requests python3-bs4 libssl-dev libclang-18-dev ca-certificates gnupg pngquant libpng-dev libjpeg-dev libcairo2-dev libfreetype6-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.key"
+          gpg --dearmor < "$RUNNER_TEMP/llvm.key" > "$RUNNER_TEMP/llvm.gpg"
+          sudo install -m 0644 "$RUNNER_TEMP/llvm.gpg" /usr/share/keyrings/retrovault-llvm.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/retrovault-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/retrovault-llvm21.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          mkdir -p "$RUNNER_TEMP/rv-bin"
+          formatter=$(command -v clang-format-21)
+          ln -s "$formatter" "$RUNNER_TEMP/rv-bin/clang-format"
+          echo "$RUNNER_TEMP/rv-bin" >> "$GITHUB_PATH"
+          clang-21 --version | tee evidence/clang-version.txt
+          dpkg-query -W libclang-18-dev > evidence/llvm-packages.txt
+      - name: Install VitaSDK 2026.08
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Install Vita libraries and record toolchain
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+          arm-vita-eabi-gcc --version | tee evidence/vita-gcc.txt
+      - name: Install pinned Rust and cargo-vita
+        if: ${{ inputs.build_native }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+          cargo +nightly-2025-09-28 vita --version
+      - name: Build Nintendo DS helper from source
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+      - name: Compile native R6 experimental app and all remaining cores
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        env:
+          RV218_PUBLISHABLE_KEY: ${{ vars.RV218_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RV218_PUBLISHABLE_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]] || (( ${#RV218_PUBLISHABLE_KEY} < 24 || ${#RV218_PUBLISHABLE_KEY} > 256 )); then
+            echo "::error::Set repository Actions variable RV218_PUBLISHABLE_KEY to the isolated project's publishable key, never a secret key."
+            exit 1
+          fi
+          cmake -S . -B build-vita-clean -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON -DRV_CLOSED_COMMUNITY_TEST=ON -DRV_CLOSED_DURABLE_FIXTURE_TEST=OFF \
+            -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_R6_PUBLISHABLE_KEY="$RV218_PUBLISHABLE_KEY" \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-vita-clean --parallel 2 2>&1 | tee ../evidence/native-build.log
+          # Preserve the exact native ELF and link map privately for future crash symbolication.
+          test -s build-vita-clean/retrovault && test -s build-vita-clean/retrovault.map
+          cp build-vita-clean/retrovault ../evidence/retrovault-alpha211.elf
+          cp build-vita-clean/retrovault.map ../evidence/retrovault-alpha211.map
+          "$VITASDK/bin/arm-vita-eabi-nm" -n build-vita-clean/retrovault > ../evidence/retrovault-alpha211-symbols.txt
+          (cd ../evidence && sha256sum retrovault-alpha211.elf retrovault-alpha211.map > alpha211-symbols-SHA256SUMS.txt)
+      - name: Verify private native VPK and retain checksums
+        if: ${{ inputs.build_native }}
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/verify_release.py build-vita-clean/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
+          # Isolated R6 artifact: only the dedicated community transport is enabled.
+          grep -F 'RVOF00001' include/version.hpp
+          grep -F '#define RV_BUILD_LABEL "2.18 R6 EXPERIMENTAL"' include/version.hpp
+          test "$(grep -c 'Offline diagnostic: never connect' src/online_http.cpp)" = 2
+          "$VITASDK/bin/arm-vita-eabi-nm" -C build-vita-clean/retrovault > ../evidence/r6-symbols.txt
+          grep -F 'online::fetchR6Community(' ../evidence/r6-symbols.txt
+          printf '%s\n' 'EXPERIMENTAL / UNCERTIFIED. Host and package checks only; no live service or Vita hardware validation claimed.' > ../evidence/r6-verification.txt
+          cp build-logs/pocket-core.log build-logs/pocket-defined-symbols.txt ../evidence/
+          /usr/bin/python3 - <<'PY' | tee ../evidence/rc1-avatar-package.log
+          from pathlib import Path
+          import zipfile
+          names = {'knight','wizard','robot','ghost','explorer','ninja','gamer','cat','skull','eclipse'}
+          with zipfile.ZipFile('build-vita-clean/RetroVault.vpk') as v:
+              for name in sorted(names):
+                  path = 'assets/avatars/'+name+'.png'
+                  assert v.read(path) == Path(path).read_bytes(), path
+          with zipfile.ZipFile('build-vita-clean/RetroVault.vpk') as v:
+              import hashlib
+              from PIL import Image
+              styles = sorted(Path('assets/avatars').glob('*.png'))
+              assert len(styles) == 40
+              assert len({hashlib.sha256(Image.open(p).convert('RGBA').tobytes()).hexdigest() for p in styles}) == 40
+              for path in styles:
+                  assert Image.open(path).size == (128,128)
+                  assert v.read(path.as_posix()) == path.read_bytes(), path
+              print('PASS: all 40 portrait styles packaged exactly')
+          print('PASS: all ten pixel avatar PNGs in native VPK match source assets')
+          import sys
+          sys.path.insert(0, 'tools')
+          from prepare_eclipse_compact import is_frame, unpack, verify_package
+          with zipfile.ZipFile('build-vita-clean/RetroVault.vpk') as v:
+              artwork = sorted(Path('assets/eclipse').glob('*.png'))
+              assert len(artwork) >= 54
+              assert Path("assets/eclipse/brand-splash.png") in artwork
+              assert all(Path("assets/eclipse/"+n+".png") in artwork for n in ("heart","check"))
+              # Standalone artwork must remain byte-identical; animated PNGs are now in RVFRM001.
+              for path in artwork:
+                  if not is_frame(path.name):
+                      assert v.read(path.as_posix()) == path.read_bytes(), path
+              assert verify_package(v, Path('.')) == 1120
+              frames = unpack(v.read('assets/eclipse/frames.rvpack'))
+              assert len(frames) == 1120
+              assert sum(n.startswith('alive-sprite') for n in frames) == 240
+              assert sum(n.startswith('identity-effect') for n in frames) == 120
+              assert sum(n.startswith('outfit') for n in frames) == 720
+              assert sum(n.startswith('companion') for n in frames) == 40
+              assert len([p for p in artwork if p.name.startswith('alive-')]) == 258
+              assert len([p for p in artwork if p.name.startswith("season-banner")]) == 30
+              print('PASS: all Eclipse graphic assets and 1120 packed animation PNGs in native VPK match source assets',len(artwork))
+              print('PASS: 240 Alive frames, 120 avatar effects, 720 outfit frames, 40 companion frames and 30 seasonal banners')
+              for track in ('chiptune','piano'):
+                  path = Path(f'assets/music/{track}.wav')
+                  assert v.read(path.as_posix()) == path.read_bytes(), path
+              for track in range(11):
+                  path = Path(f'assets/music/companion{track}.ogg')
+                  assert v.read(path.as_posix()) == path.read_bytes(), path
+                  assert f'assets/music/companion{track}.wav' not in v.namelist()
+              license_path = Path('assets/music/TREMOR-LICENSE.txt')
+              assert v.read(license_path.as_posix()) == license_path.read_bytes()
+              print('PASS: eleven compact OGG soundtracks, original WAVs and Tremor license in native VPK match source')
+              for name in ('sce_sys/icon0.png','sce_sys/livearea/contents/bg.png','sce_sys/livearea/contents/startup.png','assets/logo.png'):
+                  assert v.read(name) == Path(name).read_bytes(), name
+              print('PASS: Alpha 2.4 shell icon, LiveArea and fallback branding match source assets')
+          PY
+          cp build-vita-clean/RetroVault.vpk ../output/RetroVaultBeta-2.18-Eclipse-r6-experimental.vpk
+          (cd ../output && sha256sum RetroVaultBeta-2.18-Eclipse-r6-experimental.vpk > SHA256SUMS.txt)
+      - name: Upload unpublished R6 experimental VPK (never publish a release)
+        if: ${{ inputs.build_native }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-2.18-Eclipse-r6-experimental-private-VPK
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload exact final source backup (never publish a release)
+        if: ${{ inputs.build_native }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-2.18-Eclipse-r6-experimental-source
+          path: source-output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Prepare compact diagnostic evidence (no source or binary archives)
+        if: always()
+        run: |
+          mkdir -p compact-evidence
+          python3 - <<'PYSMALL'
+          from pathlib import Path
+          root=Path('evidence'); out=Path('compact-evidence')
+          for p in sorted(root.glob('*')):
+              if p.is_file() and p.suffix in ('.log','.txt','.json','.jsonl','.md') and 'symbols' not in p.name:
+                  data=p.read_bytes()
+                  if len(data)>512*1024: data=b'[Log excerpt: first 64 KiB and last 448 KiB; full log in GitHub evidence]\n'+data[:65536]+b'\n...\n'+data[-458752:]
+                  (out/p.name).write_bytes(data)
+          (out/'README.txt').write_text('2.18 R6 experimental build logs. Host checks use synthetic data only. No live service or Vita hardware validation; never publish from CI. Full source, patch history, ELF and symbols remain in the private GitHub artifacts. No ROMs or local user data.\n')
+          PYSMALL
+      - name: Upload compact diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-2.18-Eclipse-r6-experimental-evidence-small
+          path: compact-evidence/
+          retention-days: 7
+          if-no-files-found: warn
+      - name

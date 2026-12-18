@@ -1,0 +1,412 @@
+diff --git a/include/eclipse_help_center.hpp b/include/eclipse_help_center.hpp
+new file mode 100644
+index 0000000..0a8c129
+--- /dev/null
++++ b/include/eclipse_help_center.hpp
+@@ -0,0 +1,53 @@
++#pragma once
++#include "help_content.hpp"
++#include <array>
++
++namespace rv::help_center {
++using help::Local;
++struct Chapter { const char* id; const char* icon; Local title; Local summary; Local body; };
++inline constexpr std::array<Chapter,9> Chapters{{
++{"start","nav0",{"Getting Started","Erste Schritte","Primeros pasos"},{"Your first session","Deine erste Sitzung","Tu primera sesión"},{
++"WELCOME TO PROJECT ECLIPSE\n\nRetroVault organizes your own lawful local games, covers and descriptions. You can play offline without creating a community account. A local profile is optional and keeps your personal progress on this Vita.\n\n1. Choose Library. Add one compatible, legally obtained game to the matching console folder using the File Manager.\n2. In Settings > Library, rescan ROMs. Choose a console and select a game.\n3. Press X to play; check the on-screen controls for details, favorites and options.\n4. Try an ordinary in-game save and return before importing a large collection.\n\nUse the D-pad or left stick to select cards; X opens them, Circle returns. L/R changes library tabs. Touch controls depend on the screen. The Help Center is always available without an internet connection.",
++"WILLKOMMEN BEI PROJECT ECLIPSE\n\nRetroVault verwaltet deine eigenen rechtmäßig erworbenen lokalen Spiele, Cover und Beschreibungen. Du kannst ohne Community-Konto offline spielen. Ein lokales Profil ist optional und speichert deinen Fortschritt auf dieser Vita.\n\n1. Öffne die Bibliothek. Füge mit der Dateiverwaltung ein kompatibles, rechtmäßig erworbenes Spiel zum passenden Konsolenordner hinzu.\n2. Wähle Einstellungen > Bibliothek > ROMs neu scannen. Öffne eine Konsole und wähle ein Spiel.\n3. Drücke X zum Spielen. Beachte die eingeblendeten Tasten für Details, Favoriten und Optionen.\n4. Teste einen normalen Spielstand und die Rückkehr, bevor du viele Spiele importierst.\n\nSteuerkreuz oder linker Stick wählen Karten, X öffnet sie, Kreis geht zurück. L/R wechselt Bibliotheks-Tabs. Touch-Steuerung hängt vom Bildschirm ab. Das Hilfezentrum ist vollständig offline verfügbar.",
++"BIENVENIDO A PROJECT ECLIPSE\n\nRetroVault organiza tus juegos locales obtenidos legalmente, portadas y descripciones. Puedes jugar sin conexión y sin cuenta comunitaria. Un perfil local es opcional y guarda tu progreso en esta Vita.\n\n1. Abre Biblioteca. Añade un juego compatible obtenido legalmente a la carpeta de su consola con el gestor de archivos.\n2. Abre Ajustes > Biblioteca > Volver a escanear ROMs. Elige consola y juego.\n3. Pulsa X para jugar; consulta los controles de pantalla para detalles, favoritos y opciones.\n4. Prueba una partida guardada normal y el regreso antes de importar muchos juegos.\n\nCruceta o stick izquierdo seleccionan tarjetas; X abre y Círculo vuelve. L/R cambia las pestañas de biblioteca. Los controles táctiles dependen de la pantalla. La ayuda siempre funciona sin conexión."}},
++{"library","nav1",{"Game Library","Spielebibliothek","Biblioteca"},{"Games, search & covers","Spiele, Suche & Cover","Juegos, búsqueda y portadas"},{
++"ORGANIZE YOUR COLLECTION\n\nOpen Library to choose a system, Favorites or Recently Played. L/R changes tabs; follow the footer to play, open details or find options. The cover and title are separate touch targets where shown.\n\nSearch and filters help when a collection is large. Mark favorites from the game details. Removing an entry from Favorites or Recently Played is not the same as deleting a game.\n\nIf a game is missing, verify the console folder and supported file type, then rescan. Do not rename a game with existing saves without making a backup.\n\nDescriptions come from the installed catalog when available. Missing or incorrect matches can be corrected in the game's metadata options. Cover updates and translations are separate optional data packs. Missing covers do not prevent supported games from running.",
++"DEINE SAMMLUNG VERWALTEN\n\nÖffne Bibliothek und wähle eine Konsole, Favoriten oder Zuletzt gespielt. L/R wechselt Tabs. Die Fußleiste zeigt die Tasten für Spielen, Details und Optionen. Cover und Titel können getrennte Touch-Ziele sein.\n\nSuche und Filter helfen bei großen Sammlungen. Markiere Favoriten in den Spieldetails. Ein Eintrag aus Favoriten oder Zuletzt gespielt zu entfernen löscht nicht das Spiel.\n\nFehlt ein Spiel, prüfe Konsolenordner und Dateiformat und scanne erneut. Benenne ein Spiel mit Spielständen nicht ohne Sicherung um.\n\nBeschreibungen stammen, sofern vorhanden, aus dem installierten Katalog. Falsche Zuordnungen lassen sich in den Metadatenoptionen korrigieren. Cover und Übersetzungen sind getrennte optionale Datenpakete. Fehlende Cover verhindern das Spielen nicht.",
++"ORGANIZA TU COLECCIÓN\n\nAbre Biblioteca y elige una consola, Favoritos o Jugados recientemente. L/R cambia pestañas. El pie indica los controles para jugar, ver detalles y opciones. La portada y el título pueden tener zonas táctiles distintas.\n\nLa búsqueda y los filtros ayudan con colecciones grandes. Marca favoritos en los detalles del juego. Quitar una entrada de Favoritos o Recientes no equivale a borrar el juego.\n\nSi falta un juego, comprueba carpeta y formato compatibles y vuelve a escanear. No renombres juegos con partidas guardadas sin una copia.\n\nLas descripciones vienen del catálogo instalado si están disponibles. Corrige coincidencias incorrectas desde las opciones de metadatos. Portadas y traducciones son paquetes opcionales separados. No tener portada no impide jugar."}},
++{"gameplay","setting3",{"Gameplay & Save States","Spielen & Speicherstände","Juego y estados"},{"Continue safely","Sicher weiterspielen","Continuar con seguridad"},{
++"SAVING YOUR GAME\n\nNormal in-game saves and save states are different. Use the game's own save function whenever possible. A save state captures the emulator state at a point in time and can depend on the core version.\n\nCheck your configured pause, quick-save and quick-load controls in Settings > Emulation. Select a state slot before saving; existing previews help identify a slot. Loading a state restores earlier progress, so choose carefully.\n\nUse the emulator's normal return option so pending writes finish. On compatible helper-based systems, follow the helper's exit instructions. Return destination is configurable in Settings.\n\nKeep backups of normal saves and states before updating. Test a normal save and reload after every major update. Never delete or overwrite a save to troubleshoot a launch problem.",
++"DEIN SPIEL SPEICHERN\n\nNormale Spielstände und Save States sind verschieden. Nutze möglichst die Speicherfunktion des Spiels. Ein Save State erfasst den Emulatorzustand und kann von der Core-Version abhängen.\n\nPrüfe Pause, Schnellspeichern und Schnellladen unter Einstellungen > Emulation. Wähle vor dem Speichern einen Slot; Vorschaubilder helfen. Laden stellt früheren Fortschritt wieder her.\n\nKehre über die normale Rückkehrfunktion des Emulators zurück, damit Schreibvorgänge abgeschlossen werden. Beachte bei Systemen mit separatem Player dessen Hinweise. Das Rückkehrziel ist einstellbar.\n\nSichere normale Spielstände und Save States vor Updates. Teste nach jedem großen Update Speichern und Laden. Lösche oder überschreibe keine Spielstände zur Fehlersuche.",
++"GUARDA TU PARTIDA\n\nLas partidas normales y los estados de guardado son distintos. Usa la función de guardado del juego cuando puedas. Un estado captura el emulador en un momento y puede depender de la versión del núcleo.\n\nComprueba las teclas de pausa, guardado rápido y carga rápida en Ajustes > Emulación. Elige una ranura antes de guardar; las vistas previas ayudan. Cargar restaura progreso anterior, elige con cuidado.\n\nUsa el regreso normal del emulador para completar las escrituras. Sigue las instrucciones de salida de los reproductores separados. Puedes configurar el destino de regreso.\n\nHaz copias de partidas normales y estados antes de actualizar. Prueba guardar y cargar después de cada gran actualización. No borres partidas para solucionar un problema de inicio."}},
++{"profile","award0",{"Profiles & Achievements","Profile & Erfolge","Perfiles y logros"},{"Local progress, XP & levels","Lokaler Fortschritt, XP & Stufen","Progreso local, XP y niveles"},{
++"YOUR LOCAL PROFILE\n\nA profile is stored on this Vita. It records personal playtime, games played, achievements, XP, levels and selected appearance. Create it from Profiles with a player name, avatar and language. No email or community password is required.\n\nOpen your active profile to view statistics and achievements. Each achievement shows its goal and progress. Completed gaming sessions count toward relevant goals. Guest mode can play without a profile, but does not award personal progression.\n\nA community account is different: it is optional and used only for World Chat. Your local play history, saves, XP and customization are not uploaded or synchronized by signing in. The community can receive your separate chat identity and selected chat avatar. Changing local profiles does not transfer a community session.\n\nBack up local data to keep it safe.",
++"DEIN LOKALES PROFIL\n\nDas Profil liegt auf dieser Vita. Es speichert persönliche Spielzeit, gespielte Titel, Erfolge, XP, Stufen und dein Design. Erstelle es unter Profile mit Name, Avatar und Sprache. Keine E-Mail und kein Community-Passwort nötig.\n\nDas aktive Profil zeigt Statistiken und Erfolge. Jeder Erfolg zeigt Ziel und Fortschritt. Beendete Spielsitzungen zählen für passende Ziele. Im Gastmodus kannst du ohne Profil spielen, aber keinen persönlichen Fortschritt sammeln.\n\nEin Community-Konto ist etwas anderes: Es ist freiwillig und nur für den Weltchat. Lokale Spielhistorie, Spielstände, XP und Design werden durch die Anmeldung nicht hochgeladen oder synchronisiert. Die Community erhält deine separate Chat-Identität und deinen Chat-Avatar. Ein Profilwechsel überträgt keine Community-Sitzung.\n\nSichere deine lokalen Daten.",
++"TU PERFIL LOCAL\n\nEl perfil se guarda en esta Vita. Registra tiempo de juego, juegos jugados, logros, XP, niveles y apariencia. Créalo desde Perfiles con nombre, avatar e idioma. No necesita correo ni contraseña comunitaria.\n\nAbre el perfil activo para ver estadísticas y logros. Cada logro muestra objetivo y progreso. Las sesiones completadas cuentan para objetivos relevantes. Puedes jugar como invitado sin perfil, pero no obtienes progreso personal.\n\nUna cuenta comunitaria es distinta: es opcional y solo sirve para el chat global. Iniciar sesión no sube ni sincroniza historial local, partidas, XP ni personalización. La comunidad puede recibir tu identidad de chat y avatar elegido. Cambiar de perfil no transfiere la sesión comunitaria.\n\nHaz una copia de tus datos locales."}},
++{"style","setting0",{"Personalization","Personalisierung","Personalización"},{"Avatars, frames & banners","Avatare, Rahmen & Banner","Avatares, marcos y banners"},{
++"MAKE ECLIPSE YOUR OWN\n\nOpen your local profile and its customization menu. Choose an avatar, profile frame, banner and other available cosmetics. Preview the changes before confirming. You can change them later.\n\nThe optional seasonal theme adds festive effects, themed outfits and banners. Adjust animation and audio options to your preference.\n\nIn Settings > General you can change appearance, font, font size and menu music. The language setting changes the interface and this Help Center. Description language is a separate choice. No community account, purchases or online activity is required for local cosmetic choices.",
++"GESTALTE DEIN ECLIPSE\n\nÖffne dein lokales Profil und das Designmenü. Wähle Avatar, Profilrahmen, Banner und verfügbare Designs. Sieh dir die Vorschau an und bestätige. Du kannst alles später ändern.\n\nDas optionale Saisondesign bietet festliche Effekte, Outfits und Banner. Passe Animationen und Ton nach Wunsch an.\n\nUnter Einstellungen > Allgemein änderst du Aussehen, Schrift, Schriftgröße und Menümusik. Die Spracheinstellung ändert Oberfläche und Hilfezentrum. Die Beschreibungssprache ist separat. Lokale Designs benötigen weder Community-Konto noch Käufe oder Online-Aktivität.",
++"HAZ ECLIPSE A TU GUSTO\n\nAbre tu perfil local y su menú de personalización. Elige avatar, marco, banner y otros diseños disponibles. Mira la vista previa y confirma. Puedes cambiarlos después.\n\nEl tema de temporada opcional añade efectos, atuendos y banners festivos. Ajusta animación y sonido a tu gusto.\n\nEn Ajustes > General puedes cambiar aspecto, fuente, tamaño de texto y música. El idioma cambia la interfaz y esta ayuda. El idioma de descripciones es independiente. Los diseños locales no necesitan cuenta, compras ni actividad en línea."}},
++{"companions","heart",{"Companions","Begleiter","Compañeros"},{"Outfits, homes & sounds","Outfits, Zuhause & Töne","Atuendos, hogares y sonidos"},{
++"MEET YOUR PIXEL COMPANION\n\nIn your profile's customization menu, select a companion and try its available outfits, banners and optional home. The Home screen reflects your selection. If you prefer a quieter interface, choose no companion or disable animation where offered.\n\nCompanion audio and menu music have separate controls. Adjust them if you want sound effects without music or a quiet menu.\n\nSeasonal outfits and effects depend on the theme you choose. Your preferences are local and do not require a World Chat account. New animation scenes are planned for the second Eclipse polish update; this guide describes existing controls.",
++"DEIN PIXEL-BEGLEITER\n\nWähle im Designmenü deines Profils einen Begleiter und probiere verfügbare Outfits, Banner und ein optionales Zuhause. Die Startseite übernimmt deine Auswahl. Für eine ruhigere Oberfläche wähle keinen Begleiter oder deaktiviere verfügbare Animationen.\n\nBegleitertöne und Menümusik haben getrennte Regler. Passe sie an, wenn du Effekte ohne Musik oder ein leises Menü möchtest.\n\nSaisonale Outfits und Effekte hängen vom gewählten Design ab. Alles bleibt lokal und benötigt kein Weltchat-Konto. Neue Animationsszenen sind für das zweite Eclipse-Update geplant; hier stehen die vorhandenen Funktionen.",
++"CONOCE TU COMPAÑERO PIXEL\n\nEn la personalización del perfil, elige compañero y prueba sus atuendos, banners y hogar opcional disponibles. Inicio refleja tu elección. Para una interfaz tranquila, elige ninguno o desactiva las animaciones disponibles.\n\nLos sonidos del compañero y la música del menú tienen controles independientes. Ajústalos si quieres efectos sin música o silencio.\n\nLos atuendos y efectos de temporada dependen del tema elegido. Tus preferencias son locales y no requieren cuenta de chat. Las nuevas escenas están previstas para la segunda actualización de Eclipse; esta guía describe los controles actuales."}},
++{"community","nav3",{"Community & Safety","Community & Sicherheit","Comunidad y seguridad"},{"Optional World Chat","Freiwilliger Weltchat","Chat global opcional"},{
++"A SEPARATE COMMUNITY ACCOUNT\n\nWorld Chat is optional and experimental. It is not required for games, saves, achievements or cosmetics. Community access depends on server availability and administrator approval. Pending or suspended accounts cannot chat. Private messaging is unavailable.\n\nYour community username and chat messages may be visible to others. Never share your real name, address, school, contact details, password or other private information. Use a separate username and password. Do not move conversations to private platforms with strangers.\n\nBe respectful. Do not harass, threaten, spam or ask others for personal details. Use Block or Report for abusive messages; tell a trusted adult if a conversation makes you feel unsafe. Leave the room at any time.\n\nThe existing access checks remain in place. Credentials are not stored for automatic sign-in after the app closes. Server-side approval and moderation are still needed; the build is not certified secure.",
++"EIN SEPARATES COMMUNITY-KONTO\n\nDer Weltchat ist freiwillig und experimentell. Spiele, Spielstände, Erfolge und Designs brauchen ihn nicht. Zugriff hängt von Server und Admin-Freigabe ab. Wartende oder gesperrte Konten können nicht chatten. Private Nachrichten sind nicht verfügbar.\n\nDein Community-Name und Chatnachrichten können für andere sichtbar sein. Teile nie echten Namen, Adresse, Schule, Kontaktdaten, Passwort oder andere private Informationen. Verwende einen eigenen Namen und ein eigenes Passwort. Wechsle nicht mit Fremden auf private Plattformen.\n\nSei respektvoll. Keine Belästigung, Drohungen, Spam oder Fragen nach privaten Daten. Blockiere oder melde Missbrauch. Sprich mit einem vertrauten Erwachsenen, wenn du dich unsicher fühlst. Du kannst jederzeit gehen.\n\nDie Zugriffskontrollen bleiben bestehen. Zugangsdaten werden nicht für eine automatische Anmeldung nach App-Ende gespeichert. Serverfreigabe und Moderation bleiben notwendig; dieser Build ist nicht sicherheitszertifiziert.",
++"UNA CUENTA COMUNITARIA SEPARADA\n\nEl chat global es opcional y experimental. No es necesario para juegos, partidas, logros o diseños. El acceso depende del servidor y aprobación administrativa. Las cuentas pendientes o suspendidas no pueden chatear. No hay mensajes privados.\n\nTu usuario comunitario y mensajes pueden ser visibles. Nunca compartas nombre real, dirección, escuela, contacto, contraseña u otros datos privados. Usa nombre y contraseña separados. No lleves conversaciones con desconocidos a plataformas privadas.\n\nSé respetuoso. No acoses, amenaces, hagas spam ni pidas datos privados. Bloquea o denuncia abusos. Habla con un adulto de confianza si una conversación te hace sentir inseguro. Puedes salir en cualquier momento.\n\nLos controles de acceso siguen activos. No se guardan credenciales para entrar automáticamente al cerrar la app. Aprobación y moderación siguen siendo necesarias; esta versión no está certificada como segura."}},
++{"settings","nav5",{"Settings & Troubleshooting","Einstellungen & Hilfe","Ajustes y problemas"},{"Find and solve issues","Fehler finden und beheben","Resolver problemas"},{
++"TUNE YOUR RETROVAULT\n\nOpen Settings from the menu. General controls theme and music; Library controls scan and view; Emulation controls audio, slots, hotkeys and return destination. Performance shows storage and cache options. File Manager handles local imports and supported transfers.\n\nIf covers are missing, confirm the game match and local artwork. If a game does not appear, verify file type and the matching folder and rescan. If a game will not start, record its system and the displayed error.\n\nFor slow startup, check whether automatic scanning is enabled and compare local performance logs. Large collections take longer to scan. Do not clear the whole data folder. If a problem persists, keep the previous working build and note the steps that reproduce it.\n\nWhen reporting a problem, include app version, Vita model and relevant error, but omit personal data, credentials, private messages and game files.",
++"RETROVAULT ANPASSEN\n\nÖffne Einstellungen im Menü. Allgemein regelt Design und Musik; Bibliothek Scan und Ansicht; Emulation Ton, Slots, Tasten und Rückkehrziel. Leistung zeigt Speicher- und Cacheoptionen. Dateiverwaltung dient lokalen Importen und unterstützten Transfers.\n\nFehlen Cover, prüfe Spielzuordnung und lokale Bilder. Fehlt ein Spiel, prüfe Format und passenden Ordner und scanne neu. Startet ein Spiel nicht, notiere System und Fehlermeldung.\n\nBei langsamem Start prüfe den automatischen Scan und vergleiche lokale Leistungsprotokolle. Große Sammlungen dauern länger. Lösche nicht den gesamten Datenordner. Bleibt ein Problem, bewahre den funktionierenden Build und notiere Schritte zur Wiederholung.\n\nMelde Version, Vita-Modell und Fehlermeldung, aber keine privaten Daten, Zugangsdaten, Chatnachrichten oder Spieldateien.",
++"AJUSTA TU RETROVAULT\n\nAbre Ajustes desde el menú. General controla tema y música; Biblioteca, escaneo y vista; Emulación, audio, ranuras, teclas y destino de regreso. Rendimiento muestra almacenamiento y caché. El gestor trata importaciones locales y transferencias compatibles.\n\nSi faltan portadas, verifica identificación y arte local. Si falta un juego, comprueba formato y carpeta y vuelve a escanear. Si no inicia, anota sistema y error mostrado.\n\nSi el inicio es lento, revisa el escaneo automático y compara registros locales de rendimiento. Las colecciones grandes llevan más tiempo. No borres toda la carpeta de datos. Conserva la última versión funcional y anota cómo reproducir un problema persistente.\n\nAl informar de un error, incluye versión, modelo Vita y error pertinente, sin datos privados, credenciales, chats ni archivos de juegos."}},
++{"updates","setting4",{"Updates & Backups","Updates & Sicherungen","Actualizaciones y copias"},{"Keep your local data safe","Lokale Daten schützen","Protege tus datos locales"},{
++"UPDATE WITHOUT LOSING PROGRESS\n\nClose games normally and close RetroVault before making an independent backup of the entire data folder. For this test lineage the title ID is RVOF00001 and the data directory is ux0:/data/RVOfflineR3/. Keep the previous VPK and verify the backup before installing an update over the same bubble. Do not uninstall or delete the data folder.\n\nThe Update Center separates application updates from game descriptions, cover indexes and translations. Review availability and validation messages before applying a compatible pack. Optional data packs do not require a new application build. General online download checks are disabled in this isolated test build.\n\nIf an update fails, record the error and keep the data, previous VPK, updater journal and recovery files. Do not delete recovery information to make room. Seek help before repairing an incomplete installation.\n\nTest a normal save, profile selection, language and library after updating. A backup is not a cloud sync; keep your own independent copy.",
++"UPDATE OHNE FORTSCHRITTSVERLUST\n\nBeende Spiele normal und schließe RetroVault vor einer unabhängigen Sicherung des gesamten Datenordners. Diese Testlinie nutzt Titel-ID RVOF00001 und den Datenpfad ux0:/data/RVOfflineR3/. Bewahre die alte VPK auf, prüfe die Sicherung und installiere Updates über dieselbe Blase. Nicht deinstallieren oder den Datenordner löschen.\n\nDie Update-Zentrale trennt App-Updates, Spielbeschreibungen, Cover-Indizes und Übersetzungen. Beachte Verfügbarkeit und Prüfmeldungen vor dem Anwenden kompatibler Pakete. Optionale Datenpakete benötigen keinen neuen App-Build. Allgemeine Online-Downloads sind in diesem isolierten Testbuild deaktiviert.\n\nSchlägt ein Update fehl, notiere den Fehler und bewahre Daten, alte VPK, Update-Protokoll und Wiederherstellungsdateien. Lösche keine Wiederherstellungsinformationen, um Platz zu schaffen. Hole Hilfe vor Reparaturen einer unvollständigen Installation.\n\nTeste nach Updates Spielstand, Profilwahl, Sprache und Bibliothek. Eine Sicherung ist keine Cloud-Synchronisation; behalte eine unabhängige Kopie.",
++"ACTUALIZA SIN PERDER PROGRESO\n\nCierra los juegos normalmente y RetroVault antes de hacer una copia independiente de toda la carpeta de datos. Esta línea de prueba utiliza ID RVOF00001 y ruta ux0:/data/RVOfflineR3/. Conserva el VPK anterior, verifica la copia e instala sobre la misma burbuja. No desinstales ni borres la carpeta.\n\nEl Centro de actualizaciones separa la app de descripciones, índices de portadas y traducciones. Revisa disponibilidad y validación antes de aplicar paquetes compatibles. Los paquetes opcionales no requieren una nueva versión de la app. Las descargas generales en línea están desactivadas en esta versión de prueba aislada.\n\nSi falla una actualización, anota el error y conserva datos, VPK anterior, diario de actualización y archivos de recuperación. No borres información de recuperación para liberar espacio. Pide ayuda antes de reparar una instalación incompleta.\n\nPrueba una partida, selección de perfil, idioma y biblioteca después de actualizar. Una copia no es sincronización en la nube: conserva una copia independiente."}}
++}};
++inline constexpr int Count=int(Chapters.size());
++inline constexpr int Columns=3;
++inline constexpr int cardX(int i){return 190+(i%Columns)*254;}
++inline constexpr int cardY(int i){return 111+(i/Columns)*124;}
++inline constexpr int CardWidth=246, CardHeight=116;
++inline int hit(int x,int y){for(int i=0;i<Count;++i)if(x>=cardX(i)&&x<cardX(i)+CardWidth&&y>=cardY(i)&&y<cardY(i)+CardHeight)return i;return -1;}
++inline int move(int i,int dx,int dy){i=std::clamp(i,0,Count-1);return std::clamp(i/Columns+dy,0,Count/Columns-1)*Columns+std::clamp(i%Columns+dx,0,Columns-1);}
++}
+diff --git a/include/help_content.hpp b/include/help_content.hpp
+index 178db5a..579bfcf 100644
+--- a/include/help_content.hpp
++++ b/include/help_content.hpp
+@@ -19,7 +19,7 @@ inline constexpr int ImportDescriptionAction=48;
+ inline constexpr int AutoUpdateChecksAction=49;
+ inline constexpr int SeasonalThemeAction=50;
+ inline constexpr int ReturnDestinationAction=51;
+-inline constexpr Local TutorialLabel{"How to / Tutorial", "Anleitung / Tutorial", "Cómo usar / Tutorial"};
++inline constexpr Local TutorialLabel{"Help Center", "Hilfezentrum", "Centro de ayuda"};
+ inline constexpr std::array<Local, CategoryCount> CategoryTitles{{
+     {"General", "Allgemein", "General"},
+     {"Library", "Bibliothek", "Biblioteca"},
+diff --git a/include/version.hpp b/include/version.hpp
+index 84f3833..f04fc73 100644
+--- a/include/version.hpp
++++ b/include/version.hpp
+@@ -1,6 +1,6 @@
+ #pragma once
+ // Private Eclipse Beta 1 candidate, not a public release.
+ #define RV_VERSION "2.18"
+-#define RV_BUILD_LABEL "2.18 R6 EXPERIMENTAL"
++#define RV_BUILD_LABEL "2.18"
+ #define RV_APP_VERSION "02.18"
+ #define RV_TITLE_ID "RVOF00001"
+diff --git a/src/eclipse_alpha_ui.inc b/src/eclipse_alpha_ui.inc
+index ca7e4a5..a209f1f 100644
+--- a/src/eclipse_alpha_ui.inc
++++ b/src/eclipse_alpha_ui.inc
+@@ -409,7 +409,8 @@
+             text(498+i*155,373,labels[i],12,ecCreateLanguage==i?ecFocus():ink(),100);
+         }
+         ecLabel({454,402,460,46},el("Create Profile","Profil erstellen","Crear perfil"),ecCreateFocus==3,18);
+-        text(222,463,el("No email. No password. Your progress stays on this Vita.","Keine E-Mail. Kein Passwort. Dein Fortschritt bleibt auf der Vita.","Sin correo ni contraseña. Tu progreso queda en esta Vita."),13,muted(),705);
++        text(222,462,el("Offline: playtime, achievements, XP, statistics and style stay on this Vita.","Offline: Spielzeit, Erfolge, XP, Statistik und Design bleiben auf der Vita.","Sin conexión: tiempo, logros, XP, estadísticas y diseño quedan en Vita."),11,ecFocus(),705);
++        text(222,479,el("No email/password. A separate account is only for optional World Chat.","Keine E-Mail/Passwort. Ein separates Konto ist nur für den freiwilligen Weltchat.","Sin correo/contraseña. Una cuenta separada solo sirve para el chat global."),11,muted(),705);
+         ecFooter(el("X Select   Left/Right Change   O Back","X Wählen   Links/Rechts Wechseln   O Zurück","X Elegir   Izquierda/Derecha Cambiar   O Atrás"));
+     }
+     bool ecCreateInput(unsigned pressed,unsigned movement){
+@@ -573,7 +574,7 @@
+         ecCard({190,109,758,104});
+         ecLandscape(204,120,730,81);
+         text(220,154,el("Community Hub","Community-Hub","Centro de comunidad"),24,ink(),700);
+-        text(220,184,el("Your games stay local. Community is optional.","Deine Spiele bleiben lokal. Community ist optional.","Tus juegos quedan locales. La comunidad es opcional."),14,ink(),700);
++        text(220,184,el("Local progress stays here. An account is only for World Chat.","Fortschritt bleibt lokal. Ein Konto ist nur für den Weltchat.","Tu progreso es local. La cuenta solo sirve para el chat global."),14,ink(),700);
+         ecCard({190,223,376,143},!ecSideFocus);
+         ecAsset("nav3",212,239,64,64);
+         text(290,263,el("World Chat","Weltchat","Chat global"),23,ink(),258);
+diff --git a/src/eclipse_community_closed_ui.inc b/src/eclipse_community_closed_ui.inc
+index c77abb2..d5a6821 100644
+--- a/src/eclipse_community_closed_ui.inc
++++ b/src/eclipse_community_closed_ui.inc
+@@ -607,19 +607,23 @@
+ #ifdef RV_R6_EXPERIMENTAL_LIVE
+         ecHeader(el("World Chat","Weltchat","Chat global"));ecExpandedSidebar(3);
+         ecCard({190,159,758,272});
+-        text(220,190,el("EXPERIMENTAL R6 • Not certified secure","EXPERIMENTELL R6 • Nicht sicherheitszertifiziert","R6 EXPERIMENTAL • Seguridad no certificada"),16,ecFocus(),700);
++        text(220,190,el("EXPERIMENTAL • Not certified secure","EXPERIMENTELL • Nicht sicherheitszertifiziert","EXPERIMENTAL • Seguridad no certificada"),16,ecFocus(),700);
+         const auto hint=(ecLiveSigning||ecLiveResuming)?ecR6StageLabel():ecLiveParked?el("Checking server access...","Server-Zugriff wird geprüft...","Comprobando acceso..."):
+             ecLiveStopping?el("Closing connection...","Verbindung wird geschlossen...","Cerrando conexión..."):
+-            ecLiveNotice.empty()?el("Public moderated chat. New accounts require administrator approval.","Moderierter Chat. Neue Konten benötigen Admin-Freigabe.","Chat moderado. Las cuentas nuevas requieren aprobación."):ecLiveNotice;
++            ecLiveNotice.empty()?el("Optional World Chat account. Local saves, XP and progress stay on your Vita. New accounts require administrator approval.","Freiwilliges Weltchat-Konto. Spielstände, XP und Fortschritt bleiben auf deiner Vita. Neue Konten benötigen Admin-Freigabe.","Cuenta opcional para el chat global. Partidas, XP y progreso quedan en tu Vita. Las cuentas nuevas requieren aprobación."):ecLiveNotice;
+         wrap(220,232,hint,690,16,ink(),3);
+         if(ecLiveSigning||ecLiveResuming){
+             const auto now=sceKernelGetProcessTimeWide();
+             const auto seconds=now>=ecR6CheckStarted?(now-ecR6CheckStarted)/1000000ULL:0;
+             text(220,283,el("Elapsed: ","Vergangen: ","Tiempo: ")+std::to_string(seconds)+" s",14,muted(),690);
++            // Stage indicator, not an estimated percentage. Repeated checks may revisit a stage.
++            const int stage=int(ecR6Stage.load());
++            for(int i=0;i<7;++i)rounded(220+i*99,298,91,7,3,i==stage?ecFocus():ecBorder());
+         }
+         if(!ecLiveParked&&!ecLiveResuming&&!ecLiveBusy&&!ecLiveStopping&&!ecLiveSigning){
+             ecLabel({220,326,335,52},el("X Sign in","X Anmelden","X Iniciar sesión"),false,17);
+             ecLabel({570,326,348,52},el("TRI Create account","TRI Konto erstellen","TRI Crear cuenta"),false,17);
++            wrap(220,399,el("Use a separate nickname. Never share personal details. No private chat.","Nutze einen eigenen Nickname. Keine privaten Daten teilen. Kein Privat-Chat.","Usa un apodo distinto. No compartas datos privados. Sin chat privado."),690,12,muted(),2);
+         }
+         ecFooter(el("O Back","O Zurück","O Atrás"));
+         return;
+diff --git a/src/main.cpp b/src/main.cpp
+index 7fb2aa7..4e6cbdd 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -24,6 +24,7 @@
+ #include "ui_performance.hpp"
+ #include "beta_d2_navigation.hpp"
+ #include "help_content.hpp"
++#include "eclipse_help_center.hpp"
+ #include "platform.hpp"
+ #include "player.hpp"
+ #include "bundled.hpp"
+@@ -610,11 +611,12 @@ class App {
+         const float nextScroll=scroll+(std::clamp(targetScroll,0.0f,geometry.maximum(visible.size()))-scroll)*0.22f;
+         auto plan=startup?cover_preload::plan(geometry,nextScroll,visible,lib.games.size(),GRID_BOTTOM-GRID_TOP,true):cover_preload::returnViewport(geometry,nextScroll,visible,lib.games.size(),GRID_BOTTOM-GRID_TOP,size_t(std::max(0,selected)));
+         if(!startup&&screen==Screen::EclipseHome){plan.order.clear();for(auto idx:eclipseRecent)if(idx<lib.games.size()&&std::find(plan.order.begin(),plan.order.end(),idx)==plan.order.end())plan.order.push_back(idx);plan.visibleCount=plan.order.size();}
++        if(!startup&&plan.order.size()>plan.visibleCount)plan.order.resize(plan.visibleCount);
+         const size_t target=startup?std::min(lib.games.size(),PreloadGames):plan.order.size();
+         if(!target)return;
+         const auto label=localHelp({"Loading covers...","Cover werden geladen...","Cargando portadas..."});
+         uint64_t lastDraw=0;bool budgetLimited=false;size_t visibleLoaded=0,visibleMissing=0,visibleFailed=0;
+-        if(startup)splashLabel(.62f,label+" 0 / "+std::to_string(target));
++        if(startup){splashLabel(.62f,label+" 0 / "+std::to_string(target));lastDraw=sceKernelGetProcessTimeWide();}
+         for(size_t i:plan.order){
+             if(preloadedCovers>=target)break;
+             const bool firstViewport=preloadExamined<plan.visibleCount;
+diff --git a/src/settings_ui.inc b/src/settings_ui.inc
+index 73c048c..292c959 100644
+--- a/src/settings_ui.inc
++++ b/src/settings_ui.inc
+@@ -59,7 +59,7 @@
+         if(settingRow==help::AutoUpdateChecksAction){ecToggleAutoChecks();return;}
+         if(settingRow==help::ImportDescriptionAction){openFiles();beginFileAction(ImportKind::Description);return;}
+         if(settingRow==help::TutorialAction){
+-            tutorialRow=std::clamp(tutorialRow,0,int(help::Chapters.size())-1);
++            tutorialRow=std::clamp(tutorialRow,0,help_center::Count-1);
+             screen=Screen::TutorialIndex;return;
+         }
+         if(settingRow==About)aboutScroll=0;
+@@ -73,7 +73,7 @@
+         screen=Screen::Settings;
+     }
+     void openTutorialChapter() {
+-        tutorialRow=std::clamp(tutorialRow,0,int(help::Chapters.size())-1);
++        tutorialRow=std::clamp(tutorialRow,0,help_center::Count-1);
+         tutorialScroll=0;screen=Screen::TutorialChapter;
+     }
+     // Only visible hints are drawn. Rendering and tap targets share geometry.
+@@ -158,21 +158,43 @@
+         }
+         settingsFooter();
+     }
++    struct HelpCardLabel {int base=14;std::vector<std::string> lines;};
++    std::array<HelpCardLabel,help_center::Count> helpCardLabels;
++    ui_performance::TextContext helpCardContext{};bool helpCardsReady=false;
++    void prepareHelpCardLabels(){
++        const auto context=textMetricsContext();if(helpCardsReady&&context==helpCardContext)return;
++        helpCardsReady=true;helpCardContext=context;
++        for(int i=0;i<help_center::Count;++i){
++            auto& label=helpCardLabels[size_t(i)];
++            for(int base=14;base>=8;--base){
++                label.base=base;const int pixels=size(base);
++                if(help::wrapText(localHelp(help_center::Chapters[size_t(i)].title),222,[&](const std::string& v){return textWidth(v,pixels);},label.lines)&&label.lines.size()<=3&&int(label.lines.size())*(pixels+4)<=60)break;
++            }
++        }
++    }
+     void tutorialIndex() {
+-        header(localHelp(help::TutorialLabel));text(40,99,localHelp(help::ChaptersLabel)+" / "+localHelp(help::ReadLabel),13,muted(),740);
+-        text(800,99,std::to_string(tutorialRow+1)+" / "+std::to_string(help::Chapters.size()),13,cyan,125);
+-        const float rowH=settingsRowHeight();const int rows=settingsRows(),first=help::pageFirst(tutorialRow,rows);
+-        for(int i=first;i<std::min(int(help::Chapters.size()),first+rows);++i)
+-            settingsListRow(SettingsTop+(i-first)*rowH,rowH,localHelp(help::Chapters[size_t(i)].title),i==tutorialRow);
++        ecTop();ecSidebar(5);prepareHelpCardLabels();
++        text(190,96,localHelp(help::TutorialLabel),18,ink(),758);
++        for(int i=0;i<help_center::Count;++i){
++            const auto& c=help_center::Chapters[size_t(i)];const auto& label=helpCardLabels[size_t(i)];
++            const int x=help_center::cardX(i),y=help_center::cardY(i);
++            ecCard({x,y,help_center::CardWidth,help_center::CardHeight},i==tutorialRow);
++            ecAsset(c.icon,x+(help_center::CardWidth-42)/2,y+7,42,42);
++            const int pixels=size(label.base),step=pixels+4;
++            const int first=y+53+std::max(0,(56-int(label.lines.size())*step)/2)+pixels;
++            for(int row=0;row<std::min(3,int(label.lines.size()));++row){
++                const auto& v=label.lines[size_t(row)];text(x+std::max(12,(help_center::CardWidth-textWidth(v,pixels))/2),first+row*step,v,label.base,ink(),222);
++            }
++        }
+         settingsFooter();
+     }
+-    bool prepareSettingsText(const std::string& key,const std::string& body) {
++    bool prepareSettingsText(const std::string& key,const std::string& body,float width=HelpWidth) {
+         const int pixels=size(17);const uintptr_t face=reinterpret_cast<uintptr_t>(font()),pgf=reinterpret_cast<uintptr_t>(fallback);
+         if(settingsTextKey==key&&settingsTextPixels==pixels&&settingsTextFont==lib.settings.font&&
+            settingsTextLanguage==lib.settings.language&&settingsTextFace==face&&settingsTextFallback==pgf)return settingsTextReady;
+         settingsTextKey=key;settingsTextPixels=pixels;settingsTextFont=lib.settings.font;settingsTextLanguage=lib.settings.language;
+         settingsTextFace=face;settingsTextFallback=pgf;
+-        settingsTextReady=help::wrapText(body,HelpWidth,[&](const std::string& s){return textWidth(s,pixels);},settingsTextLines);
++        settingsTextReady=help::wrapText(body,width,[&](const std::string& s){return textWidth(s,pixels);},settingsTextLines);
+         return settingsTextReady;
+     }
+     void drawSettingsText(float& offset) {
+@@ -197,10 +219,24 @@
+         settingsFooter();
+     }
+     void tutorialChapter() {
+-        const auto& chapter=help::Chapters[size_t(std::clamp(tutorialRow,0,int(help::Chapters.size())-1))];
+-        header(localHelp(help::TutorialLabel));text(40,99,localHelp(chapter.title),16,cyan,880);
+-        text(40,128,localHelp(help::ScrollLabel),12,muted(),880);
+-        prepareSettingsText(chapter.id,localHelp(chapter.body));drawSettingsText(tutorialScroll);
++        const auto& chapter=help_center::Chapters[size_t(std::clamp(tutorialRow,0,help_center::Count-1))];
++        ecTop();ecSidebar(5);ecCard({190,77,758,410});
++        ecAsset(chapter.icon,208,91,49,49);
++        wrap(271,110,localHelp(chapter.title),650,16,ink(),2);
++        ecLine(208,151,717);
++        constexpr float top=164,bottom=474,width=701;
++        prepareSettingsText(std::string("center/")+chapter.id,localHelp(chapter.body),width);
++        const float step=size(17)+9;
++        const float maximum=help::maxScroll(settingsTextLines.size(),step,bottom-top);
++        tutorialScroll=std::clamp(tutorialScroll,0.0f,maximum);
++        if(settingsTextReady){
++            vita2d_enable_clipping();vita2d_set_clip_rectangle(208,int(top),914,int(bottom));
++            const int first=std::max(0,int(tutorialScroll/step)-1),last=std::min(int(settingsTextLines.size()),first+int((bottom-top)/step)+4);
++            for(int i=first;i<last;++i)text(208,top+size(17)+2+i*step-tutorialScroll,settingsTextLines[size_t(i)],17,ink());
++            vita2d_disable_clipping();
++            if(maximum>0){const float thumb=std::max(20.0f,(bottom-top)*(bottom-top)/(maximum+bottom-top));rounded(927,top,5,bottom-top,2,ecBorder());rounded(927,top+(bottom-top-thumb)*tutorialScroll/maximum,5,thumb,2,ecFocus());}
++        }else wrap(208,195,localHelp({"Chapter unavailable.","Kapitel nicht verfügbar.","Capítulo no disponible."}),width,17,muted(),3);
++        settingsFooter();
+     }
+     void about() {
+         // All installed localized notices are retained verbatim and wrapped in
+@@ -220,7 +256,7 @@
+     void settingsMove(int delta) {
+         if(screen==Screen::Settings)settingsCategory=std::clamp(settingsCategory+delta,0,int(help::CategoryCount)-1);
+         else if(screen==Screen::SettingsItems)moveSettingItem(delta);
+-        else if(screen==Screen::TutorialIndex)tutorialRow=std::clamp(tutorialRow+delta,0,int(help::Chapters.size())-1);
++        else if(screen==Screen::TutorialIndex)tutorialRow=help_center::move(tutorialRow,0,delta<0?-1:1);
+         else if(screen==Screen::TutorialChapter)tutorialScroll+=delta*(size(17)+9);
+         else if(screen==Screen::About)aboutScroll+=delta*(size(17)+9);
+     }
+@@ -232,6 +268,13 @@
+         if(pressed&SCE_CTRL_CIRCLE){settingsParent();return true;}
+         if(screen==Screen::Storage){if(pressed&SCE_CTRL_CROSS)settingsParent();return true;}
+         const unsigned movement=nav|analogPulse;
++        if(screen==Screen::TutorialIndex){
++            const int dx=int(bool(movement&SCE_CTRL_RIGHT))-int(bool(movement&SCE_CTRL_LEFT));
++            const int dy=int(bool(movement&SCE_CTRL_DOWN))-int(bool(movement&SCE_CTRL_UP));
++            tutorialRow=help_center::move(tutorialRow,dx,dy);
++            if(pressed&SCE_CTRL_CROSS)openTutorialChapter();
++            return true;
++        }
+         if(movement&SCE_CTRL_UP)settingsMove(-1);
+         if(movement&SCE_CTRL_DOWN)settingsMove(1);
+         if(screen==Screen::TutorialChapter||screen==Screen::About){
+@@ -245,7 +288,6 @@
+         if(pressed&SCE_CTRL_CROSS){
+             if(screen==Screen::Settings)openSettingsCategory();
+             else if(screen==Screen::SettingsItems){activateSettingItem();}
+-            else if(screen==Screen::TutorialIndex)openTutorialChapter();
+         }
+         return true;
+     }
+@@ -264,6 +306,7 @@
+         }
+         if(screen==Screen::Storage)return true;
+         if(screen==Screen::TutorialChapter||screen==Screen::About)return true;
++        if(screen==Screen::TutorialIndex){const int hit=help_center::hit(int(x),int(y));if(hit>=0){tutorialRow=hit;openTutorialChapter();}return true;}
+         if(x<32||x>=927||y<SettingsTop||y>=SettingsBottom)return true;
+         const bool items=screen==Screen::SettingsItems;const float rowH=settingsRowHeight(items);const int rows=settingsRows(items);
+         const int focus=screen==Screen::Settings?settingsCategory:items?settingItemIndex():tutorialRow;
+@@ -271,7 +314,6 @@
+         // Gaps are not hit targets, and a partial bottom row never exists.
+         if(localRow>=rows||y>=SettingsTop+localRow*rowH+rowH-5)return true;
+         if(screen==Screen::Settings){if(row<int(help::CategoryCount)){settingsCategory=row;openSettingsCategory();}}
+-        else if(screen==Screen::TutorialIndex){if(row<int(help::Chapters.size())){tutorialRow=row;openTutorialChapter();}}
+         else {
+             const auto& ids=help::settingIds(settingsCategory);if(row>=int(ids.size()))return true;
+             settingRow=ids[size_t(row)];
+diff --git a/tests/community_r4_offline_ui_test.py b/tests/community_r4_offline_ui_test.py
+index 8c369c1..f621c17 100644
+--- a/tests/community_r4_offline_ui_test.py
++++ b/tests/community_r4_offline_ui_test.py
+@@ -153,7 +153,8 @@ struct H {
+  std::string el(const char* en,const char*,const char*)const{return en;}
+  void ecHeader(const std::string&){} void ecExpandedSidebar(int){}
+  void ecCard(Rect,bool=false){} void ecBotPortrait(int,int){}
+- int ink(){return 0;}int muted(){return 0;}int ecFocus(){return 0;}
++ int ink(){return 0;}int muted(){return 0;}int ecFocus(){return 1;}int ecBorder(){return 2;}
++ void rounded(float,float,float,float,float,int){}
+  std::string presetAvatarPath(int){return "stub";}
+  int image(const std::string&){return 0;} void fit(int,int,int,int,int){}
+  void text(int,int,const std::string& s,int,int,int){draw.strings.push_back(s);}
+diff --git a/tests/eclipse_help_center_test.cpp b/tests/eclipse_help_center_test.cpp
+new file mode 100644
+index 0000000..91aa151
+--- /dev/null
++++ b/tests/eclipse_help_center_test.cpp
+@@ -0,0 +1,34 @@
++#include "eclipse_help_center.hpp"
++#include <cassert>
++#include <iostream>
++#include <set>
++using namespace rv;
++int main(){
++ using namespace help_center;
++ static_assert(Count==9);
++ std::set<std::string> ids;
++ for(int i=0;i<Count;++i){
++  const auto& c=help_center::Chapters[size_t(i)];assert(ids.insert(c.id).second);
++  assert(cardX(i)>=190&&cardX(i)+CardWidth<=948);
++  assert(cardY(i)>=111&&cardY(i)+CardHeight<=487);
++  assert(hit(cardX(i)+CardWidth/2,cardY(i)+CardHeight/2)==i);
++  assert(hit(cardX(i)+CardWidth,cardY(i))==-1);
++  for(int l=0;l<3;++l){
++   assert(*help::local(c.title,l)&&*help::local(c.summary,l));
++   std::string body=help::local(c.body,l);assert(body.size()>350);
++   for(int width:{32,45,65,90}){
++    std::vector<std::string> lines;
++    auto measure=[](const std::string& str){return float(str.size());};
++    assert(help::wrapText(body,float(width),measure,lines));
++    assert(!lines.empty());
++    const float scroll=help::maxScroll(lines.size(),26,310);
++    assert(scroll>=0); if(width==32)assert(scroll>0);
++   }
++  }
++ }
++ assert(hit(189,111)==-1&&hit(950,490)==-1);
++ assert(move(0,-1,-1)==0&&move(2,1,0)==2&&move(8,0,1)==8);
++ assert(move(0,1,0)==1&&move(1,0,1)==4&&move(4,-1,0)==3);
++ assert(std::string(help::local(help_center::Chapters[6].body,0)).find("Private messaging is unavailable")!=std::string::npos);
++ std::cout<<"PASS 9 cards, 27 localized chapters, 108 wrap/scroll cases, touch gaps and D-pad boundaries\n";
++}
+diff --git a/tests/v1283_return_source_test.py b/tests/v1283_return_source_test.py
+index c6c15ec..d6b06df 100644
+--- a/tests/v1283_return_source_test.py
++++ b/tests/v1283_return_source_test.py
+@@ -2,7 +2,8 @@ from pathlib import Path
+ r=Path(__file__).resolve().parents[1]
+ m=(r/'src/main.cpp').read_text(); p=(r/'include/cover_preload_policy.hpp').read_text()
+ w=m.split('void loadPreloadCovers(bool startup){',1)[1].split('void pumpCoverWork(){',1)[0]
+-assert 'if(startup)splashLabel(.62f' in w
++assert 'if(startup){splashLabel(.62f' in w and 'lastDraw=sceKernelGetProcessTimeWide();' in w
++assert 'if(!startup&&plan.order.size()>plan.visibleCount)plan.order.resize(plan.visibleCount);' in w
+ assert 'if(startup&&(now-lastDraw>=(eclipseNative()?80000:250000)||preloadedCovers==target)){' in w
+ assert 'const size_t target=startup?std::min(lib.games.size(),PreloadGames):plan.order.size();' in w
+ assert 'if(preloadedCovers>=target)break;' in w
+@@ -16,4 +17,4 @@ assert 'if(!fastReturn)splashLabel(.98f' in run
+ assert run.index('else warmReturnedCovers();')<run.index('beginFrame();grid();')
+ assert 'ecTransition(label,ecReturnTitle,progress,ecReturnTimes)' in m and 'ecTransition(ecReturnLabel(priorNavigation.home),game.title,-1.0f,times)' in m
+ assert 'cover_preload::returnViewport' in w and 'returnCoverQueue' in w
+-print('PASS warm return uses branded transition, viewport-first warm return with bounded idle refill; cold preload unchanged')
++print('PASS warm return uses branded transition, viewport-first warm return with bounded idle refill; cold preload target unchanged, no redundant immediate progress frame')
+diff --git a/tools/package_vpk.py b/tools/package_vpk.py
+index 0d55a56..fc48bf6 100644
+--- a/tools/package_vpk.py
++++ b/tools/package_vpk.py
+@@ -27,7 +27,7 @@ def main():
+  if len(manifest)%2: raise RuntimeError('Invalid source/destination manifest')
+  entries=prepare_entries(zip(manifest[::2],manifest[1::2]),build)
+  sfo=build/'RetroVault.vpk_param.sfo';output=build/'RetroVault.vpk';temporary=build/'RetroVault.vpk.tmp'
+- subprocess.run([tool('vita-mksfoex'),'-d','ATTRIBUTE2=12','-s','APP_VER='+APP_VERSION,'-s','TITLE_ID='+TITLE_ID,'RetroVault R6 Experimental',str(sfo)],check=True)
++ subprocess.run([tool('vita-mksfoex'),'-d','ATTRIBUTE2=12','-s','APP_VER='+APP_VERSION,'-s','TITLE_ID='+TITLE_ID,'RetroVault',str(sfo)],check=True)
+  command=[tool('vita-pack-vpk')]
+  for source,destination in entries:
+   if not source.is_file(): raise RuntimeError(f'Missing resource: {source}')
+diff --git a/tools/verify_release.py b/tools/verify_release.py
+index b2cf5fc..f5b85b2 100644
+--- a/tools/verify_release.py
++++ b/tools/verify_release.py
+@@ -106,7 +106,7 @@ def main():
+   assert 'commercial' in sega_notice and 'complete corresponding source' in sega_notice
+   ds=validate_ds(package,names,args.require_ds)
+   meta=sfo(package.read('sce_sys/param.sfo'))
+-  assert meta['TITLE_ID']==TITLE_ID and meta['APP_VER']==APP_VERSION and meta['TITLE']=='RetroVault R6 Experimental'
++  assert meta['TITLE_ID']==TITLE_ID and meta['APP_VER']==APP_VERSION and meta['TITLE']=='RetroVault'
+   assert Image.open(BytesIO(package.read('sce_sys/icon0.png'))).size==(128,128)
+   shell_pngs={}
+   for name in sorted(names):

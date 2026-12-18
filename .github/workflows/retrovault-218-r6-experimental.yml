@@ -1609,7 +1609,7 @@ jobs:
           path: compact-evidence/
           retention-days: 7
           if-no-files-found: warn
-            - name: Upload final build and test evidence
+      - name: Upload final build and test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

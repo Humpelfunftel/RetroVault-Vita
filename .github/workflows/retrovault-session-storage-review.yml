@@ -1,0 +1,45 @@
+name: RetroVault native session storage review
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Extract and validate host diagnostics
+        run: |
+          set -euo pipefail
+          mkdir -p rv-session-storage-review
+          unzip -q rv-session-storage-review-source.zip -d rv-session-storage-review
+          cd rv-session-storage-review
+          cmake -S . -B build-host -DRV_HOST_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host --parallel 2
+          ctest --test-dir build-host --output-on-failure -V | tee host-test-results.txt
+      - name: Install VitaSDK 2026.08 (same channel as previous probes)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee rv-session-storage-review/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Compile isolated VPK
+        working-directory: rv-session-storage-review
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          test -s build/rv-session-storage-review.vpk
+      - name: Upload diagnostic
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rv-session-storage-review
+          path: |
+            rv-session-storage-review/build/rv-session-storage-review.vpk
+            rv-session-storage-review/host-test-results.txt
+            rv-session-storage-review/vdpm-commit.txt
+            rv-session-storage-review/README.txt
+          if-no-files-found: error

@@ -1,0 +1,44 @@
+name: RetroVault isolated storage isolation check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Extract and run host tests
+        run: |
+          set -euo pipefail
+          mkdir -p rv-storage-isolation
+          unzip -q rv-storage-isolation-source.zip -d rv-storage-isolation
+          cd rv-storage-isolation
+          gcc -std=c99 -Wall -Wextra -Werror -pedantic probe.c isolation.c test_isolation.c -o host-test
+          ./host-test | tee host-test-results.txt
+      - name: Install VitaSDK 2026.08 (same channel as previous build)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee rv-storage-isolation/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Compile isolated VPK
+        working-directory: rv-storage-isolation
+        run: |
+          set -euo pipefail
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          test -s build/rv-storage-isolation.vpk
+      - name: Upload diagnostic
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rv-storage-isolation
+          path: |
+            rv-storage-isolation/build/rv-storage-isolation.vpk
+            rv-storage-isolation/host-test-results.txt
+            rv-storage-isolation/vdpm-commit.txt
+            rv-storage-isolation/README.txt
+          if-no-files-found: error

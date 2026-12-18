@@ -1609,4 +1609,14 @@ jobs:
           path: compact-evidence/
           retention-days: 7
           if-no-files-found: warn
-      - name
+            - name: Upload final build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-2.18-Eclipse-r6-experimental-full-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+            RetroVaultVita/third_party/cores/build/sega/build-flags-and-tool-versions.txt
+          retention-days: 7
+          if-no-files-found: warn

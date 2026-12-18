@@ -1,0 +1,1466 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a1f5992..6c733a4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,5 +1,12 @@
+ cmake_minimum_required(VERSION 3.16)
+ option(RV_HOST_TESTS "Build portable model tests on Linux instead of Vita" OFF)
++option(RV_R6_EXPERIMENTAL_LIVE "R6 experimental manually approved World Chat only" OFF)
++set(RV_R6_PUBLISHABLE_KEY "" CACHE STRING "Community publishable key (not a service-role key)")
++if(RV_R6_EXPERIMENTAL_LIVE AND NOT RV_HOST_TESTS)
++  if(NOT RV_R6_PUBLISHABLE_KEY MATCHES "^sb_publishable_[A-Za-z0-9_-]+$")
++    message(FATAL_ERROR "R6 requires a Supabase publishable key; no secret/service-role key")
++  endif()
++endif()
+ option(RV_EXTRA_CORES "Bundle same-VPK SNES and GBA engine SELF files" ON)
+ option(RV_REUSE_CORE_ARCHIVES "Reuse unchanged prebuilt Vita core archives (developer build only)" OFF)
+ set(RV_DS_HELPER "" CACHE FILEPATH "Optional source-built experimental DSVita player SELF")
+@@ -42,6 +49,9 @@ target_include_directories(rv_profiles PUBLIC include)
+ target_link_libraries(rv_profiles PUBLIC mbedcrypto)
+ target_compile_options(rv_profiles PRIVATE -Os -Wall -Wextra -Wpedantic)
+ add_library(rv_online_http STATIC src/online_http.cpp)
++if(RV_R6_EXPERIMENTAL_LIVE)
++  target_compile_definitions(rv_online_http PRIVATE RV_R6_EXPERIMENTAL_LIVE=1)
++endif()
+ target_include_directories(rv_online_http PUBLIC include)
+ target_link_libraries(rv_online_http PUBLIC mbedtls mbedx509 mbedcrypto)
+ add_dependencies(rv_online_http rv-online-source-verify)
+@@ -680,6 +690,13 @@ option(RV_CLOSED_COMMUNITY_TEST "Internal approved synthetic community tests onl
+ if(RV_CLOSED_COMMUNITY_TEST)
+   target_compile_definitions(retrovault PRIVATE RV_CLOSED_COMMUNITY_TEST=1)
+ endif()
++if(RV_R6_EXPERIMENTAL_LIVE)
++  if(NOT RV_CLOSED_COMMUNITY_TEST OR RV_CLOSED_DURABLE_FIXTURE_TEST)
++    message(FATAL_ERROR "R6 uses the isolated community UI and never the durable fixture")
++  endif()
++  target_compile_definitions(retrovault PRIVATE RV_R6_EXPERIMENTAL_LIVE=1
++    RV_R6_PUBLISHABLE_KEY="${RV_R6_PUBLISHABLE_KEY}")
++endif()
+ option(RV_CLOSED_DURABLE_FIXTURE_TEST "Disposable isolated fixture sessions only, never production" OFF)
+ if(RV_CLOSED_DURABLE_FIXTURE_TEST)
+   file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/include/version.hpp" RV_FIXTURE_TITLE REGEX "^#define RV_TITLE_ID ")
+diff --git a/include/community_contract.hpp b/include/community_contract.hpp
+index f038750..94e7b66 100644
+--- a/include/community_contract.hpp
++++ b/include/community_contract.hpp
+@@ -48,6 +48,7 @@ inline bool presence(const std::string& s){return s=="online"||s=="away"||s=="of
+ inline bool number(const Json& j){return j.is_number_unsigned()||(j.is_number_integer()&&j.get<int64_t>()>=0);}
+ class Client {
+  Call call;
++ const bool worldOnly_;
+  Json rpc(const std::string& n,const Json& args){
+   try{return call(n,args);}catch(...){return nullptr;}
+  }
+@@ -71,7 +72,7 @@ class Client {
+  }
+  static Json countResult(Json j){return number(j)?j:Json(nullptr);}
+  public:
+- explicit Client(Call c):call(std::move(c)){}
++ explicit Client(Call c,bool worldOnly=false):call(std::move(c)),worldOnly_(worldOnly){}
+  Json count(){return countResult(rpc("rv218_test_count",Json::object()));}
+  Json heartbeat(const std::string& status,bool share){
+   if(!presence(status))return nullptr;
+@@ -81,7 +82,7 @@ class Client {
+  // The server acknowledges only approved incoming messages belonging to
+  // this identity; no contact or message contents are returned.
+  Json status(const std::string& state,bool share,const std::vector<uint64_t>& seen={}){
+-  if(!presence(state)||seen.size()>50)return nullptr;
++  if(!presence(state)||seen.size()>50||(worldOnly_&&!seen.empty()))return nullptr;
+   for(auto v:seen)if(!v||v>uint64_t(std::numeric_limits<int64_t>::max()))return nullptr;
+   auto j=rpc("rv218_test_status",{{"status_in",state},{"share_in",share},{"seen_in",seen}});
+   if(!j.is_object()||j.size()!=2||!j.contains("online")||!j.contains("unread")||
+@@ -89,7 +90,7 @@ class Client {
+   return j;
+  }
+  Json feed(const std::string& peer="",uint64_t before=0){
+-  if(!peer.empty()&&!id(peer))return nullptr;
++  if(!peer.empty()&&(worldOnly_||!id(peer)))return nullptr;
+   auto j=rpc("rv218_test_feed",{{"peer_in",peer.empty()?Json(nullptr):Json(peer)},
+                                {"before_in",before==0?Json(nullptr):Json(before)}});
+   if(!j.is_array()||j.size()>50)return nullptr;
+@@ -103,11 +104,12 @@ class Client {
+   return j;
+  }
+  Json send(const std::string& body,const std::string& peer=""){
+-  if(!text(body,960)||(!peer.empty()&&!id(peer)))return nullptr;
++  if(!text(body,960)||(!peer.empty()&&(worldOnly_||!id(peer))))return nullptr;
+   auto j=rpc("rv218_test_send",{{"body_in",body},{"peer_in",peer.empty()?Json(nullptr):Json(peer)}});
+   return number(j)&&j!=0?j:Json(nullptr);
+  }
+  Json contacts(){
++  if(worldOnly_)return nullptr;
+   auto j=rpc("rv218_test_contacts",Json::object());
+   if(!j.is_array()||j.size()>100)return nullptr;
+   std::unordered_set<std::string> seen;
+diff --git a/include/community_r6_auth.hpp b/include/community_r6_auth.hpp
+new file mode 100644
+index 0000000..01b6b6a
+--- /dev/null
++++ b/include/community_r6_auth.hpp
+@@ -0,0 +1,89 @@
++#pragma once
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++#include "community_closed_auth.hpp"
++namespace rv::community::r6 {
++enum class Result { Error, Pending, Suspended, Disabled, Approved, Missing };
++inline std::string emailFor(const std::string& name){
++    if(!nickname(name))return {};
++    std::string lower=name;
++    for(char& c:lower)if(c>='A'&&c<='Z')c=char(c+32);
++    return lower+"@rv218.local";
++}
++// No password, refresh token, or session is written to a file. Wipes are
++// best-effort; neither C++ heap copies nor a modified Vita are certified.
++inline bool passwordOK(const std::string& p){return p.size()>=12&&p.size()<=64&&text(p,64);}
++inline Result parseState(const Json& j){
++    if(j=="pending")return Result::Pending;
++    if(j=="suspended")return Result::Suspended;
++    if(j=="disabled")return Result::Disabled;
++    if(j=="approved")return Result::Approved;
++    if(j=="missing")return Result::Missing;
++    return Result::Error;
++}
++inline Result authenticate(const std::string& key,const std::string& name,const std::string& password,
++              int avatar,bool create,const Fetch& fetch,RefreshedSession& out){
++    out.clear();
++    const auto email=emailFor(name);
++    if(email.empty()||!passwordOK(password)||avatar<0||avatar>39||!wire::publishable(key)||!fetch)return Result::Error;
++    online::HttpRequest req;online::HttpResponse response;
++    Json payload=nullptr,data=nullptr;
++    auto clear=[&](){
++        beta::clearSecret(req.communityBody);
++        if(payload.is_object()&&payload.contains("password")&&payload["password"].is_string())
++            beta::clearSecret(payload["password"].get_ref<std::string&>());
++        if(data.is_object())for(const char* item:{"access_token","refresh_token"})
++            if(data.contains(item)&&data[item].is_string())beta::clearSecret(data[item].get_ref<std::string&>());
++        if(!response.body.empty()){volatile uint8_t* p=response.body.data();for(size_t i=0;i<response.body.size();++i)p[i]=0;response.body.clear();}
++    };
++    struct Scope {std::function<void()> wipe;~Scope(){wipe();}} scope{clear};
++    try{
++        req.url=std::string("https://")+wire::Host+(create?wire::SignupPath:wire::TestSignInPath);
++        req.allowedHosts={wire::Host};req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
++        req.maxRedirects=0;req.maxBytes=65536;req.timeoutMs=12000;
++        req.communityJson=true;req.communityPublishableKey=key;
++        payload={{"email",email},{"password",password}};
++        req.communityBody=payload.dump();response=fetch(req);
++        auto type=response.contentType;auto semi=type.find(';');if(semi!=std::string::npos)type.resize(semi);
++        if(!response.ok||response.cancelled||(response.httpStatus!=200&&response.httpStatus!=201)||
++           response.finalUrl!=req.url||response.body.empty()||response.body.size()>req.maxBytes||type!="application/json")return Result::Error;
++        data=Json::parse(response.body.begin(),response.body.end(),[](int depth,Json::parse_event_t,Json&){
++            if(depth>24)throw std::runtime_error("Auth nesting limit");
++            return true;
++        },false);
++        if(!data.is_object()||data.at("token_type")!="bearer"||!number(data.at("expires_in"))||
++           data.at("expires_in").get<uint64_t>()<60||data.at("expires_in").get<uint64_t>()>86400)return Result::Error;
++        const auto& user=data.at("user");
++        if(!id(user.at("id").get<std::string>())||user.at("email")!=email||
++           user.value("is_anonymous",false))return Result::Error;
++        RefreshedSession grant;
++        grant.access=data.at("access_token").get<std::string>();
++        if(!beta::safeToken(grant.access))return Result::Error;
++        grant.user=user.at("id").get<std::string>();grant.expiresIn=data.at("expires_in").get<uint32_t>();
++        // Refresh tokens are never used or retained. Wipe the parsed Auth
++        // response immediately; only the access token stays in RAM.
++        clear();data=nullptr;payload=nullptr;
++        auto rpc=[&](const std::string& method,const Json& args){
++            return closedRequest(key,grant.access,method,args,fetch);
++        };
++        // Require the R6-specific server contract BEFORE calling enrollment.
++        // Old auto-approving servers do not expose this status function.
++        auto state=parseState(rpc("rv218_r6_access",Json::object()));
++        if(state==Result::Missing){
++            const auto joined=rpc("rv218_join",{{"p_nickname",name},{"p_avatar",avatar}});
++            if(!joined.is_string()||!id(joined.get<std::string>()))return Result::Error;
++            state=parseState(rpc("rv218_r6_access",Json::object()));
++            // Enrollment may never immediately produce a chat grant.
++            return state==Result::Pending?state:Result::Error;
++        }
++        if(state!=Result::Approved)return state==Result::Missing?Result::Error:state;
++        if(create)return Result::Error; // registration must be pending
++        if(rpc("rv218_my_status",Json::object())!=true)return Result::Error;
++        Client gate([&](const std::string& n,const Json& args){return rpc(n,args);},true);
++        const auto status=gate.status("offline",false);
++        if(!status.is_object()||status.at("unread")!=0)return Result::Error;
++        out.access=std::move(grant.access);out.user=std::move(grant.user);out.expiresIn=grant.expiresIn;
++        return Result::Approved;
++    }catch(...){out.clear();return Result::Error;}
++}
++}
++#endif
+diff --git a/include/community_session_runtime.hpp b/include/community_session_runtime.hpp
+index 0847339..90a8fa4 100644
+--- a/include/community_session_runtime.hpp
++++ b/include/community_session_runtime.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "community_closed_transport.hpp"
++#include "community_world_send_limit.hpp"
+ #include "community_view_state.hpp"
+ #include <mutex>
+ #include "update_worker.hpp"
+@@ -37,6 +38,7 @@ class ClosedSessionRuntime {
+  bool statusOnly_=false;
+  uint64_t modeEpoch_=0;
+  WorkerFetch fetch_;
++ const bool worldOnly_;
+  uint64_t workerGen_=0, workerModeEpoch_=0;
+  std::unique_ptr<Client> client_;
+  std::unique_ptr<ViewState> state_;
+@@ -55,7 +57,7 @@ class ClosedSessionRuntime {
+   published_=Snapshot{};published_.generation=session_.gen;
+  }
+  public:
+- explicit ClosedSessionRuntime(WorkerFetch fetch):fetch_(std::move(fetch)){}
++ explicit ClosedSessionRuntime(WorkerFetch fetch,bool worldOnly=false):fetch_(std::move(fetch)),worldOnly_(worldOnly){}
+  bool beginAuthorized(const std::string& profile,const std::string& key,
+                       const std::string& token,bool externalApproval,bool rulesAccepted){
+   std::lock_guard<update::detail::WorkerMutex> l(shared_);
+@@ -136,6 +138,8 @@ class ClosedSessionRuntime {
+     if(workerGen_!=session_.gen){state_.reset();client_.reset();workerGen_=0;}
+     return false;
+    }
++   // The World Chat UI cannot request private contacts or receipts, even if a stale command arrives.
++   if(worldOnly_&&(command.action==Action::Contacts||command.action==Action::OpenContact||!command.seen.empty()))return false;
+    // No feed, contacts, message mutations, presence sharing or read receipts
+    // may run in Home notification mode, even if a stale UI command arrives.
+    if(statusOnly_&&(command.action!=Action::Status||command.share||
+@@ -160,7 +164,7 @@ class ClosedSessionRuntime {
+       if(cancelled())return online::HttpResponse{};
+       return fetch_(req,cancelled);
+     });
+-   });
++   },worldOnly_);
+    state_=std::make_unique<ViewState>(*client_);
+    state_->session(s.profile,std::to_string(s.gen),true,true);
+    workerGen_=s.gen;workerModeEpoch_=epoch;
+diff --git a/include/community_wire.hpp b/include/community_wire.hpp
+index 07034bc..cce8cbe 100644
+--- a/include/community_wire.hpp
++++ b/include/community_wire.hpp
+@@ -16,16 +16,33 @@ inline bool publishable(const std::string& key) {
+     });
+ }
+ inline bool rpc(const std::string& name){
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++    return name=="rv218_join"||name=="rv218_my_status"||name=="rv218_r6_access"||
++           name=="rv218_test_count"||name=="rv218_test_heartbeat"||name=="rv218_test_status"||
++           name=="rv218_test_feed"||name=="rv218_test_send"||name=="rv218_test_block"||name=="rv218_test_report";
++#else
+     return name=="rv218_test_count"||name=="rv218_test_heartbeat"||name=="rv218_test_status"||
+            name=="rv218_test_feed"||name=="rv218_test_contacts"||
+            name=="rv218_test_send"||name=="rv218_test_block"||
+            name=="rv218_test_report";
++#endif
+ }
+ inline constexpr const char* RefreshPath="/auth/v1/token?grant_type=refresh_token";
+ inline constexpr const char* TestSignInPath="/auth/v1/token?grant_type=password";
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++inline constexpr const char* SignupPath="/auth/v1/signup";
++#endif
++inline bool authPath(const std::string& path){
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++    // Session only: never request a refresh grant.
++    return path==TestSignInPath||path==SignupPath;
++#else
++    return path==RefreshPath||path==TestSignInPath;
++#endif
++}
+ inline bool allowedPath(const std::string& path){
+     constexpr size_t prefixSize=13; // "/rest/v1/rpc/"
+-    return path==RefreshPath || path==TestSignInPath || (path.compare(0,prefixSize,"/rest/v1/rpc/")==0 &&
++    return authPath(path) || (path.compare(0,prefixSize,"/rest/v1/rpc/")==0 &&
+            rpc(path.substr(prefixSize)));
+ }
+ inline bool makeHeaders(const std::string& host,const std::string& target,
+@@ -34,7 +51,7 @@ inline bool makeHeaders(const std::string& host,const std::string& target,
+     headers.clear();
+     if(host!=Host||!allowedPath(target)||!publishable(publicKey)||
+        body.empty()||body.size()>65536)return false;
+-    const bool refresh=target==RefreshPath||target==TestSignInPath;
++    const bool refresh=authPath(target);
+     if(refresh ? !bearer.empty() : !beta::safeToken(bearer))return false;
+     headers="apikey: "+publicKey+"\r\n";
+     if(!refresh)headers+="Authorization: Bearer "+bearer+"\r\n";
+diff --git a/include/community_world_send_limit.hpp b/include/community_world_send_limit.hpp
+new file mode 100644
+index 0000000..3fe8cbe
+--- /dev/null
++++ b/include/community_world_send_limit.hpp
+@@ -0,0 +1,35 @@
++#pragma once
++#include "community_contract.hpp"
++#include <deque>
++#include <map>
++namespace rv::community {
++// UI-thread only, bounded per authenticated user. Retains recent attempts across
++// room exits and same-process renewals. Never a replacement for server limits.
++class WorldChatSendLimit {
++    static constexpr uint64_t Window=60000000ULL;
++    const uint64_t gap_;
++    static constexpr size_t Limit=20, MaxIdentities=32;
++    std::map<std::string,std::deque<uint64_t>> sent_;
++    uint64_t lastTime_=0;
++public:
++    explicit WorldChatSendLimit(uint64_t gap=2000000ULL):gap_(gap<2000000ULL?2000000ULL:gap){}
++    bool tryConsume(const std::string& user,uint64_t now){
++        if(!id(user)||now<lastTime_)return false;
++        lastTime_=now;
++        for(auto it=sent_.begin();it!=sent_.end();){
++            auto& times=it->second;
++            while(!times.empty()&&now-times.front()>=Window)times.pop_front();
++            if(times.empty())it=sent_.erase(it);else ++it;
++        }
++        auto it=sent_.find(user);
++        if(it==sent_.end()){
++            if(sent_.size()>=MaxIdentities)return false;
++            it=sent_.emplace(user,std::deque<uint64_t>{}).first;
++        }
++        auto& times=it->second;
++        if(times.size()>=Limit||(!times.empty()&&now-times.back()<gap_))return false;
++        times.push_back(now);
++        return true;
++    }
++};
++}
+diff --git a/include/online_http.hpp b/include/online_http.hpp
+index f278a7d..f080b47 100644
+--- a/include/online_http.hpp
++++ b/include/online_http.hpp
+@@ -96,6 +96,10 @@ std::string percentEncode(const std::string &component);
+ // nonthrowing. Progress is body bytes received; total=0 when unknown. Error
+ // bodies/status survive non-2xx responses; transport/parse/cap/cancel failures
+ // discard partial body.
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++// Explicit R6 community path only. Ordinary R4 fetch and downloads remain offline.
++HttpResponse fetchR6Community(const HttpRequest& request,const std::function<bool()>& cancelled={});
++#endif
+ HttpResponse
+ fetch(const HttpRequest &request, const std::function<bool()> &cancelled = {},
+       const std::function<void(std::uint64_t, std::uint64_t)> &progress = {});
+diff --git a/include/version.hpp b/include/version.hpp
+index 2c83d82..84f3833 100644
+--- a/include/version.hpp
++++ b/include/version.hpp
+@@ -1,6 +1,6 @@
+ #pragma once
+ // Private Eclipse Beta 1 candidate, not a public release.
+ #define RV_VERSION "2.18"
+-#define RV_BUILD_LABEL "2.18 R4 OFFLINE TEST"
++#define RV_BUILD_LABEL "2.18 R6 EXPERIMENTAL"
+ #define RV_APP_VERSION "02.18"
+ #define RV_TITLE_ID "RVOF00001"
+diff --git a/src/eclipse_alpha_ui.inc b/src/eclipse_alpha_ui.inc
+index 2c5450d..cf5ebdb 100644
+--- a/src/eclipse_alpha_ui.inc
++++ b/src/eclipse_alpha_ui.inc
+@@ -552,13 +552,14 @@
+             fit(image(presetAvatarPath(0)),311,204,82,82);
+             text(414,227,el("Example player","Beispielspieler","Jugador de ejemplo"),22,ink(),410);
+             text(414,255,el("Status unavailable","Status nicht verfügbar","Estado no disponible"),15,muted(),410);
+-            ecLabel({311,300,516,42},el("Private Message • disabled","Private Nachricht • deaktiviert","Mensaje privado • desactivado"),false,15);
++            ecLabel({311,300,516,42},el("World Chat only","Nur Weltchat","Solo chat global"),false,15);
+             text(315,370,el("Block / Report • preview only","Blockieren / Melden • nur Vorschau","Bloquear / Denunciar • solo vista previa"),14,muted(),508);
+             ecLabel({311,380,516,28},el("O Close","O Schließen","O Cerrar"),true,13);
+         }
+     }
+     void ecCommunity(){
+         if(ecCommunityPage){
++            ecCommunityPage=1; // Only the moderated World Chat is accessible.
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+             if(ecLiveConnected()||ecLiveRecovering)ecLiveDrawChat();
+             else ecLiveDrawWaiting();
+@@ -568,50 +569,42 @@
+             return;
+         }
+         ecHeader(ecSectionLabel(3));ecExpandedSidebar(3);
+-        eclipseCommunityTab=std::clamp(eclipseCommunityTab,0,1);
++        eclipseCommunityTab=0;
+         ecCard({190,109,758,104});
+         ecLandscape(204,120,730,81);
+         text(220,154,el("Community Hub","Community-Hub","Centro de comunidad"),24,ink(),700);
+         text(220,184,el("Your games stay local. Community is optional.","Deine Spiele bleiben lokal. Community ist optional.","Tus juegos quedan locales. La comunidad es opcional."),14,ink(),700);
++        ecCard({190,223,376,143},!ecSideFocus);
++        ecAsset("nav3",212,239,64,64);
++        text(290,263,el("World Chat","Weltchat","Chat global"),23,ink(),258);
++        wrap(290,282,el("Moderated community room","Moderierter Gemeinschaftsraum","Sala comunitaria moderada"),254,14,muted(),2);
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+-        if(ecLiveConnected()){
+-            ecLabel({692,133,238,32},ecLiveHomeNotify?el("Home alerts: ON","Start-Hinweise: AN","Avisos inicio: SÍ"):
+-                el("Home alerts: OFF","Start-Hinweise: AUS","Avisos inicio: NO"),false,13);
+-        }
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        ecLabel({205,322,346,32},ecLiveConnected()?el("Open chat","Chat öffnen","Abrir chat"):el("Sign in / Create account","Anmelden / Konto erstellen","Iniciar sesión / Crear cuenta"),false,14);
++#else
++        ecLabel({205,322,346,32},ecLiveConnected()?el("Open chat","Chat öffnen","Abrir chat"):el("Connect to closed test","Mit Test verbinden","Conectar a prueba cerrada"),false,14);
+ #endif
+-        const std::string titles[]={el("World Chat","Weltchat","Chat global"),el("Private Messages","Private Nachrichten","Mensajes privados")};
+-        const std::string descriptions[]={el("Moderated community room","Moderierter Gemeinschaftsraum","Sala comunitaria moderada"),el("Approved contacts only","Nur bestätigte Kontakte","Solo contactos aprobados")};
+-        for(int i=0;i<2;++i){
+-            const int x=190+i*382;
+-            ecCard({x,223,376,143},!ecSideFocus&&eclipseCommunityTab==i);
+-            ecAsset(i==0?"nav3":"nav2",x+22,239,64,64);
+-            text(x+100,263,titles[i],23,ink(),258);
+-            wrap(x+100,282,descriptions[i],254,14,muted(),2);
+-#ifdef RV_CLOSED_COMMUNITY_TEST
+-            const auto unread=i==1?ecLiveUnreadLabel(ecLive.snapshot()):std::string{};
+-            ecLabel({x+15,322,346,32},ecLiveConnected()?el("Open chat","Chat öffnen","Abrir chat"):el("Connect to closed test","Mit Test verbinden","Conectar a prueba cerrada"),false,14);
+-            if(!unread.empty()){
+-                rounded(x+308,231,54,24,8,color(92,54,145));
+-                text(x+318,248,unread,14,ink(),44);
+-            }
+ #else
+-            ecLabel({x+15,322,346,32},el("Open preview","Vorschau öffnen","Abrir vista previa"),false,14);
++        ecLabel({205,322,346,32},el("Open preview","Vorschau öffnen","Abrir vista previa"),false,14);
+ #endif
+-        }
++        ecCard({572,223,376,143});
++        text(592,256,el("Community safety","Community-Sicherheit","Seguridad comunitaria"),19,ink(),336);
++        wrap(592,279,el("No private messages. Keep personal contact details private. Block or report abuse.",
++            "Keine privaten Nachrichten. Kontaktdaten schützen. Missbrauch blockieren oder melden.",
++            "Sin mensajes privados. Protege tus datos de contacto. Bloquea o denuncia abusos."),336,14,muted(),4);
+         ecBotPreview();
+         ecCommunityCount();
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+         if(ecLiveConnected()){
+-            ecFooter(ecLiveHomeNotify?el("TRI Home alerts: ON    SELECT End    X Open    O Back","TRI Start-Hinweise: AN    SELECT Ende    X Öffnen    O Zurück","TRI Avisos inicio: SÍ    SELECT Fin    X Abrir    O Atrás"):
+-                el("TRI Home alerts: OFF    SELECT End    X Open    O Back","TRI Start-Hinweise: AUS    SELECT Ende    X Öffnen    O Zurück","TRI Avisos inicio: NO    SELECT Fin    X Abrir    O Atrás"));
++            ecFooter(el("SELECT End    X Open    O Back","SELECT Ende    X Öffnen    O Zurück","SELECT Fin    X Abrir    O Atrás"));
+         }else ecFooter(
+             el("X Connect / Open   O Back","X Verbinden / Öffnen   O Zurück","X Conectar / Abrir   O Atrás"));
+ #else
+-        ecFooter(el("X Open    Left/Right Select    O Back","X Öffnen    Links/Rechts Wählen    O Zurück","X Abrir    Izquierda/Derecha Elegir    O Atrás"));
++        ecFooter(el("X Open    O Back","X Öffnen    O Zurück","X Abrir    O Atrás"));
+ #endif
+     }
+     void ecCommunityPreviewNotice(){
+-        ecCommunityPage=1+std::clamp(eclipseCommunityTab,0,1);
++        eclipseCommunityTab=0;ecCommunityPage=1;
+         ecCommunityMini=false;
+         ecSideFocus=false;
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+@@ -635,9 +628,7 @@
+         // Shoulder edges navigate tabs even with sidebar focus or the console picker open.
+         if(screen==Screen::Grid&&!ecQuickOpen&&shoulder){ecLibraryTopAction(eclipse::unified::cycle(ecLibrarySub(),shoulder,5));return true;}
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+-        if(screen==Screen::EclipseCommunity&&!ecCommunityPage&&(pressed&SCE_CTRL_TRIANGLE)){
+-            ecLiveToggleHomeNotify();return true;
+-        }
++        if(screen==Screen::EclipseCommunity&&!ecCommunityPage&&(pressed&SCE_CTRL_TRIANGLE))return true;
+         if(screen==Screen::EclipseCommunity&&(pressed&SCE_CTRL_SELECT)){
+ #ifdef RV_CLOSED_DURABLE_FIXTURE_TEST
+             // Only the isolated fixture build exposes one-time enrollment.
+@@ -659,7 +650,7 @@
+             else if((pressed&SCE_CTRL_CROSS)&&ecCommunityPage==1)ecCommunityMini=!ecCommunityMini;
+             return true;
+         }
+-        if(screen==Screen::EclipseCommunity&&shoulder){eclipseCommunityTab=1-std::clamp(eclipseCommunityTab,0,1);ecSideFocus=false;return true;}
++        if(screen==Screen::EclipseCommunity&&shoulder){eclipseCommunityTab=0;ecSideFocus=false;return true;}
+         if(screen==Screen::Profiles&&ecProfilePage){if(pressed&SCE_CTRL_CIRCLE){ecProfilePage=0;if(ecJourneyFromHome)ecOpenHome();return true;}if(ecProfilePage==3&&shoulder)ecProfileStatsPage=1-ecProfileStatsPage;return true;}
+         if(screen==Screen::Profiles&&shoulder){if(profileRow<int(profileStore.entries().size())){ecProfileTab=eclipse::unified::cycle(ecProfileTab,shoulder,3);ecProfileFocus=eclipse::profile_nav::Tab+ecProfileTab;}return true;}
+         if(screen==Screen::Detail){
+@@ -684,7 +675,7 @@
+         }
+         if(screen==Screen::EclipseCommunity){
+             if(pressed&SCE_CTRL_CIRCLE){if(ecSideFocus)ecOpenHome();else{ecSideFocus=true;ecSideRow=3;}return true;}
+-            if(!ecSideFocus){int d=(movement&SCE_CTRL_RIGHT?1:0)-(movement&SCE_CTRL_LEFT?1:0);eclipseCommunityTab=std::clamp(eclipseCommunityTab+d,0,1);if(movement&SCE_CTRL_DOWN){ecSideFocus=true;ecSideRow=3;}if(pressed&SCE_CTRL_CROSS)ecCommunityPreviewNotice();return true;}
++            if(!ecSideFocus){eclipseCommunityTab=0;if(movement&SCE_CTRL_DOWN){ecSideFocus=true;ecSideRow=3;}if(pressed&SCE_CTRL_CROSS)ecCommunityPreviewNotice();return true;}
+             if(ecSideFocus){if(movement&SCE_CTRL_UP)ecSideRow=std::max(0,ecSideRow-1);if(movement&SCE_CTRL_DOWN)ecSideRow=std::min(5,ecSideRow+1);if(pressed&SCE_CTRL_CROSS)ecSideAction(3,ecSideRow);else if(movement&SCE_CTRL_RIGHT)ecSideFocus=false;}return true;
+         }
+         if(screen==Screen::EclipseHome&&ecFactOpen){if(pressed&SCE_CTRL_CIRCLE)ecFactOpen=false;else if(pressed&SCE_CTRL_CROSS)ecNextFact();return true;}
+@@ -735,9 +726,9 @@
+         if(screen==Screen::Grid){if(ecQuickOpen){for(int i=0;i<8;++i)if(eclipse::alpha::quickOption(i).contains(px,py)){ecQuickAction(i);return true;}ecQuickOpen=false;return true;}}
+         if(screen==Screen::Grid||screen==Screen::EclipseCommunity){int section=screen==Screen::Grid?1:3;int row=eclipse::alpha::hitNav(px,py);if(row>=0){ecSideAction(section,row);return true;}if(px<180)return true;if(screen==Screen::EclipseCommunity){
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+-            if(eclipse::Rect{692,133,238,32}.contains(px,py)&&ecLiveConnected()){ecLiveToggleHomeNotify();return true;}
++            // Private-message Home alerts are not available in World Chat.
+ #endif
+-            for(int i=0;i<2;++i)if(eclipse::Rect{190+i*382,223,376,143}.contains(px,py)){eclipseCommunityTab=i;ecCommunityPreviewNotice();}ecSideFocus=false;return true;}for(int i=0;i<5;++i)if(eclipse::alpha::LibraryTopTab(i).contains(px,py)){ecLibraryTopAction(i);return true;}}
++            if(eclipse::Rect{190,223,376,143}.contains(px,py)){eclipseCommunityTab=0;ecCommunityPreviewNotice();}ecSideFocus=false;return true;}for(int i=0;i<5;++i)if(eclipse::alpha::LibraryTopTab(i).contains(px,py)){ecLibraryTopAction(i);return true;}}
+ 
+         if(screen==Screen::Grid&&ecConsolePicker){for(int i=0;i<ConsoleCount;++i)if(eclipse::discovery::consoleTile(i).contains(px,py)){ecConsoleRow=i;ecOpenConsoleOverview(i);return true;}return true;}
+         if(screen==Screen::EclipseHome&&ecFactOpen){if(py>=497||px<180)ecFactOpen=false;else if(eclipse::Rect{190,438,758,49}.contains(px,py))ecNextFact();return true;}
+diff --git a/src/eclipse_community_closed_ui.inc b/src/eclipse_community_closed_ui.inc
+index cd3eda4..36d46ce 100644
+--- a/src/eclipse_community_closed_ui.inc
++++ b/src/eclipse_community_closed_ui.inc
+@@ -4,13 +4,23 @@
+     // Credentials never enter the profile database or filesystem.
+     using CommunityRuntime=community::ClosedSessionRuntime;
+     using CommunityAction=CommunityRuntime::Action;
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++    // Real mode is opt-in at build time; all grants remain RAM-only.
++    CommunityRuntime ecLive{[](const online::HttpRequest& r,const CommunityRuntime::Cancel& c){
++        return online::fetchR6Community(r,c);
++    },true};
++    community::WorldChatSendLimit ecWorldSendLimit{10000000ULL};
++    community::r6::Result ecR6Result=community::r6::Result::Error;
++#else
+     community::offline_fixture::Mock ecOfflineMock;
+     CommunityRuntime ecLive{[this](const online::HttpRequest& r,const CommunityRuntime::Cancel& c){
+         // Simulate a genuinely slow read, while allowing cancellation.
+         for(int i=0;i<60;++i){if(c&&c())return online::HttpResponse{};sceKernelDelayThread(100000);}
+         if(c&&c())return online::HttpResponse{};
+         return ecOfflineMock.fetch(r);
+-    }};
++    },true}; // World-only closed runtime: reject all private commands.
++    community::WorldChatSendLimit ecWorldSendLimit;
++#endif
+     update::detail::Worker ecLiveWorker;
+     std::atomic<bool> ecLiveDone{false},ecLiveCancelled{false};
+     bool ecLiveBusy=false,ecLiveSigning=false,ecLiveStopping=false;
+@@ -129,19 +139,30 @@
+     }
+     bool ecLiveAcceptLease(uint64_t now){
+         if(!ecLiveGrantOK||!ecLiveGrant||ecLiveGrant->expiresIn<60||
+-           !community::id(ecLiveGrant->user)||!beta::safeToken(ecLiveGrant->refresh))return false;
++           !community::id(ecLiveGrant->user))return false;
++#ifndef RV_R6_EXPERIMENTAL_LIVE
++        if(!beta::safeToken(ecLiveGrant->refresh))return false;
++#endif
+         // Use the time the request started, not the response time, so slow
+         // HTTPS requests cannot extend a grant's estimated lifetime.
+         // Every renewal still requires server-side approval.
+         if(!ecLiveLease.accept(ecLiveGrantStarted,now,ecLiveGrant->expiresIn))return false;
+         beta::clearSecret(ecLiveRefreshToken);
++#ifndef RV_R6_EXPERIMENTAL_LIVE
+         ecLiveRefreshToken=std::move(ecLiveGrant->refresh);
++#else
++        beta::clearSecret(ecLiveGrant->refresh);
++#endif
+         ecLiveUser=ecLiveGrant->user;
+         ecLiveGrant.reset();
+         return true;
+     }
+     std::string ecLiveNotice;
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++    static constexpr const char* EcLiveKey=RV_R6_PUBLISHABLE_KEY;
++#else
+     static constexpr const char* EcLiveKey=community::offline_fixture::Key;
++#endif
+     struct EcTestCredentials {
+         std::string email,password;
+         ~EcTestCredentials(){beta::clearSecret(email);beta::clearSecret(password);}
+@@ -167,7 +188,61 @@
+         ecLiveBusy=ecLiveSigning=ecLiveStopping=ecLiveRenewing=false;ecLiveDone.store(false);
+         ecLiveGrantOK=false;ecLiveDurable=EcDurableContext{};
+     }
+-    bool ecLiveLogin(){return false;} // no credential dialogs in offline fixture
++    bool ecLiveLogin(){return false;} // legacy test-only hook
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++    bool ecLiveStartDurable(uint64_t){return false;} // never load or save credentials
++    bool ecLiveResume(uint64_t){return false;}
++    bool ecLiveRenew(){return false;} // require sign-in again before expiry
++    void ecR6Login(bool create){
++        if(ecLiveBusy||ecLiveStopping||ecLiveSigning||!profileStore.active()){
++            if(!profileStore.active())ecLiveNotice=el("Select a local profile first","Zuerst lokales Profil wählen","Selecciona un perfil local primero");
++            return;
++        }
++        // Consent is explicit, before any credential entry or network request.
++        // Never send the local profile name, local password or game data.
++        {
++            bool accepted=false;
++            auto consent=textEntry(el("No private info, respectful public chat. Type AGREE",
++                "Keine privaten Daten; respektvoller Chat. AGREE eingeben",
++                "No datos privados; respeto en el chat. Escribe AGREE"),"",5,false,&accepted);
++            if(!accepted||consent!="AGREE")return;
++        }
++        bool accepted=false;
++        auto name=textEntry(el("Community username (3-20 characters)","Community-Name (3-20 Zeichen)","Usuario comunitario (3-20 caracteres)"),"",20,false,&accepted);
++        if(!accepted)return;
++        if(!community::nickname(name)){ecLiveNotice=el("Choose a valid username","Gültigen Namen wählen","Elige un usuario válido");return;}
++        auto creds=std::make_shared<EcTestCredentials>();
++        creds->email=name; // only the nickname; internally mapped in R6 auth
++        creds->password=textEntry(el("Community password (12+ characters)","Community-Passwort (12+ Zeichen)","Contraseña comunitaria (12+ caracteres)"),"",64,true,&accepted);
++        if(!accepted)return;
++        if(!community::r6::passwordOK(creds->password)){ecLiveNotice=el("Password must be 12-64 printable bytes","Passwort: 12-64 druckbare Bytes","Contraseña: 12-64 bytes imprimibles");return;}
++        if(create){
++            auto confirm=textEntry(el("Repeat community password","Community-Passwort wiederholen","Repite la contraseña"),"",64,true,&accepted);
++            const bool same=accepted&&confirm==creds->password;beta::clearSecret(confirm);
++            if(!same){ecLiveNotice=el("Passwords did not match","Passwörter stimmen nicht überein","Las contraseñas no coinciden");return;}
++        }
++        if(!profileStore.active()||screen!=Screen::EclipseCommunity||ecCommunityPage!=1)return;
++        ecLiveStop();ecLiveProfile=profileStore.activeId();ecLiveSigning=ecLiveBusy=true;
++        ecLiveCancelled.store(false);ecLiveDone.store(false);ecLiveGrantOK=false;
++        ecR6Result=community::r6::Result::Error;
++        ecLiveGrantStarted=sceKernelGetProcessTimeWide();ecLiveGrant=std::make_shared<community::RefreshedSession>();
++        const auto grant=ecLiveGrant;const auto profile=ecLiveProfile;const auto generation=ecLive.snapshot().generation;
++        const int avatar=std::clamp(ecCompanionIndex(profile),0,39);
++        std::string err;
++        if(!ecLiveWorker.start([this,profile,grant,generation,creds,avatar,create]{
++            const community::Fetch fetch=[this](const online::HttpRequest& req){
++                if(ecLiveCancelled.load())return online::HttpResponse{};
++                return online::fetchR6Community(req,[this]{return ecLiveCancelled.load();});
++            };
++            ecR6Result=community::r6::authenticate(EcLiveKey,creds->email,creds->password,avatar,create,fetch,*grant);
++            beta::clearSecret(creds->password);
++            if(ecR6Result==community::r6::Result::Approved&&!ecLiveCancelled.load())
++                ecLiveGrantOK=ecLive.beginAuthorizedIfGeneration(generation,profile,EcLiveKey,grant->access,true,true);
++            ecLiveDone.store(true,std::memory_order_release);
++        },err)){ecLiveStop();ecLiveNotice=el("Connection worker unavailable","Verbindungsworker nicht verfügbar","Conexión no disponible");}
++        profileFence();
++    }
++#else
+     bool ecLiveStartDurable(uint64_t now){
+         if(ecLiveBusy||ecLiveStopping||ecLiveSigning||!profileStore.active())return false;
+         ecLiveStop();
+@@ -196,8 +271,10 @@
+     }
+     bool ecLiveResume(uint64_t now){return ecLiveStartDurable(now);}
+     bool ecLiveRenew(){return false;} // no refresh credentials or server
++#endif
+     void ecLiveRequest(CommunityAction action,const std::string& value="",uint64_t message=0,bool share=false,const std::vector<uint64_t>& seen={},bool viewChange=false){
+         auto snap=ecLive.snapshot();
++        if(action==CommunityAction::Contacts||action==CommunityAction::OpenContact||!seen.empty())return;
+         if(ecLiveBusy||ecLiveStopping||!snap.session||profileStore.activeId()!=ecLiveProfile||
+            !ecLiveLease.active(sceKernelGetProcessTimeWide()))return;
+         ecLiveBusy=true;ecLiveDone.store(false);ecLiveSigning=false;
+@@ -235,7 +312,11 @@
+             // Never park during initial sign-in or refresh-token rotation.
+             // End the runtime now; no chat data or network requests remain
+             // available outside Community. Resume is a fresh server check.
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++            const bool mayPark=false; // sign-in again, no parked grant
++#else
+             const bool mayPark=!ecLiveDurable.store&&ecLiveConnected()&&!ecLiveRenewing&&!ecLiveSigning;
++#endif
+             const bool parked=ecLiveReentry.park(ecLiveProfile,ecLiveUser,ecLiveRefreshToken,
+                                                now,ecLiveLease.deadline(),mayPark);
+             ecLiveStop(false,parked);return;
+@@ -267,11 +348,22 @@
+             if(ecLiveSigning){
+                 ecLiveSigning=false;
+                 if(!snap.session||!ecLiveAcceptLease(now)){
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++                    const auto result=ecR6Result;
++                    ecLiveStop();
++                    using Result=community::r6::Result;
++                    if(result==Result::Pending)ecLiveNotice=el("Waiting for administrator approval. Sign in again later.","Warte auf Freigabe. Später erneut anmelden.","Espera aprobación. Inicia sesión más tarde.");
++                    else if(result==Result::Suspended)ecLiveNotice=el("Account suspended. Chat access blocked.","Konto gesperrt. Chat-Zugriff blockiert.","Cuenta suspendida. Acceso bloqueado.");
++                    else if(result==Result::Disabled)ecLiveNotice=el("Community closed by administrator.","Community durch Admin geschlossen.","Comunidad cerrada por administración.");
++                    else ecLiveNotice=el("Sign-in unavailable or denied. Check credentials and connection.","Anmeldung nicht verfügbar oder verweigert.","Inicio de sesión no disponible o denegado.");
++                    return;
++#else
+                     ecLiveStop();
+ #ifndef RV_CLOSED_DURABLE_FIXTURE_TEST
+                     ecCommunityPage=0;
+ #endif
+                     ecLiveNotice=el("Test access denied or unavailable","Testzugriff verweigert oder nicht verfügbar","Acceso de prueba denegado o no disponible");return;
++#endif
+                 }
+                 ecLiveNext=now;ecLiveNextFeed=now;
+                 // The user selected a chat before signing in. Fetch its first
+@@ -289,6 +381,9 @@
+                 // A request cancelled by navigation is not a connection failure.
+                 ecLiveModeCancelled=false;ecLiveNext=now;ecLiveNextFeed=now;
+             }else if(!snap.result){
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++                ecLiveStop();ecLiveNotice=el("Access unavailable or denied. Sign in again.","Zugriff nicht verfügbar oder verweigert. Erneut anmelden.","Acceso no disponible o denegado. Inicia sesión de nuevo.");return;
++#endif
+                 if(atHome||ecLiveHomeMode){ecLiveStop(false);return;}
+                 // Failed operation: all data is invalidated in runtime. Attempt
+                 // one fresh authorization/heartbeat, never retry a send or
+@@ -327,7 +422,7 @@
+             return;
+         }
+         if(ecLiveLease.renewalDue(now)){
+-            if(!ecLiveRenew()){ecLiveStop();ecLiveNotice=el("Test session renewal unavailable","Testsitzung kann nicht erneuert werden","Renovación de prueba no disponible");}
++            if(!ecLiveRenew()){ecLiveStop();ecLiveNotice=el("Session ending. Sign in again.","Sitzung endet. Erneut anmelden.","Sesión finalizada. Inicia sesión de nuevo.");}
+             return;
+         }
+         // Exactly one worker request at a time; prioritize a user opening a
+@@ -374,6 +469,10 @@
+         ecLiveClearLocalIntent();ecLiveNotice.clear();ecLiveBotNotice.reset();
+         if(ecLiveConnected()){ecLiveRow=0;ecLiveCursor.reset();ecLiveCard.reset();ecLiveOpenPending=true;return;}
+         if(ecLiveSigning||ecLiveStopping||ecLiveRecovering)return;
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        // Disconnected entry renders explicit sign-in/create controls.
++        return;
++#endif
+         const uint64_t now=sceKernelGetProcessTimeWide();
+         if(ecLiveLease.present()&&!ecLiveLease.active(now)){
+             ecLiveStop(false);if(ecLiveStopping){ecCommunityPage=0;return;}
+@@ -392,6 +491,21 @@
+         profileFence();
+     }
+     void ecLiveDrawWaiting(){
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        ecHeader(el("World Chat","Weltchat","Chat global"));ecExpandedSidebar(3);
++        ecCard({190,159,758,272});
++        text(220,190,el("EXPERIMENTAL R6 • Not certified secure","EXPERIMENTELL R6 • Nicht sicherheitszertifiziert","R6 EXPERIMENTAL • Seguridad no certificada"),16,ecFocus(),700);
++        const auto hint=ecLiveSigning?el("Checking server access...","Server-Zugriff wird geprüft...","Comprobando acceso..."):
++            ecLiveStopping?el("Closing connection...","Verbindung wird geschlossen...","Cerrando conexión..."):
++            ecLiveNotice.empty()?el("Public moderated chat. New accounts require administrator approval.","Moderierter Chat. Neue Konten benötigen Admin-Freigabe.","Chat moderado. Las cuentas nuevas requieren aprobación."):ecLiveNotice;
++        wrap(220,232,hint,690,16,ink(),3);
++        if(!ecLiveBusy&&!ecLiveStopping&&!ecLiveSigning){
++            ecLabel({220,326,335,52},el("X Sign in","X Anmelden","X Iniciar sesión"),false,17);
++            ecLabel({570,326,348,52},el("TRI Create account","TRI Konto erstellen","TRI Crear cuenta"),false,17);
++        }
++        ecFooter(el("O Back","O Zurück","O Atrás"));
++        return;
++#endif
+         ecHeader(ecCommunityPage==1?el("World Chat","Weltchat","Chat global"):el("Private Messages","Private Nachrichten","Mensajes privados"));
+         ecExpandedSidebar(3);
+         ecCard({190,159,758,272});
+@@ -436,8 +550,7 @@
+     }
+     void ecLiveSend(){
+         const auto snap=ecLive.snapshot();
+-        if(!ecLiveViewReady(snap)||!snap.feedAvailable||!ecCommunityPage||
+-           (ecCommunityPage==2&&snap.peer.empty()))return;
++        if(!ecLiveViewReady(snap)||!snap.feedAvailable||ecCommunityPage!=1||!snap.peer.empty())return;
+         if(ecLiveBusy&&!ecLivePassiveRead()){ecLiveBusyHint();return;}
+         const auto scope=ecLiveScope(snap);
+         if(!ecLiveDraftScope.matches(snap,ecLiveProfile,ecCommunityPage))ecLiveClearDraft();
+@@ -445,7 +558,11 @@
+         bool accepted=false;
+         // The modal keyboard owns input until neutral release. Only the
+         // already-started worker may finish; no poll starts inside the editor.
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        auto body=textEntry(el("Public World Chat message","Öffentliche Weltchat-Nachricht","Mensaje público del chat global"),ecLiveDraft,240,false,&accepted);
++#else
+         auto body=textEntry(el("Synthetic test message","Synthetische Testnachricht","Mensaje de prueba sintético"),ecLiveDraft,240,false,&accepted);
++#endif
+         // Modal time can exceed the remaining lease or the old read. Harvest
+         // completion first and revalidate the exact scope before accepting
+         // a draft or dispatching a fresh, explicit submission.
+@@ -461,13 +578,18 @@
+             // ask the user to reopen/confirm again when idle, never auto-send.
+             ecLiveDraftScope=scope;ecLiveDraft=std::move(body);return;
+         }
++        // Count attempted transmissions, even if the request eventually fails.
++        // This is a convenience limiter; only the backend can enforce it across devices.
++        if(!ecWorldSendLimit.tryConsume(ecLiveUser,sceKernelGetProcessTimeWide())){
++            ecLiveDraftScope=scope;ecLiveDraft=std::move(body);
++            ecLiveNotice=el("Message limit • draft kept • retry later","Nachrichtenlimit • Entwurf behalten • später versuchen","Límite de mensajes • borrador guardado • inténtalo luego");
++            return;
++        }
+         ecLiveClearDraft();
+         ecLiveRequest(CommunityAction::Submit,body);
+     }
+     bool ecLiveViewReady(const CommunityRuntime::Snapshot& snap) const {
+-        const bool contacts=ecCommunityPage==2&&snap.peer.empty();
+-        return ecLiveConnected()&&!ecLiveHomeMode&&!ecLiveChangingView()&&snap.privateMode==(ecCommunityPage==2)&&
+-            (contacts?snap.contactsAvailable:snap.feedAvailable);
++        return ecCommunityPage==1&&ecLiveConnected()&&!ecLiveHomeMode&&!ecLiveChangingView()&&!snap.privateMode&&snap.peer.empty()&&snap.feedAvailable;
+     }
+     std::string ecLiveCursorScope(const CommunityRuntime::Snapshot& snap) const {
+         return std::to_string(snap.generation)+":"+std::to_string(ecCommunityPage)+":"+snap.peer;
+@@ -483,7 +605,12 @@
+             ecCommunityPage==1&&ecLiveViewReady(snap));
+         const bool sending=ecLiveBusy&&ecLiveRequestAction==CommunityAction::Submit;
+         const auto activity=sending?el("Submitting","Wird gesendet","Enviando"):
+-            ecLiveBusy?el("Refreshing","Aktualisiere","Actualizando"):el("OFFLINE R4","OFFLINE R4","OFFLINE R4");
++            ecLiveBusy?el("Refreshing","Aktualisiere","Actualizando"):
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++            el("R6 TEST","R6 TEST","R6 PRUEBA");
++#else
++            el("OFFLINE R4","OFFLINE R4","OFFLINE R4");
++#endif
+         if(localBot){
+             ecBotPortrait(201,110);
+             text(251,123,el("RetroVault Bot • LOCAL TIP","RetroVault Bot • LOKALER TIPP","RetroVault Bot • CONSEJO LOCAL"),11,ecFocus(),480);
+@@ -491,7 +618,11 @@
+             text(772,123,activity,10,muted(),165);
+         }else{
+             // Keep the header/layout stable during background reads.
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++            text(207,135,el("Public moderated chat • EXPERIMENTAL","Moderierter öffentlicher Chat • EXPERIMENTELL","Chat público moderado • EXPERIMENTAL"),14,ecFocus(),560);
++#else
+             text(207,135,el("OFFLINE R4 • Synthetic messages only","Geschlossener Test • Nur freigegebene Identitäten","Prueba cerrada • Solo identidades autorizadas"),14,ecFocus(),560);
++#endif
+             text(772,135,activity,10,muted(),165);
+         }
+         const bool contacts=ecCommunityPage==2&&(snap.peer.empty()||ecLiveOpenPending);
+@@ -530,18 +661,26 @@
+             }
+         }
+         const auto newer=ecLiveCursor.newerRows(rows,ecLiveCursorScope(snap),contacts);
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        std::string chatHint=el("X Write a public message","X Öffentliche Nachricht schreiben","X Escribe un mensaje público");
++#else
+         std::string chatHint=contacts?el("X Open approved contact","X Kontakt öffnen","X Abrir contacto"):
+             el("X Write test message","X Testnachricht schreiben","X Escribir mensaje de prueba");
++#endif
+         if(newer>0)chatHint=std::to_string(newer)+" "+el("newer messages below","neuere Nachrichten unten","mensajes más recientes abajo");
+         const auto now=sceKernelGetProcessTimeWide();
+         if(!ready)chatHint=ecLiveNotice.empty()?el("Please wait • O Back","Bitte warten • O Zurück","Espera • O Atrás"):ecLiveNotice;
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        else if(sending)chatHint=el("Submitting for moderation...","Zur Moderation einreichen...","Enviando para moderación...");
++#else
+         else if(sending)chatHint=el("Submitting synthetic message...","Testnachricht wird gesendet...","Enviando mensaje de prueba...");
++#endif
++        else if(!ecLiveNotice.empty())chatHint=ecLiveNotice;
+         else if(!ecLiveDraft.empty()&&ecLiveDraftScope.matches(snap,ecLiveProfile,ecCommunityPage))
+             chatHint=ecLiveBusy?el("Draft kept • X Edit • submit when idle","Entwurf gesichert • X Bearbeiten • danach senden","Borrador guardado • X Editar • envía al terminar"):
+                 el("Draft kept • X Review / submit","Entwurf gesichert • X Prüfen / Senden","Borrador guardado • X Revisar / enviar");
+         else if(ecLiveBusy&&now<ecLiveBusyHintUntil)
+             chatHint=el("Request active • try again when ready","Anfrage aktiv • danach erneut drücken","Solicitud activa • inténtalo al terminar");
+-        else if(!ecLiveNotice.empty())chatHint=ecLiveNotice;
+         else if(now<ecLiveReceiptUntil)
+             chatHint=el("Queued for moderation","Zur Moderation eingereiht","En cola de moderación");
+         ecLabel({190,439,758,53},chatHint,false,15);
+@@ -556,7 +695,7 @@
+                 text(428,248,status=="online"?el("Online","Online","En línea"):
+                     status=="away"?el("Away","Abwesend","Ausente"):el("Offline","Offline","Desconectado"),16,ecFocus(),370);
+                 text(334,300,el("Community profile • last reported status","Community-Profil • letzter Status","Perfil comunitario • último estado"),14,muted(),475);
+-                ecLabel({334,334,477,34},contacts?el("X Open approved contact","X Kontakt öffnen","X Abrir contacto"):el("Only approved contacts can message","Nur bestätigte Kontakte können schreiben","Solo contactos aprobados pueden escribir"),false,14);
++                ecLabel({334,334,477,34},el("World Chat only • no private messages","Nur Weltchat • keine privaten Nachrichten","Solo chat global • sin mensajes privados"),false,14);
+                 ecLabel({334,375,477,32},el("O Close profile","O Profil schließen","O Cerrar perfil"),false,14);
+             }
+         }
+@@ -568,7 +707,13 @@
+             return;
+         }
+         if(px<180||py>=497){ecLiveChatInput(SCE_CTRL_CIRCLE,0);return;}
+-        if(!ecLiveConnected())return;
++        if(!ecLiveConnected()){
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++            if(py>=326&&py<378&&px>=220&&px<555)ecLiveChatInput(SCE_CTRL_CROSS,0);
++            else if(py>=326&&py<378&&px>=570&&px<918)ecLiveChatInput(SCE_CTRL_TRIANGLE,0);
++#endif
++            return;
++        }
+         if(py>=439){ecLiveChatInput(SCE_CTRL_CROSS,0);return;}
+         if(px<190||px>=948||py<159||py>=423)return;
+         const auto snap=ecLive.snapshot();
+@@ -593,8 +738,13 @@
+         }
+         if(!ecLiveConnected()){
+             if(pressed&SCE_CTRL_CIRCLE){ecCommunityPage=0;ecLiveStop(false);}
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++            else if((pressed&SCE_CTRL_CROSS)&&!ecLiveBusy&&!ecLiveSigning&&!ecLiveStopping)ecR6Login(false);
++            else if((pressed&SCE_CTRL_TRIANGLE)&&!ecLiveBusy&&!ecLiveSigning&&!ecLiveStopping)ecR6Login(true);
++#else
+             else if((pressed&SCE_CTRL_SELECT)&&!ecLiveBusy&&!ecLiveSigning&&!ecLiveStopping)
+                 ecLiveLogin(); // Explicit operator-only diagnostic, never normal room entry.
++#endif
+             return true;
+         }
+         // Back remains available during a read.
+diff --git a/src/main.cpp b/src/main.cpp
+index ca4c6fa..7fb2aa7 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -69,12 +69,16 @@
+ #include "community_room_entry.hpp"
+ #include "community_durable_auth_worker.hpp"
+ #include "community_session_runtime.hpp"
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++#include "community_r6_auth.hpp"
++#else
+ #include "community_offline_fixture.hpp"
++#endif
+ #include <string_view>
+ #if defined(RV_CLOSED_DURABLE_FIXTURE_TEST)
+ #error R3 offline fixture must never include the real fixture provider
+ #endif
+-static_assert(std::string_view(RV_TITLE_ID)=="RVOF00001","R3 offline title required");
++static_assert(std::string_view(RV_TITLE_ID)=="RVOF00001","R6/R4 isolated title required");
+ #include "community_feed_cursor.hpp"
+ #include "community_player_card.hpp"
+ #ifdef RV_CLOSED_DURABLE_FIXTURE_TEST
+diff --git a/src/online_http.cpp b/src/online_http.cpp
+index 6d4c2b2..3cb2c37 100644
+--- a/src/online_http.cpp
++++ b/src/online_http.cpp
+@@ -1360,6 +1360,18 @@ std::string percentEncode(const std::string &component) {
+   }
+   return out;
+ }
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++HttpResponse fetchR6Community(const HttpRequest& req,const std::function<bool()>& cancelled){
++    ValidatedUrl u;std::string error,headers;
++    if(!req.communityJson||req.betaJson||req.allowedHosts!=std::vector<std::string>{community::wire::Host}||
++       req.maxRedirects!=0||req.maxBytes>65536||req.headOnly||req.rangeLength||req.rangeStart||
++       req.caBundlePath!="app0:/assets/certs/mozilla-ca.crt"||
++       !validateUrl(req.url,req.allowedHosts,u,error)||u.host!=community::wire::Host||
++       !betaHeaders(req,u,headers))return HttpResponse{};
++    beta::clearSecret(headers);
++    return fetchImpl(req,cancelled,{},std::string{},0);
++}
++#endif
+ HttpResponse
+ fetch(const HttpRequest &req, const std::function<bool()> &cancelled,
+       const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
+diff --git a/supabase/rv218_r6_pending_world_only.sql b/supabase/rv218_r6_pending_world_only.sql
+new file mode 100644
+index 0000000..668a84f
+--- /dev/null
++++ b/supabase/rv218_r6_pending_world_only.sql
+@@ -0,0 +1,236 @@
++-- R6 EXPERIMENTAL, NOT CERTIFIED SECURE.
++-- Apply only to the existing isolated RV218 community project after an
++-- authorized moderator reviews it. No change to auth settings, local save
++-- data. This migration closes the room; do not enable it until acceptance tests pass.
++-- Existing legacy identities must be reviewed again when enrolling in R6.
++BEGIN;
++SET LOCAL lock_timeout = '4s';
++SET LOCAL statement_timeout = '60s';
++LOCK TABLE rv218_community.control, rv218_community.members,
++  rv218_community.messages IN SHARE ROW EXCLUSIVE MODE;
++UPDATE rv218_community.control SET enabled=false WHERE singleton;
++ALTER TABLE rv218_community.members ADD COLUMN IF NOT EXISTS r6_enrolled boolean NOT NULL DEFAULT false;
++CREATE UNIQUE INDEX IF NOT EXISTS rv218_r6_one_auth_id ON rv218_community.members(auth_id);
++CREATE UNIQUE INDEX IF NOT EXISTS rv218_r6_nickname_ci ON rv218_community.members(lower(nickname));
++
++-- Server validates the sign-in identity, not user-controlled metadata.
++CREATE OR REPLACE FUNCTION rv218_community.r6_username()
++RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path=''
++AS $$
++ SELECT split_part(lower(u.email),'@',1) FROM auth.users u
++ WHERE u.id=auth.uid() AND NOT coalesce(u.is_anonymous,true)
++   AND lower(u.email) ~ '^[a-z0-9_]{3,20}@rv218[.]local$'
++   AND split_part(lower(u.email),'@',1) NOT IN
++      ('retrovaultbot','retrovault_bot','retrovault','admin','moderator','system')
++$$;
++
++-- Non-members, pending, disabled, anonymous and suspended accounts fail closed.
++-- Every world operation calls checked_member through a definer RPC.
++CREATE OR REPLACE FUNCTION rv218_community.checked_member()
++RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
++AS $$
++DECLARE mid uuid;
++BEGIN
++ IF NOT EXISTS(SELECT 1 FROM rv218_community.control WHERE singleton AND enabled)
++ THEN RAISE EXCEPTION 'community unavailable' USING errcode='42501'; END IF;
++ SELECT m.member_id INTO mid FROM rv218_community.members m
++ WHERE m.auth_id=auth.uid() AND m.r6_enrolled AND m.approved AND NOT m.suspended
++   AND m.rules_version=1 AND lower(m.nickname)=rv218_community.r6_username();
++ IF mid IS NULL THEN RAISE EXCEPTION 'community unavailable' USING errcode='42501'; END IF;
++ RETURN mid;
++END;
++$$;
++
++-- Required protocol marker: old auto-approving servers do not expose this RPC.
++CREATE OR REPLACE FUNCTION public.rv218_r6_access()
++RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
++AS $$
++DECLARE r rv218_community.members%ROWTYPE; uname text;
++BEGIN
++ uname:=rv218_community.r6_username();
++ IF uname IS NULL THEN RAISE EXCEPTION 'login required' USING errcode='42501'; END IF;
++ IF NOT EXISTS(SELECT 1 FROM rv218_community.control WHERE singleton AND enabled)
++ THEN RETURN 'disabled'; END IF;
++ SELECT * INTO r FROM rv218_community.members m WHERE m.auth_id=auth.uid();
++ IF NOT FOUND THEN RETURN 'missing'; END IF;
++ IF r.suspended THEN RETURN 'suspended'; END IF;
++ IF lower(r.nickname)<>uname THEN RAISE EXCEPTION 'identity mismatch' USING errcode='42501'; END IF;
++ IF NOT r.r6_enrolled THEN RETURN 'missing'; END IF;
++ IF NOT r.approved OR r.rules_version<>1 THEN RETURN 'pending'; END IF;
++ RETURN 'approved';
++END;
++$$;
++CREATE OR REPLACE FUNCTION public.rv218_my_status()
++RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
++AS $$ SELECT public.rv218_r6_access()='approved' $$;
++
++-- Existing RPC signature; never accepts approval or suspension from client.
++-- Duplicate signup / retries cannot reset a suspension or change the nickname.
++-- Older non-R6 memberships are reviewed again, not silently auto-approved.
++CREATE OR REPLACE FUNCTION public.rv218_join(p_nickname text,p_avatar integer)
++RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$
++DECLARE r rv218_community.members%ROWTYPE; uname text;
++BEGIN
++ uname:=rv218_community.r6_username();
++ IF uname IS NULL OR NOT EXISTS(SELECT 1 FROM rv218_community.control WHERE singleton AND enabled)
++ THEN RAISE EXCEPTION 'community unavailable' USING errcode='42501'; END IF;
++ IF p_nickname IS NULL OR p_nickname !~ '^[A-Za-z0-9_]{3,20}$'
++    OR lower(p_nickname)<>uname OR p_avatar IS NULL OR p_avatar NOT BETWEEN 0 AND 39
++ THEN RAISE EXCEPTION 'invalid profile' USING errcode='22023'; END IF;
++ INSERT INTO rv218_community.members(auth_id,nickname,avatar,approved,suspended,rules_version,r6_enrolled)
++ VALUES(auth.uid(),p_nickname,p_avatar,false,false,1,true)
++ ON CONFLICT(auth_id) DO NOTHING;
++ SELECT * INTO STRICT r FROM rv218_community.members WHERE auth_id=auth.uid() FOR UPDATE;
++ IF lower(r.nickname)<>uname THEN RAISE EXCEPTION 'identity mismatch' USING errcode='42501'; END IF;
++ IF NOT r.r6_enrolled AND NOT r.suspended THEN
++    UPDATE rv218_community.members SET r6_enrolled=true,approved=false,rules_version=1
++    WHERE member_id=r.member_id;
++ END IF;
++ RETURN r.member_id;
++END;
++$$;
++
++CREATE OR REPLACE FUNCTION rv218_community.online_count()
++RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path=''
++AS $$
++BEGIN
++ PERFORM rv218_community.checked_member();
++ RETURN (SELECT count(*) FROM rv218_community.members m WHERE m.r6_enrolled AND m.approved
++    AND NOT m.suspended AND m.rules_version=1 AND m.share_presence
++    AND m.last_seen>=clock_timestamp()-interval '120 seconds');
++END;
++$$;
++
++-- Same status contract, no private unread counts or receipts.
++CREATE OR REPLACE FUNCTION public.rv218_test_status(status_in text,share_in boolean,
++ seen_in bigint[] DEFAULT ARRAY[]::bigint[])
++RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$
++DECLARE total bigint;
++BEGIN
++ PERFORM rv218_community.checked_member();
++ IF seen_in IS NULL OR cardinality(seen_in)<>0
++ THEN RAISE EXCEPTION 'private receipts disabled' USING errcode='42501'; END IF;
++ total:=public.rv218_test_heartbeat(status_in,share_in);
++ RETURN jsonb_build_object('online',total,'unread',0);
++END;
++$$;
++
++-- Keep the existing stricter ten-second server cooldown (not two seconds).
++-- Serialize by member, recheck after acquiring the lock, require PREmoderation.
++CREATE OR REPLACE FUNCTION public.rv218_test_send(body_in text,peer_in uuid DEFAULT NULL::uuid)
++RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$
++DECLARE mid uuid; clean text; result_id bigint;
++BEGIN
++ mid:=rv218_community.checked_member();
++ IF peer_in IS NOT NULL THEN RAISE EXCEPTION 'private messages disabled' USING errcode='42501'; END IF;
++ PERFORM 1 FROM rv218_community.members WHERE member_id=mid FOR UPDATE;
++ mid:=rv218_community.checked_member();
++ clean:=btrim(body_in);
++ IF clean IS NULL OR char_length(clean) NOT BETWEEN 1 AND 240 OR clean ~ '[[:cntrl:]]'
++ THEN RAISE EXCEPTION 'invalid message' USING errcode='22023'; END IF;
++ IF EXISTS(SELECT 1 FROM rv218_community.messages WHERE author=mid AND created_at>clock_timestamp()-interval '10 seconds')
++ OR (SELECT count(*) FROM rv218_community.messages WHERE author=mid AND created_at>clock_timestamp()-interval '60 seconds')>=20
++ OR (SELECT count(*) FROM rv218_community.messages WHERE author=mid AND state='pending')>=3
++ THEN RAISE EXCEPTION 'message limit' USING errcode='54000'; END IF;
++ INSERT INTO rv218_community.messages(author,recipient,body,state,reviewed_at)
++ VALUES(mid,NULL,clean,'pending',NULL) RETURNING id INTO result_id;
++ RETURN result_id;
++END;
++$$;
++
++CREATE OR REPLACE FUNCTION public.rv218_test_feed(peer_in uuid DEFAULT NULL::uuid,before_in bigint DEFAULT NULL::bigint)
++RETURNS TABLE(message_id bigint,sender_id uuid,nickname text,avatar smallint,presence text,
++ body text,sent_at timestamp with time zone,is_bot boolean)
++LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$
++DECLARE mid uuid;
++BEGIN
++ mid:=rv218_community.checked_member();
++ IF peer_in IS NOT NULL THEN RAISE EXCEPTION 'private messages disabled' USING errcode='42501'; END IF;
++ RETURN QUERY SELECT m.id,m.author,
++ CASE WHEN m.system_post THEN 'RetroVault Bot' ELSE u.nickname END,
++ CASE WHEN m.system_post THEN NULL::smallint ELSE u.avatar END,
++ CASE WHEN m.system_post THEN 'system'
++      WHEN NOT u.share_presence OR u.last_seen IS NULL OR u.last_seen<clock_timestamp()-interval '120 seconds' THEN 'offline'
++      WHEN u.away THEN 'away' ELSE 'online' END,
++ m.body,m.created_at,m.system_post
++ FROM rv218_community.messages m
++ LEFT JOIN rv218_community.members u ON u.member_id=m.author
++ WHERE m.state='approved' AND m.recipient IS NULL AND (before_in IS NULL OR m.id<before_in)
++ AND (m.system_post OR (u.r6_enrolled AND u.approved AND NOT u.suspended AND u.rules_version=1))
++ AND NOT EXISTS(SELECT 1 FROM rv218_community.blocks k
++    WHERE (k.owner=mid AND k.target=m.author) OR (k.target=mid AND k.owner=m.author))
++ ORDER BY m.id DESC LIMIT 50;
++END;
++$$;
++
++-- Do not remove historical messages; old private routes must deny them.
++CREATE OR REPLACE FUNCTION public.rv218_test_contacts()
++RETURNS TABLE(member_id uuid,nickname text,avatar smallint,presence text)
++LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$ BEGIN RAISE EXCEPTION 'private contacts disabled' USING errcode='42501'; END; $$;
++
++CREATE OR REPLACE FUNCTION public.rv218_test_report(message_in bigint,reason_in text)
++RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$
++DECLARE mid uuid;
++BEGIN
++ mid:=rv218_community.checked_member();
++ IF reason_in IS NULL OR reason_in NOT IN ('harassment','personal_info','spam','unsafe','other')
++ THEN RAISE EXCEPTION 'invalid reason' USING errcode='22023'; END IF;
++ IF NOT EXISTS(SELECT 1 FROM rv218_community.messages m WHERE m.id=message_in
++    AND m.state='approved' AND NOT m.system_post AND m.recipient IS NULL)
++ THEN RAISE EXCEPTION 'message unavailable' USING errcode='42501'; END IF;
++ INSERT INTO rv218_community.reports(reporter,message_id,reason)
++ VALUES(mid,message_in,reason_in) ON CONFLICT DO NOTHING;
++ RETURN true;
++END;
++$$;
++
++-- Explicit grants for the reviewed minimum RPC set. No direct writes or
++-- moderator privileges to client roles. Other pre-existing project functions
++-- require independent inspection before enabling the room.
++ALTER TABLE rv218_community.control ENABLE ROW LEVEL SECURITY;
++ALTER TABLE rv218_community.members ENABLE ROW LEVEL SECURITY;
++ALTER TABLE rv218_community.messages ENABLE ROW LEVEL SECURITY;
++ALTER TABLE rv218_community.blocks ENABLE ROW LEVEL SECURITY;
++ALTER TABLE rv218_community.reports ENABLE ROW LEVEL SECURITY;
++-- Close all older public RV218 RPC overloads before granting only this list.
++DO $$
++DECLARE f record;
++BEGIN
++ FOR f IN SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args
++   FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
++   WHERE n.nspname='public' AND left(p.proname,6)='rv218_' AND p.prokind='f'
++ LOOP
++   EXECUTE format('REVOKE ALL ON FUNCTION public.%I(%s) FROM PUBLIC,anon,authenticated',f.proname,f.args);
++ END LOOP;
++END $$;
++REVOKE ALL ON SCHEMA rv218_community FROM public,anon,authenticated;
++REVOKE ALL ON ALL TABLES IN SCHEMA rv218_community FROM public,anon,authenticated;
++REVOKE ALL ON ALL SEQUENCES IN SCHEMA rv218_community FROM public,anon,authenticated;
++REVOKE ALL ON ALL FUNCTIONS IN SCHEMA rv218_community FROM public,anon,authenticated;
++REVOKE ALL ON FUNCTION public.rv218_test_contacts() FROM public,anon,authenticated;
++REVOKE ALL ON FUNCTION public.rv218_join(text,integer),public.rv218_my_status(),public.rv218_r6_access(),
++ public.rv218_test_status(text,boolean,bigint[]),public.rv218_test_send(text,uuid),
++ public.rv218_test_feed(uuid,bigint),public.rv218_test_report(bigint,text),
++ public.rv218_test_count(),public.rv218_test_heartbeat(text,boolean),public.rv218_test_block(uuid)
++ FROM public,anon,authenticated;
++GRANT EXECUTE ON FUNCTION public.rv218_join(text,integer),public.rv218_my_status(),public.rv218_r6_access(),
++ public.rv218_test_status(text,boolean,bigint[]),public.rv218_test_send(text,uuid),
++ public.rv218_test_feed(uuid,bigint),public.rv218_test_report(bigint,text),
++ public.rv218_test_count(),public.rv218_test_heartbeat(text,boolean),public.rv218_test_block(uuid)
++ TO authenticated;
++DO $$
++BEGIN
++ IF has_table_privilege('authenticated','rv218_community.members','UPDATE')
++ OR has_table_privilege('authenticated','rv218_community.members','INSERT')
++ OR has_table_privilege('authenticated','rv218_community.messages','INSERT')
++ OR has_function_privilege('authenticated','public.rv218_test_contacts()','execute')
++ OR has_function_privilege('anon','public.rv218_join(text,integer)','execute')
++ THEN RAISE EXCEPTION 'R6 privilege check failed'; END IF;
++END $$;
++COMMIT;
+diff --git a/tests/community_r4_offline_ui_test.py b/tests/community_r4_offline_ui_test.py
+index 75db38e..ee1db0d 100644
+--- a/tests/community_r4_offline_ui_test.py
++++ b/tests/community_r4_offline_ui_test.py
+@@ -109,7 +109,8 @@ struct H {
+  bool ecLiveBusy=false,ecLiveSigning=false,ecLiveStopping=false,ecLiveRecovering=false,
+       ecLiveOpenPending=false,ecLiveRenewing=false,ecLiveHomeMode=false,ecLiveModeCancelled=false,
+       ecLiveHomeNotify=false,ecLiveAway=false;
+- std::string ecLiveProfile="local",ecLiveUser,ecLiveRefreshToken,ecLiveNotice;
++ std::string ecLiveProfile="local",ecLiveUser=peer,ecLiveRefreshToken,ecLiveNotice;
++ community::WorldChatSendLimit ecWorldSendLimit;
+  uint64_t ecLiveGrantStarted=0;
+  int ecCommunityPage=1,ecLiveRow=0;
+  Screen screen=Screen::EclipseCommunity;
+@@ -164,7 +165,7 @@ int main(){
+  std::cout<<"REPRODUCED R3: X swallowed by refresh in World and Private contact list\n";
+ #else
+  // Actual R4 input/poll/render paths, fake time; no elapsed real sleep.
+- for(int room:{1,2}) {
++ for(int room:{1}) {
+    H h;if(room==1)h.world();else h.dm();
+    h.ecLiveNext=clockUs+100*sec;h.ecLiveNextFeed=clockUs;
+    h.render();assert(h.draw.has("Fixture message 1")&&h.draw.has("Fixture message 3"));
+@@ -206,10 +207,10 @@ int main(){
+    h.acceptEditor=false;h.ecLiveChatInput(SCE_CTRL_CROSS,0);
+    assert(h.keyboard==5&&h.lastInitial=="Second draft"&&h.ecLiveDraft.empty());
+  }
+- std::cout<<"PASS World and DM: X during slow read, stable rows/card, repeated keyboard, memory-only editable draft, explicit exactly-once send, no replay, discard, 600 idle frames/0 snapshots\n";
++ std::cout<<"PASS World: X during slow read, stable rows/card, repeated keyboard, memory-only editable draft, explicit exactly-once send, no replay, discard, 600 idle frames/0 snapshots\n";
+ 
+  // Read finishes DURING the modal editor; Done is a fresh explicit submission.
+- for(int room:{1,2}){
++ for(int room:{1}){
+    H h;if(room==1)h.world();else h.dm();
+    h.ecLiveRequest(CommunityAction::Feed);
+    h.duringEditor=[&]{h.finishAt(clockUs+6*sec);};
+@@ -220,50 +221,29 @@ int main(){
+  }
+  H status;status.world();status.ecLiveRequest(CommunityAction::Status,"online",0,true);
+  status.ecLiveChatTouch(250,460);assert(status.keyboard==1&&!status.ecLiveDraft.empty());
+- std::cout<<"PASS read completion inside editor: World/DM exactly one explicit send; status read allows touch keyboard\n";
+-
+- // A waiting read-only open is pinned to the original approved contact,
+- // never the cursor's later position. Card and direct row share the path.
+- for(int source:{0,1,2}){
+-   H c;c.contacts();c.ecLiveRequest(CommunityAction::Contacts);
+-   c.ecLiveChatInput(0,SCE_CTRL_DOWN);assert(c.ecLiveRow==1);
+-   if(source==1){c.ecLiveChatInput(SCE_CTRL_RTRIGGER,0);assert(c.ecLiveCard.active());}
+-   if(source==2){c.ecLiveChatTouch(200,254);assert(c.ecLiveCard.active());c.ecLiveChatTouch(400,350);}
+-   else c.ecLiveChatInput(SCE_CTRL_CROSS,0);
+-   assert(c.ecLivePendingContact==other&&c.ecLive.calls.empty()&&!c.ecLiveCard.active());
+-   c.render();assert(c.draw.has("Opening approved contact...")&&!c.draw.has("Fixture"));
+-   c.ecLiveChatInput(0,SCE_CTRL_UP);c.ecLiveChatInput(SCE_CTRL_CROSS,0);
+-   assert(c.ecLivePendingContact==other&&c.ecLive.calls.empty());
+-   c.finishAt(clockUs+6*sec);c.ecLivePoll(clockUs,true);
+-   assert(!c.ecLiveBusy&&c.ecLivePendingContact==other);
+-   c.ecLivePoll(clockUs);assert(c.ecLiveBusy&&c.ecLiveViewLoading&&c.ecLivePendingContact.empty());
+-   c.render();assert(!c.draw.has("Fixture message 3")&&c.draw.has("Loading approved view..."));
+-   c.finishAt(clockUs+sec);c.ecLivePoll(clockUs,true);
+-   assert(c.ecLive.current.peer==other&&c.ecLive.calls.size()==2);
+-   assert(c.ecLive.calls.back().action==CommunityAction::OpenContact&&c.ecLive.calls.back().value==other);
+-   c.render();assert(c.draw.has("Fixture message 3"));
+-   c.ecLiveRequest(CommunityAction::Feed);
+-   c.ecLiveChatInput(SCE_CTRL_CIRCLE,0);assert(c.ecLiveOpenPending);
+-   c.render();assert(!c.draw.has("Fixture message 3"));
+-   c.finishAt(clockUs+sec);c.ecLivePoll(clockUs);
+-   assert(c.ecLiveBusy&&c.ecLiveViewLoading);
+-   c.finishAt(clockUs+sec);c.ecLivePoll(clockUs,true);
+-   assert(c.ecLive.current.peer.empty());
+- }
+- H cancelled;cancelled.contacts();cancelled.ecLiveRequest(CommunityAction::Contacts);
+- cancelled.ecLiveChatInput(SCE_CTRL_CROSS,0);assert(!cancelled.ecLivePendingContact.empty());
+- cancelled.ecLiveChatInput(SCE_CTRL_CIRCLE,0);assert(cancelled.ecLivePendingContact.empty()&&cancelled.ecCommunityPage==2);
+- cancelled.finishAt(clockUs+sec);cancelled.ecLivePoll(clockUs);assert(cancelled.ecLive.calls.size()==1&&!cancelled.ecLiveBusy);
+- H removed;removed.contacts();removed.ecLiveRequest(CommunityAction::Contacts);
+- removed.ecLiveChatInput(0,SCE_CTRL_DOWN);removed.ecLiveChatInput(SCE_CTRL_CROSS,0);assert(removed.ecLivePendingContact==other);
+- removed.ecLive.dropPeer=true;removed.finishAt(clockUs+sec);removed.ecLivePoll(clockUs);
+- assert(!removed.ecLiveBusy&&removed.ecLivePendingContact.empty()&&removed.ecLive.calls.size()==1);
+- removed.render();assert(removed.draw.has("Contact no longer available"));
+- std::cout<<"PASS private: direct/card/touch open during refresh, exact peer, cancellation, removed contact rejected, no old rows on transition, Back during DM read\n";
++ std::cout<<"PASS read completion inside editor: World exactly one explicit send; status read allows touch keyboard\n";
+ 
++ // Legacy private page state cannot show contact rows, start a worker or compose.
++ H c;c.contacts();c.ecLiveRequest(CommunityAction::Contacts);
++ c.ecLiveRequest(CommunityAction::OpenContact,peer,0,false,{},true);
++ c.ecLiveChatInput(SCE_CTRL_CROSS,0);c.ecLiveChatTouch(250,460);
++ assert(!c.ecLiveBusy&&!c.ecLivePendingContact.size()&&c.keyboard==0&&c.ecLive.calls.empty());
++ c.render();assert(!c.draw.has("Fixture"));
++ H d;d.dm();d.ecLiveChatInput(SCE_CTRL_CROSS,0);d.render();
++ assert(!d.draw.has("Fixture message 1")&&d.keyboard==0&&d.ecLive.calls.empty());
++ // A recent transmission consumes a slot even if the UI is re-entered.
++ H limited;limited.world();assert(limited.ecWorldSendLimit.tryConsume(limited.ecLiveUser,clockUs));
++ limited.inputText="Kept draft";limited.ecLiveChatInput(SCE_CTRL_CROSS,0);
++ assert(!limited.ecLiveBusy&&limited.ecLive.calls.empty()&&limited.ecLiveDraft=="Kept draft");
++ limited.render();assert(limited.draw.has("Message limit • draft kept • retry later"));
++ clockUs+=2*sec;limited.ecLiveChatInput(SCE_CTRL_CROSS,0);
++ assert(limited.ecLiveBusy&&limited.ecLiveDraft.empty());
++ limited.finishAt(clockUs+sec);limited.ecLivePoll(clockUs,true);
++ assert(limited.ecLive.calls.size()==1&&limited.ecLive.calls[0].action==CommunityAction::Submit);
++ std::cout<<"PASS private UI denial and client cooldown with explicit draft retry\n";
+  // A failure or scope change DURING an editor must invalidate the draft.
+  for(int mode=0;mode<5;++mode){
+-   H h;h.dm();h.ecLiveRequest(CommunityAction::Feed);
++   H h;h.world();h.ecLiveRequest(CommunityAction::Feed);
+    h.duringEditor=[&]{
+     if(mode==0){h.ecLive.ok=false;h.finishAt(clockUs+sec);}
+     if(mode==1)h.ecLiveLease.until=clockUs;
+@@ -276,7 +256,7 @@ int main(){
+    for(const auto& op:h.ecLive.calls)assert(op.action!=CommunityAction::Submit);
+    if(mode==0){assert(h.ecLiveRecovering);h.render();assert(!h.draw.has("Fixture message 1"));}
+  }
+- H failed;failed.contacts();failed.ecLiveRequest(CommunityAction::Contacts);
++ H failed;failed.world();failed.ecLiveRequest(CommunityAction::Feed);
+  failed.ecLiveChatInput(SCE_CTRL_CROSS,0);failed.ecLive.ok=false;failed.finishAt(clockUs+sec);failed.ecLivePoll(clockUs,true);
+  assert(failed.ecLiveRecovering&&failed.ecLivePendingContact.empty());
+  H back;back.world();back.ecLiveRequest(CommunityAction::Feed);back.ecLiveChatInput(SCE_CTRL_CROSS,0);
+@@ -286,7 +266,7 @@ int main(){
+  H home;home.world();home.ecLiveRequest(CommunityAction::Feed);home.ecLiveChatInput(SCE_CTRL_CROSS,0);
+  home.screen=Screen::EclipseHome;home.ecLiveHomeNotify=true;home.ecLivePoll(clockUs,true);
+  assert(home.ecLiveDraft.empty()&&home.ecLiveHomeMode&&home.ecLive.current.messages.empty());
+- std::cout<<"PASS fail-closed: failed read, expiry, profile/generation/mode changes, revoked contact, Back, Home, unavailable or changing view\n";
++ std::cout<<"PASS fail-closed: failed read, expiry, profile/generation/mode changes, failed World feed, Back, Home, unavailable or changing view\n";
+ 
+  H timing;timing.world();timing.ecLiveNext=clockUs;timing.ecLiveNextFeed=clockUs;
+  timing.ecLivePoll(clockUs);assert(timing.ecLiveRequestAction==CommunityAction::Status);
+@@ -297,7 +277,7 @@ int main(){
+  timing.finishAt(clockUs+6*sec);timing.ecLivePoll(clockUs,true);assert(timing.ecLiveNextFeed==clockUs+4*sec);
+  H urgent;urgent.world();urgent.ecLiveLease.due=true;urgent.ecLiveQuietUntil=clockUs+10*sec;
+  urgent.ecLivePoll(clockUs);assert(urgent.renew==1);
+- for(int room:{1,2})for(unsigned button:{SCE_CTRL_CROSS,SCE_CTRL_TRIANGLE,SCE_CTRL_LTRIGGER,SCE_CTRL_SQUARE}){
++ for(int room:{1})for(unsigned button:{SCE_CTRL_CROSS,SCE_CTRL_TRIANGLE,SCE_CTRL_LTRIGGER,SCE_CTRL_SQUARE}){
+    H idle;if(room==1)idle.world();else idle.dm();idle.render();idle.ecLiveChatInput(button,0);assert(idle.ecLiveBusy);
+    idle.finishAt(clockUs+sec);idle.ecLivePoll(clockUs,true);
+    const auto expected=button==SCE_CTRL_CROSS?CommunityAction::Submit:button==SCE_CTRL_TRIANGLE?CommunityAction::Feed:button==SCE_CTRL_LTRIGGER?CommunityAction::Block:CommunityAction::Report;
+@@ -334,7 +314,7 @@ struct FakeRuntime {
+  bool deny=false;
+  CommunityRuntime real{[this](const online::HttpRequest& req,const CommunityRuntime::Cancel& cancel){
+     return deny||cancel()?online::HttpResponse{}:mock.fetch(req);
+- }};
++ },true};
+  FakeRuntime(){assert(real.beginAuthorized("local",community::offline_fixture::Key,community::offline_fixture::Token,true,true));}
+  CommunityRuntime::Snapshot snapshot()const{return real.snapshot();}
+  bool hasSession()const{return real.hasSession();}
+@@ -368,21 +348,15 @@ int main(){
+  w.ecLiveChatInput(SCE_CTRL_CROSS,0);assert(w.keyboard==3&&w.lastInitial.empty());
+  w.finishAt(clockUs+sec);w.ecLivePoll(clockUs,true);
+  assert(w.ecLive.snapshot().queued>first&&w.ecLive.calls.size()==4);
+- H c;c.contacts();c.ecLiveRequest(CommunityAction::Contacts);
+- c.ecLiveChatInput(0,SCE_CTRL_DOWN);c.ecLiveChatInput(SCE_CTRL_CROSS,0);
+- assert(c.ecLivePendingContact==other);
+- c.finishAt(clockUs+sec);c.ecLivePoll(clockUs);assert(c.ecLiveRequestAction==CommunityAction::OpenContact);
+- c.finishAt(clockUs+sec);c.ecLivePoll(clockUs,true);
+- assert(c.ecLive.snapshot().peer==other&&c.ecLive.snapshot().feedAvailable);
+- c.ecLiveRequest(CommunityAction::Feed);c.ecLiveChatInput(SCE_CTRL_CROSS,0);
+- assert(c.keyboard==1&&!c.ecLiveDraft.empty());c.finishAt(clockUs+sec);c.ecLivePoll(clockUs,true);
+- c.ecLiveChatInput(SCE_CTRL_CROSS,0);c.finishAt(clockUs+sec);c.ecLivePoll(clockUs,true);
+- assert(c.ecLive.snapshot().queued>0&&c.ecLive.snapshot().peer==other);
+- H bad;bad.contacts();bad.ecLiveRequest(CommunityAction::Contacts);
++ H c;c.world();c.ecLiveRequest(CommunityAction::Contacts);
++ c.ecLiveRequest(CommunityAction::OpenContact,peer,0,false,{},true);
++ assert(!c.ecLiveBusy&&c.ecLive.calls.empty()&&c.ecLive.snapshot().peer.empty());
++ H bad;bad.world();bad.ecLiveRequest(CommunityAction::Feed);
+  bad.ecLiveChatInput(SCE_CTRL_CROSS,0);bad.ecLive.deny=true;
+  bad.finishAt(clockUs+sec);bad.ecLivePoll(clockUs,true);
+- assert(bad.ecLiveRecovering&&bad.ecLivePendingContact.empty()&&bad.ecLive.calls.size()==1);
+- std::cout<<"PASS actual ClosedSessionRuntime + mock: repeat distinct local receipts, exact private peer, blocked refresh cancels navigation, no network\n";
++ assert(bad.ecLiveRecovering&&bad.ecLiveDraft.empty()&&bad.ecLive.calls.size()==1);
++ std::cout<<"PASS actual ClosedSessionRuntime + mock: repeat distinct local receipts, private commands denied, failed refresh clears draft, no network\n";
++
+ }
+ """
+ with tempfile.TemporaryDirectory() as tmp:
+diff --git a/tests/community_r6_auth_test.cpp b/tests/community_r6_auth_test.cpp
+new file mode 100644
+index 0000000..d10ef68
+--- /dev/null
++++ b/tests/community_r6_auth_test.cpp
+@@ -0,0 +1,74 @@
++#ifndef RV_R6_EXPERIMENTAL_LIVE
++#error Build this test with RV_R6_EXPERIMENTAL_LIVE=1
++#endif
++#include "community_r6_auth.hpp"
++#include "community_world_send_limit.hpp"
++#include <cassert>
++#include <iostream>
++using namespace rv::community;
++using namespace rv::community::r6;
++namespace rv::online {
++const std::vector<std::string>& defaultAllowedHosts(){static const std::vector<std::string> empty;return empty;}
++}
++int main(){
++ const std::string key="sb_publishable_synthetic_r6_test_only";
++ const std::string user="11111111-1111-4111-8111-111111111111";
++ assert(emailFor("Player_One")=="player_one@rv218.local");
++ assert(emailFor("Admin").empty()&&emailFor("ab").empty()&&emailFor("user@site").empty());
++ assert(!passwordOK("short")&&passwordOK("LongStubPassword1"));
++ assert(!wire::allowedPath(wire::RefreshPath));
++ assert(!wire::rpc("rv218_test_contacts"));
++ std::string hdr;
++ assert(wire::makeHeaders(wire::Host,wire::SignupPath,key,"","{}",hdr));
++ assert(!wire::makeHeaders(wire::Host,wire::SignupPath,key,"fake.access","{}",hdr));
++ assert(!wire::makeHeaders("other.invalid",wire::SignupPath,key,"","{}",hdr));
++ std::string state="pending",afterJoin="pending";
++ bool gate=true,badAuth=false,anonymous=false,badJoin=false,badStatus=false,oldServer=false,failedAuth=false;
++ int join=0,auth=0,access=0,status=0;
++ auto fetch=[&](const rv::online::HttpRequest& q){
++    assert(q.communityJson&&!q.betaJson&&q.allowedHosts==std::vector<std::string>{wire::Host});
++    assert(q.maxRedirects==0&&q.maxBytes==65536&&q.caBundlePath=="app0:/assets/certs/mozilla-ca.crt");
++    rv::online::HttpResponse r;r.ok=true;r.httpStatus=200;r.contentType="application/json";r.finalUrl=q.url;
++    const auto args=Json::parse(q.communityBody);Json response=nullptr;
++    if(q.url.find("/auth/v1/")!=std::string::npos){
++        ++auth;assert(q.communityBearer.empty());
++        assert(args["email"]=="player_one@rv218.local"&&args["password"]=="LongStubPassword1");
++        if(failedAuth){r.ok=false;r.httpStatus=401;return r;}
++        response={{"token_type","bearer"},{"expires_in",3600},{"access_token","fake.access.token"},
++                  {"refresh_token","fake.refresh.token"},{"user",{{"id",user},{"email",badAuth?"wrong@rv218.local":"player_one@rv218.local"},{"is_anonymous",anonymous}}}};
++    }else{
++        assert(q.communityBearer=="fake.access.token");
++        if(q.url.find("rv218_r6_access")!=std::string::npos){++access;if(!oldServer)response=state;}
++        else if(q.url.find("rv218_join")!=std::string::npos){
++            ++join;assert(args["p_nickname"]=="Player_One"&&args["p_avatar"]==2);
++            state=afterJoin;response=badJoin?Json("invalid"):Json(user);
++        }else if(q.url.find("rv218_my_status")!=std::string::npos)response=gate;
++        else if(q.url.find("rv218_test_status")!=std::string::npos){
++            ++status;assert(args["seen_in"].empty()&&args["share_in"]==false);
++            response={{"online",1},{"unread",badStatus?1:0}};
++        }else assert(false);
++    }
++    const auto body=response.dump();r.body.assign(body.begin(),body.end());return r;
++ };
++ RefreshedSession out;
++ auto run=[&](bool create=false){return authenticate(key,"Player_One","LongStubPassword1",2,create,fetch,out);};
++ auto empty=[&](){assert(out.access.empty()&&out.refresh.empty()&&out.user.empty());};
++ state="missing";assert(run(true)==Result::Pending&&join==1&&status==0);empty();
++ assert(run()==Result::Pending&&join==1);empty();
++ state="suspended";assert(run()==Result::Suspended);empty();
++ state="disabled";assert(run()==Result::Disabled);empty();
++ state="approved";assert(run()==Result::Approved&&status==1&&out.access=="fake.access.token"&&out.refresh.empty());
++ assert(run(true)==Result::Error);empty();
++ gate=false;assert(run()==Result::Error);empty();gate=true;
++ badStatus=true;assert(run()==Result::Error);empty();badStatus=false;
++ state="missing";afterJoin="approved";assert(run(true)==Result::Error);empty();
++ state="missing";afterJoin="pending";badJoin=true;assert(run()==Result::Error);empty();badJoin=false;
++ state="missing";oldServer=true;const int oldJoin=join;assert(run()==Result::Error&&join==oldJoin);empty();oldServer=false;
++ badAuth=true;assert(run()==Result::Error);empty();badAuth=false;
++ anonymous=true;assert(run()==Result::Error);empty();anonymous=false;
++ failedAuth=true;assert(run()==Result::Error);empty();failedAuth=false;
++ state="missing";assert(run()==Result::Pending);empty();
++ WorldChatSendLimit limit{10000000ULL};
++ assert(limit.tryConsume(user,0));assert(!limit.tryConsume(user,9999999));assert(limit.tryConsume(user,10000000));
++ std::cout<<"PASS pending registration, duplicate enrollment, approval, suspension, disabled control, stale auto-approval, old server, malformed Auth, session only, ten-second rate\n";
++}
+diff --git a/tests/community_world_only_safety_test.cpp b/tests/community_world_only_safety_test.cpp
+new file mode 100644
+index 0000000..69be4e3
+--- /dev/null
++++ b/tests/community_world_only_safety_test.cpp
+@@ -0,0 +1,56 @@
++#include "community_offline_fixture.hpp"
++#include "community_world_send_limit.hpp"
++#include <cassert>
++#include <iostream>
++using namespace rv::community;
++namespace rv::online {
++const std::vector<std::string>& defaultAllowedHosts(){static const std::vector<std::string> empty;return empty;}
++}
++int main(){
++    WorldChatSendLimit limit;
++    const std::string user=offline_fixture::User, other=offline_fixture::PeerA;
++    assert(!limit.tryConsume("",0));
++    assert(limit.tryConsume(user,0));
++    assert(!limit.tryConsume(user,1999999));
++    assert(limit.tryConsume(other,1999999));
++    for(uint64_t i=1;i<20;++i)assert(limit.tryConsume(user,i*2000000));
++    assert(!limit.tryConsume(user,40000000));
++    assert(!limit.tryConsume(user,59999999));
++    assert(limit.tryConsume(user,60000000));
++    assert(!limit.tryConsume(user,59999999)); // fail closed on clock reversal
++    assert(limit.tryConsume(user,62000000));
++    int calls=0;
++    Client world([&](const std::string&,const Json&){++calls;return Json(1);},true);
++    assert(world.contacts().is_null());
++    assert(world.send("message",offline_fixture::PeerA).is_null());
++    assert(world.feed(offline_fixture::PeerA).is_null());
++    assert(world.status("online",false,{1}).is_null());
++    assert(calls==0);
++    assert(world.send("message")==1&&calls==1);
++    using R=ClosedSessionRuntime;using A=R::Action;
++    offline_fixture::Mock mock;
++    calls=0;
++    R runtime([&](const rv::online::HttpRequest& req,const R::Cancel&){
++        ++calls;
++        const auto args=Json::parse(req.communityBody);
++        if(args.contains("peer_in")&&(req.url.find("rv218_test_feed")!=std::string::npos||req.url.find("rv218_test_send")!=std::string::npos))
++            assert(args["peer_in"].is_null());
++        return mock.fetch(req);
++    },true);
++    assert(!runtime.beginAuthorized("profile",offline_fixture::Key,offline_fixture::Token,false,true));
++    assert(runtime.beginAuthorized("profile",offline_fixture::Key,offline_fixture::Token,true,true));
++    auto gen=runtime.snapshot().generation;
++    assert(!runtime.execute(gen,{A::Contacts}));
++    assert(!runtime.execute(gen,{A::OpenContact,offline_fixture::PeerA}));
++    assert(!runtime.execute(gen,{A::Status,"online",true,0,{1}}));
++    assert(calls==0);
++    assert(runtime.execute(gen,{A::World}));
++    assert(runtime.snapshot().feedAvailable&&!runtime.snapshot().privateMode&&runtime.snapshot().peer.empty());
++    assert(runtime.execute(gen,{A::Submit,"World message"}));
++    assert(runtime.snapshot().queued>0);
++    assert(runtime.execute(gen,{A::Report,"spam",false,1}));
++    assert(runtime.execute(gen,{A::Block,offline_fixture::PeerA}));
++    runtime.end();
++    assert(!runtime.execute(gen,{A::Submit,"stale session"}));
++    std::cout<<"World-only client, stale session, blocking/reporting, rate limits: PASS\n";
++}
+diff --git a/tools/package_vpk.py b/tools/package_vpk.py
+index f5f0d6e..0d55a56 100644
+--- a/tools/package_vpk.py
++++ b/tools/package_vpk.py
+@@ -27,7 +27,7 @@ def main():
+  if len(manifest)%2: raise RuntimeError('Invalid source/destination manifest')
+  entries=prepare_entries(zip(manifest[::2],manifest[1::2]),build)
+  sfo=build/'RetroVault.vpk_param.sfo';output=build/'RetroVault.vpk';temporary=build/'RetroVault.vpk.tmp'
+- subprocess.run([tool('vita-mksfoex'),'-d','ATTRIBUTE2=12','-s','APP_VER='+APP_VERSION,'-s','TITLE_ID='+TITLE_ID,'RetroVault Offline R4',str(sfo)],check=True)
++ subprocess.run([tool('vita-mksfoex'),'-d','ATTRIBUTE2=12','-s','APP_VER='+APP_VERSION,'-s','TITLE_ID='+TITLE_ID,'RetroVault R6 Experimental',str(sfo)],check=True)
+  command=[tool('vita-pack-vpk')]
+  for source,destination in entries:
+   if not source.is_file(): raise RuntimeError(f'Missing resource: {source}')
+diff --git a/tools/verify_release.py b/tools/verify_release.py
+index 986390d..b2cf5fc 100644
+--- a/tools/verify_release.py
++++ b/tools/verify_release.py
+@@ -106,7 +106,7 @@ def main():
+   assert 'commercial' in sega_notice and 'complete corresponding source' in sega_notice
+   ds=validate_ds(package,names,args.require_ds)
+   meta=sfo(package.read('sce_sys/param.sfo'))
+-  assert meta['TITLE_ID']==TITLE_ID and meta['APP_VER']==APP_VERSION and meta['TITLE']=='RetroVault Offline R4'
++  assert meta['TITLE_ID']==TITLE_ID and meta['APP_VER']==APP_VERSION and meta['TITLE']=='RetroVault R6 Experimental'
+   assert Image.open(BytesIO(package.read('sce_sys/icon0.png'))).size==(128,128)
+   shell_pngs={}
+   for name in sorted(names):

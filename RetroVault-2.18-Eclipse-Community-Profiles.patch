@@ -1,0 +1,407 @@
+diff --git a/include/community_contract.hpp b/include/community_contract.hpp
+index 1a09123..a879e7a 100644
+--- a/include/community_contract.hpp
++++ b/include/community_contract.hpp
+@@ -46,9 +46,25 @@ inline bool nickname(const std::string& s){
+ }
+ inline bool presence(const std::string& s){return s=="online"||s=="away"||s=="offline";}
+ inline bool number(const Json& j){return j.is_number_unsigned()||(j.is_number_integer()&&j.get<int64_t>()>=0);}
++// Only bundled portrait/frame IDs and explicitly shared achievement totals.
++struct PublicProfile {
++ int portrait=-1, frame=0, xp=-1;
++ bool valid()const{return portrait>=0&&portrait<=39&&frame>=0&&frame<=10&&xp>=-1&&xp<=1000000;}
++};
++inline bool profileFields(const Json& j,bool bot=false){
++ try{
++  if(bot)return j.at("frame").is_null()&&j.at("xp").is_null()&&j.at("level").is_null();
++  if(!number(j.at("frame"))||j.at("frame").get<uint64_t>()>10)return false;
++  const auto& xp=j.at("xp");const auto& level=j.at("level");
++  if(xp.is_null())return level.is_null();
++  return number(xp)&&xp.get<uint64_t>()<=1000000&&number(level)&&
++         level.get<uint64_t>()==1+xp.get<uint64_t>()/50;
++ }catch(...){return false;}
++}
+ class Client {
+  Call call;
+  const bool worldOnly_;
++ bool richProfile_=false;
+  Json rpc(const std::string& n,const Json& args){
+   try{return call(n,args);}catch(...){return nullptr;}
+  }
+@@ -60,11 +76,12 @@ class Client {
+     presence(j.at("presence").get<std::string>());
+   }catch(...){return false;}
+  }
+- static bool row(const Json& j){
++ static bool row(const Json& j,bool rich){
+   try{
+-   if(!j.is_object()||j.size()!=8||!number(j.at("message_id"))||j.at("message_id")==0||
++   if(!j.is_object()||j.size()!=(rich?11:8)||!number(j.at("message_id"))||j.at("message_id")==0||
+      !text(j.at("body").get<std::string>(),960)||
+      !text(j.at("sent_at").get<std::string>(),80)||!j.at("is_bot").is_boolean())return false;
++   if(rich&&!profileFields(j,j.at("is_bot").get<bool>()))return false;
+    if(j.at("is_bot").get<bool>())return j.at("sender_id").is_null()&&
+      j.at("avatar").is_null()&&j.at("nickname")=="RetroVault Bot"&&j.at("presence")=="system";
+    return member(j,"sender_id");
+@@ -74,6 +91,16 @@ class Client {
+  public:
+  explicit Client(Call c,bool worldOnly=false):call(std::move(c)),worldOnly_(worldOnly){}
+ #ifdef RV_R6_EXPERIMENTAL_LIVE
++ // Negotiate the additive profile API once per room entry. The old
++ // feed remains unchanged for existing installs and pre-migration servers.
++ bool publishProfile(const PublicProfile& p){
++  richProfile_=false;
++  if(!worldOnly_||!p.valid())return false;
++  richProfile_=rpc("rv218_profile_publish",{{"avatar_in",p.portrait},{"frame_in",p.frame},
++     {"xp_in",p.xp<0?Json(nullptr):Json(p.xp)}})==true;
++  return richProfile_;
++ }
++ bool profileSynced()const{return richProfile_;}
+  // Reentry must pass the same membership RPC gates as password login.
+  bool r6AccessApproved(){
+   return worldOnly_&&rpc("rv218_r6_access",Json::object())=="approved"&&
+@@ -98,12 +125,12 @@ class Client {
+  }
+  Json feed(const std::string& peer="",uint64_t before=0){
+   if(!peer.empty()&&(worldOnly_||!id(peer)))return nullptr;
+-  auto j=rpc("rv218_test_feed",{{"peer_in",peer.empty()?Json(nullptr):Json(peer)},
++  auto j=rpc(richProfile_?"rv218_profile_feed":"rv218_test_feed",{{"peer_in",peer.empty()?Json(nullptr):Json(peer)},
+                                {"before_in",before==0?Json(nullptr):Json(before)}});
+   if(!j.is_array()||j.size()>50)return nullptr;
+   uint64_t previous=before;
+   for(const auto& r:j){
+-   if(!row(r))return nullptr;
++   if(!row(r,richProfile_))return nullptr;
+    const auto current=r.at("message_id").get<uint64_t>();
+    if((previous&&current>=previous)||(!peer.empty()&&r.at("is_bot").get<bool>()))return nullptr;
+    previous=current;
+diff --git a/include/community_player_card.hpp b/include/community_player_card.hpp
+index a477b4a..c0bcc9e 100644
+--- a/include/community_player_card.hpp
++++ b/include/community_player_card.hpp
+@@ -30,8 +30,12 @@ class PlayerCard {
+     if(row.value("is_bot",false)||row.at(contacts?"member_id":"sender_id")!=id_)continue;
+     PlayerCard validated;
+     if(!validated.open(row,scope,contacts))continue;
+-    return {{"nickname",row.at("nickname")},{"avatar",row.at("avatar")},
++    Json card={{"nickname",row.at("nickname")},{"avatar",row.at("avatar")},
+             {"presence",row.at("presence")}};
++    if(profileFields(row)){
++     card["frame"]=row.at("frame");card["xp"]=row.at("xp");card["level"]=row.at("level");
++    }
++    return card;
+    }catch(...){}
+   }
+   reset();return nullptr;
+diff --git a/include/community_session_runtime.hpp b/include/community_session_runtime.hpp
+index f1fe93b..ea24e1c 100644
+--- a/include/community_session_runtime.hpp
++++ b/include/community_session_runtime.hpp
+@@ -20,10 +20,11 @@ class ClosedSessionRuntime {
+   bool share=false;
+   uint64_t message=0;
+   std::vector<uint64_t> seen={};
++  PublicProfile profile={};
+  };
+  struct Snapshot {
+   bool session=false, busy=false, result=false;
+-  bool privateMode=false, feedAvailable=false, contactsAvailable=false;
++  bool privateMode=false, feedAvailable=false, contactsAvailable=false, profileSynced=false;
+   Json count=nullptr, unread=nullptr, messages=Json::array(), contacts=Json::array();
+   std::string peer;
+   uint64_t queued=0, generation=0, modeEpoch=0;
+@@ -183,7 +184,11 @@ class ClosedSessionRuntime {
+     case Action::Count: ok=state_->refreshCount();break;
+     case Action::Heartbeat: ok=state_->heartbeat(command.value,command.share);break;
+     case Action::Status: ok=state_->refreshStatus(command.value,command.share,command.seen);break;
+-    case Action::World: state_->world();ok=state_->refreshFeed();break;
++    case Action::World:
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++     if(command.profile.valid())client_->publishProfile(command.profile);
++#endif
++     state_->world();ok=state_->refreshFeed();break;
+     case Action::Contacts: state_->privateContacts();ok=state_->refreshContacts();break;
+     case Action::OpenContact: ok=state_->openContact(command.value)&&state_->refreshFeed();break;
+     case Action::Feed: ok=state_->refreshFeed();break;
+@@ -195,6 +200,7 @@ class ClosedSessionRuntime {
+      // While parked no normal feed or mutation may run. Revalidate the
+      // server access contract first, then load only the checked World feed.
+      if(client_->r6AccessApproved()&&state_->refreshStatus("offline",false,{})&&state_->unread()==0){
++      if(command.profile.valid())client_->publishProfile(command.profile);
+       state_->world();ok=state_->refreshFeed();
+      }
+ #endif
+@@ -214,6 +220,9 @@ class ClosedSessionRuntime {
+   next.privateMode=state_->privateMode();next.feedAvailable=state_->feedAvailable();
+   next.contactsAvailable=state_->contactsAvailable();next.count=state_->count();next.unread=state_->unread();
+   next.messages=state_->messages();next.contacts=state_->contacts();
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++  next.profileSynced=ok&&client_->profileSynced();
++#endif
+   next.peer=state_->peer();next.queued=ok&&command.action==Action::Submit?state_->queuedReceipt():0;
+   published_=std::move(next);return ok;
+  }
+diff --git a/include/community_wire.hpp b/include/community_wire.hpp
+index cce8cbe..3cc61ca 100644
+--- a/include/community_wire.hpp
++++ b/include/community_wire.hpp
+@@ -19,7 +19,7 @@ inline bool rpc(const std::string& name){
+ #ifdef RV_R6_EXPERIMENTAL_LIVE
+     return name=="rv218_join"||name=="rv218_my_status"||name=="rv218_r6_access"||
+            name=="rv218_test_count"||name=="rv218_test_heartbeat"||name=="rv218_test_status"||
+-           name=="rv218_test_feed"||name=="rv218_test_send"||name=="rv218_test_block"||name=="rv218_test_report";
++           name=="rv218_test_feed"||name=="rv218_profile_publish"||name=="rv218_profile_feed"||name=="rv218_test_send"||name=="rv218_test_block"||name=="rv218_test_report";
+ #else
+     return name=="rv218_test_count"||name=="rv218_test_heartbeat"||name=="rv218_test_status"||
+            name=="rv218_test_feed"||name=="rv218_test_contacts"||
+diff --git a/src/eclipse_community_closed_ui.inc b/src/eclipse_community_closed_ui.inc
+index eade075..691cbdf 100644
+--- a/src/eclipse_community_closed_ui.inc
++++ b/src/eclipse_community_closed_ui.inc
+@@ -11,6 +11,7 @@
+         return online::fetchR6Community(r,c);
+     },true};
+     community::WorldChatSendLimit ecWorldSendLimit{2000000ULL};
++    bool ecShareCommunityStats=false; // explicit per-sign-in choice
+     community::r6::Result ecR6Result=community::r6::Result::Error;
+ #else
+     community::offline_fixture::Mock ecOfflineMock;
+@@ -42,7 +43,7 @@
+         else if(method=="rv218_join")ecR6Stage.store(EcR6Stage::Join);
+         else if(method=="rv218_my_status")ecR6Stage.store(EcR6Stage::Approval);
+         else if(method=="rv218_test_status")ecR6Stage.store(EcR6Stage::Status);
+-        else if(method=="rv218_test_feed")ecR6Stage.store(EcR6Stage::Feed);
++        else if(method=="rv218_profile_publish"||method=="rv218_profile_feed"||method=="rv218_test_feed")ecR6Stage.store(EcR6Stage::Feed);
+     }
+     std::string ecR6StageLabel() const {
+         switch(ecR6Stage.load()){
+@@ -203,6 +204,9 @@
+     };
+     void ecLiveStop(bool wait=true,bool preserveReentry=false){
+         if(!preserveReentry)ecLiveReentry.clear();
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        ecShareCommunityStats=false;
++#endif
+         ecLiveCancelled.store(true);ecLive.end();
+         ecLiveClearLocalIntent();
+         ecLiveProfile.clear();ecLiveRecovering=false;ecLiveOpenPending=false;
+@@ -234,12 +238,14 @@
+         }
+         // Consent is explicit, before any credential entry or network request.
+         // Never send the local profile name, local password or game data.
++        bool shareStats=false;
+         {
+             bool accepted=false;
+-            auto consent=textEntry(el("Type AGREE to accept the community rules",
+-                "AGREE eingeben, um die Regeln zu akzeptieren",
+-                "Escribe AGREE para aceptar las normas"),"",5,false,&accepted,true);
+-            if(!accepted||consent!="AGREE")return;
++            auto consent=textEntry(el("AGREE: rules/private stats | SHARE: rules/public stats",
++                "AGREE: Regeln/private XP | SHARE: Regeln/öffentliche XP",
++                "AGREE: normas/XP privado | SHARE: normas/XP público"),"",5,false,&accepted,true);
++            if(!accepted||(consent!="AGREE"&&consent!="SHARE"))return;
++            shareStats=consent=="SHARE";
+         }
+         bool accepted=false;
+         auto name=textEntry(el("Community username (3-20 characters)","Community-Name (3-20 Zeichen)","Usuario comunitario (3-20 caracteres)"),"",20,false,&accepted);
+@@ -256,7 +262,7 @@
+             if(!same){ecLiveNotice=el("Passwords did not match","Passwörter stimmen nicht überein","Las contraseñas no coinciden");return;}
+         }
+         if(!profileStore.active()||screen!=Screen::EclipseCommunity||ecCommunityPage!=1)return;
+-        ecLiveStop();ecLiveProfile=profileStore.activeId();ecLiveSigning=ecLiveBusy=true;
++        ecLiveStop();ecShareCommunityStats=shareStats;ecLiveProfile=profileStore.activeId();ecLiveSigning=ecLiveBusy=true;
+         ecLiveCancelled.store(false);ecLiveDone.store(false);ecLiveGrantOK=false;
+         ecR6Result=community::r6::Result::Error;
+         ecR6Stage.store(EcR6Stage::Starting);ecR6CheckStarted=sceKernelGetProcessTimeWide();
+@@ -322,6 +328,16 @@
+         if(action==CommunityAction::Block)ecLiveClearDraft();
+         std::string err;
+         CommunityRuntime::Command command{action,value,share,message,seen};
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        if(action==CommunityAction::World||action==CommunityAction::ResumeWorld){
++            const auto* p=profileStore.active();
++            if(p){
++                command.profile.portrait=std::clamp(ecPortraitMatch(p->id),0,39);
++                command.profile.frame=std::clamp(ecPrefs(p->id).frame,0,10);
++                if(ecShareCommunityStats)command.profile.xp=int(progression::evaluate(progression::summarize(*p)).xp);
++            }
++        }
++#endif
+         if(!ecLiveWorker.start([this,gen=snap.generation,epoch=snap.modeEpoch,command,lease=ecLiveLease]{
+             // A queued operation may begin after the lease expires. Do not send it.
+             if(lease.active(sceKernelGetProcessTimeWide()))ecLive.execute(gen,command,epoch);
+@@ -610,7 +626,7 @@
+         text(220,190,el("EXPERIMENTAL • Not certified secure","EXPERIMENTELL • Nicht sicherheitszertifiziert","EXPERIMENTAL • Seguridad no certificada"),16,ecFocus(),700);
+         const auto hint=(ecLiveSigning||ecLiveResuming)?ecR6StageLabel():ecLiveParked?el("Checking server access...","Server-Zugriff wird geprüft...","Comprobando acceso..."):
+             ecLiveStopping?el("Closing connection...","Verbindung wird geschlossen...","Cerrando conexión..."):
+-            ecLiveNotice.empty()?el("Optional World Chat account. Local saves, XP and progress stay on your Vita. New accounts require administrator approval.","Freiwilliges Weltchat-Konto. Spielstände, XP und Fortschritt bleiben auf deiner Vita. Neue Konten benötigen Admin-Freigabe.","Cuenta opcional para el chat global. Partidas, XP y progreso quedan en tu Vita. Las cuentas nuevas requieren aprobación."):ecLiveNotice;
++            ecLiveNotice.empty()?el("Optional World Chat account. Preset avatar and frame are public. SHARE publishes XP/level until you sign in with AGREE. New accounts need approval.","Freiwilliges Weltchat-Konto. Avatar und Rahmen öffentlich. SHARE zeigt XP/Level bis zur Anmeldung mit AGREE. Neue Konten benötigen Freigabe.","Cuenta de chat opcional. Avatar y marco públicos. SHARE muestra XP/nivel hasta entrar con AGREE. Las cuentas nuevas requieren aprobación."):ecLiveNotice;
+         wrap(220,232,hint,690,16,ink(),3);
+         if(ecLiveSigning||ecLiveResuming){
+             const auto now=sceKernelGetProcessTimeWide();
+@@ -730,6 +746,13 @@
+         if(slot<offset||slot>=offset+visible)return -1;
+         return first+slot-offset;
+     }
++    void ecLivePublicPortrait(const community::Json& row,int x,int y,int size){
++        const int n=std::clamp(row.at("avatar").get<int>(),0,39);
++        auto* portrait=image(ecPortraitPath(eclipse::refinement::characterOf(n),eclipse::refinement::styleOf(n)));
++        fit(portrait?portrait:image(presetAvatarPath(0)),x,y,size,size);
++        if(community::profileFields(row))
++            ecAsset("custom-frame"+std::to_string(row.at("frame").get<int>()),x-3,y-3,size+6,size+6);
++    }
+     void ecLiveDrawChat(){
+         ecLiveClearVisible();
+         if(!ecLiveLease.active(sceKernelGetProcessTimeWide())){ecLiveDrawWaiting();return;}
+@@ -787,7 +810,7 @@
+                 ecCard({190,y,758,84},i==ecLiveRow);
+                 const bool bot=!contacts&&row.value("is_bot",false);
+                 if(bot)ecBotPortrait(205,y+18);
+-                else fit(image(presetAvatarPath(row.at("avatar").get<int>())),202,y+12,52,52);
++                else ecLivePublicPortrait(row,202,y+12,52);
+                 text(260,y+25,row.at("nickname").get<std::string>(),16,ink(),430);
+                 text(770,y+25,bot?el("SYSTEM","SYSTEM","SISTEMA"):row.at("presence").get<std::string>(),12,ecFocus(),160);
+                 if(!contacts)wrap(260,y+46,row.at("body").get<std::string>(),650,13,muted(),2);
+@@ -803,6 +826,9 @@
+ #else
+         std::string chatHint=contacts?el("X Open approved contact","X Kontakt öffnen","X Abrir contacto"):
+             el("X Write test message","X Testnachricht schreiben","X Escribir mensaje de prueba");
++#endif
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        if(ready&&!snap.profileSynced)chatHint=el("Profile sync unavailable • X Write","Profilabgleich nicht verfügbar • X Schreiben","Perfil sin sincronizar • X Escribir");
+ #endif
+         if(newer>0)chatHint=std::to_string(newer)+" "+el("newer messages below","neuere Nachrichten unten","mensajes más recientes abajo");
+         const auto now=sceKernelGetProcessTimeWide();
+@@ -830,12 +856,16 @@
+             const auto card=ecLiveCard.resolve(rows,ecLiveCursorScope(snap),contacts);
+             if(!card.is_null()){
+                 ecCard({310,169,525,251},true);
+-                fit(image(presetAvatarPath(card.at("avatar").get<int>())),334,205,76,76);
++                ecLivePublicPortrait(card,334,205,76);
+                 text(428,209,card.at("nickname").get<std::string>(),22,ink(),380);
+                 const auto status=card.at("presence").get<std::string>();
+                 text(428,248,status=="online"?el("Online","Online","En línea"):
+                     status=="away"?el("Away","Abwesend","Ausente"):el("Offline","Offline","Desconectado"),16,ecFocus(),370);
+-                text(334,300,el("Community profile • last reported status","Community-Profil • letzter Status","Perfil comunitario • último estado"),14,muted(),475);
++                if(card.contains("xp")&&!card.at("xp").is_null()){
++                    const auto xp=card.at("xp").get<int>(),level=card.at("level").get<int>();
++                    text(428,277,el("Level ","Level ","Nivel ")+std::to_string(level)+"   •   "+std::to_string(xp)+" XP",16,ink(),370);
++                    text(334,312,el("Player-shared progress • last reported status","Geteilter Fortschritt • letzter Status","Progreso compartido • último estado"),12,muted(),475);
++                }else text(334,300,el("XP and level not shared • last reported status","XP und Level privat • letzter Status","XP y nivel privados • último estado"),14,muted(),475);
+                 ecLabel({334,334,477,34},el("World Chat only • no private messages","Nur Weltchat • keine privaten Nachrichten","Solo chat global • sin mensajes privados"),false,14);
+                 ecLabel({334,375,477,32},el("O Close profile","O Profil schließen","O Cerrar perfil"),false,14);
+             }
+diff --git a/supabase/rv218_public_profiles.sql b/supabase/rv218_public_profiles.sql
+new file mode 100644
+index 0000000..bbd1a03
+--- /dev/null
++++ b/supabase/rv218_public_profiles.sql
+@@ -0,0 +1,65 @@
++-- RetroVault 2.18: additive public chat profiles. Run in Supabase SQL Editor
++-- as the project owner. Existing chat and approval functions stay unchanged.
++-- No personal photographs, local names, saves or play history are uploaded.
++BEGIN;
++CREATE TABLE IF NOT EXISTS rv218_community.public_profiles (
++ member_id uuid PRIMARY KEY REFERENCES rv218_community.members(member_id) ON DELETE CASCADE,
++ portrait smallint NOT NULL CHECK (portrait BETWEEN 0 AND 39),
++ frame smallint NOT NULL CHECK (frame BETWEEN 0 AND 10),
++ xp integer CHECK (xp BETWEEN 0 AND 1000000)
++);
++ALTER TABLE rv218_community.public_profiles ENABLE ROW LEVEL SECURITY;
++REVOKE ALL ON TABLE rv218_community.public_profiles FROM PUBLIC, anon, authenticated;
++
++CREATE OR REPLACE FUNCTION public.rv218_profile_publish(avatar_in integer, frame_in integer, xp_in integer)
++RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$
++DECLARE mid uuid;
++BEGIN
++ mid:=rv218_community.checked_member();
++ IF avatar_in IS NULL OR avatar_in NOT BETWEEN 0 AND 39
++    OR frame_in IS NULL OR frame_in NOT BETWEEN 0 AND 10
++    OR (xp_in IS NOT NULL AND xp_in NOT BETWEEN 0 AND 1000000)
++ THEN RAISE EXCEPTION 'invalid profile' USING errcode='22023'; END IF;
++ -- Serialize with membership changes; checked_member is still authoritative.
++ PERFORM 1 FROM rv218_community.members m
++  WHERE m.member_id=mid AND m.auth_id=auth.uid() AND m.approved AND NOT m.suspended
++  FOR UPDATE;
++ IF NOT FOUND THEN RAISE EXCEPTION 'community unavailable' USING errcode='42501'; END IF;
++ -- Keep the original API usable by old clients expecting only base portraits.
++ UPDATE rv218_community.members SET avatar=CASE WHEN avatar_in<10 THEN avatar_in
++   ELSE (avatar_in-10)/3 END WHERE member_id=mid;
++ INSERT INTO rv218_community.public_profiles(member_id,portrait,frame,xp)
++ VALUES(mid,avatar_in,frame_in,xp_in)
++ ON CONFLICT(member_id) DO UPDATE SET portrait=excluded.portrait,frame=excluded.frame,xp=excluded.xp;
++ RETURN true;
++END;
++$$;
++
++CREATE OR REPLACE FUNCTION public.rv218_profile_feed(peer_in uuid DEFAULT NULL, before_in bigint DEFAULT NULL)
++RETURNS TABLE(message_id bigint,sender_id uuid,nickname text,avatar smallint,presence text,
++ body text,sent_at timestamp with time zone,is_bot boolean,frame smallint,xp integer,level integer)
++LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
++AS $$
++BEGIN
++ PERFORM rv218_community.checked_member();
++ IF peer_in IS NOT NULL THEN RAISE EXCEPTION 'private messages disabled' USING errcode='42501'; END IF;
++ -- Do not rebuild the moderation, block, suspension or presence filters:
++ -- enrich only rows authorized by the existing World Chat feed.
++ RETURN QUERY SELECT f.message_id,f.sender_id,f.nickname,
++  CASE WHEN f.is_bot THEN NULL::smallint ELSE coalesce(p.portrait,f.avatar) END,
++  f.presence,f.body,f.sent_at,f.is_bot,
++  CASE WHEN f.is_bot THEN NULL::smallint ELSE coalesce(p.frame,0::smallint) END,
++  CASE WHEN f.is_bot THEN NULL::integer ELSE p.xp END,
++  CASE WHEN f.is_bot OR p.xp IS NULL THEN NULL::integer ELSE 1+p.xp/50 END
++ FROM public.rv218_test_feed(NULL::uuid,before_in) f
++ LEFT JOIN rv218_community.public_profiles p ON NOT f.is_bot AND p.member_id=f.sender_id
++ ORDER BY f.message_id DESC;
++END;
++$$;
++REVOKE ALL ON FUNCTION public.rv218_profile_publish(integer,integer,integer) FROM PUBLIC, anon, authenticated;
++REVOKE ALL ON FUNCTION public.rv218_profile_feed(uuid,bigint) FROM PUBLIC, anon, authenticated;
++GRANT EXECUTE ON FUNCTION public.rv218_profile_publish(integer,integer,integer) TO authenticated;
++GRANT EXECUTE ON FUNCTION public.rv218_profile_feed(uuid,bigint) TO authenticated;
++NOTIFY pgrst, 'reload schema';
++COMMIT;
+diff --git a/tests/community_public_profiles_test.cpp b/tests/community_public_profiles_test.cpp
+new file mode 100644
+index 0000000..33943d6
+--- /dev/null
++++ b/tests/community_public_profiles_test.cpp
+@@ -0,0 +1,37 @@
++#include "community_player_card.hpp"
++#include "community_wire.hpp"
++#include <cassert>
++#include <iostream>
++using namespace rv::community;
++int main(){
++ const std::string id1="11111111-1111-4111-8111-111111111111";
++ std::string route; Json args, response; int calls=0;
++ Client c([&](const std::string& n,const Json& p){++calls;route=n;args=p;return response;},true);
++ Json legacy={{"message_id",1},{"sender_id",id1},{"nickname","Tester"},
++ {"avatar",2},{"presence","online"},{"body","Hello"},{"sent_at","2026-12-19T00:00:00Z"},{"is_bot",false}};
++ response=Json::array({legacy});assert(c.feed()==response&&route=="rv218_test_feed");
++ response=true;assert(c.publishProfile({39,10,245}));
++ assert(c.profileSynced()&&route=="rv218_profile_publish"&&args.size()==3&&args["avatar_in"]==39&&args["xp_in"]==245);
++ Json row=legacy;row["avatar"]=39;row["frame"]=10;row["xp"]=245;row["level"]=5;
++ response=Json::array({row});assert(c.feed()==response&&route=="rv218_profile_feed");
++ PlayerCard card;assert(card.open(row,"scope",false));
++ auto resolved=card.resolve(response,"scope",false);
++ assert(resolved["avatar"]==39&&resolved["frame"]==10&&resolved["xp"]==245&&resolved["level"]==5&&resolved["presence"]=="online");
++ response[0]["level"]=6;assert(c.feed().is_null());
++ response=Json::array({row});response[0]["frame"]=11;assert(c.feed().is_null());
++ response=Json::array({row});response[0]["xp"]=-1;assert(c.feed().is_null());
++ response=Json::array({row});response[0]["email"]="unexpected";assert(c.feed().is_null());
++ response=Json::array({row});response[0]["xp"]=nullptr;response[0]["level"]=nullptr;
++ assert(c.feed()==response);assert(card.resolve(response,"scope",false)["xp"].is_null());
++ Json bot=legacy;bot["sender_id"]=nullptr;bot["avatar"]=nullptr;bot["nickname"]="RetroVault Bot";bot["presence"]="system";bot["is_bot"]=true;bot["frame"]=nullptr;bot["xp"]=nullptr;bot["level"]=nullptr;
++ response=Json::array({bot});assert(c.feed()==response);assert(!card.open(bot,"scope",false));
++ response[0]["xp"]=10;assert(c.feed().is_null());
++ response=true;assert(c.publishProfile({0,0,-1}));assert(args["xp_in"].is_null());
++ const int old=calls;assert(!c.publishProfile({40,0,0})&&calls==old);
++ response=nullptr;assert(!c.publishProfile({2,1,-1}));assert(!c.profileSynced());
++ response=Json::array({legacy});assert(c.feed()==response&&route=="rv218_test_feed");
++ assert(c.feed(id1).is_null());
++ assert(wire::rpc("rv218_profile_publish")&&wire::rpc("rv218_profile_feed"));
++ assert(!wire::rpc("rv218_profile_admin"));
++ std::cout<<"Public profile: portrait styles, frames, private stats, strict feed validation and legacy fallback passed\n";
++}

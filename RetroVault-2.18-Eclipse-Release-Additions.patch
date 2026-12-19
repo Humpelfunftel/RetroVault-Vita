@@ -1,0 +1,362 @@
+diff --git a/include/a8_progress.hpp b/include/a8_progress.hpp
+index 1e77773..35c20b6 100644
+--- a/include/a8_progress.hpp
++++ b/include/a8_progress.hpp
+@@ -23,11 +23,11 @@ inline Summary summarize(const profiles::Profile& p){
+  }
+  return s;
+ }
+-enum class Metric { Games, Sessions, Systems };
+-struct Definition {const char* id;std::array<const char*,3> name;Metric metric;uint64_t goal;unsigned xp;};
++enum class Metric { Games, Sessions, Systems, Console };
++struct Definition {const char* id;std::array<const char*,3> name;Metric metric;uint64_t goal;unsigned xp;int system=-1;};
+ // Stable IDs for a future migration. Rewards are informational only; no online
+ // sync, consumable currency, streak deadlines or claim operation.
+-inline constexpr std::array<Definition,8> Definitions{{
++inline constexpr std::array<Definition,24> Definitions{{
+  {"first_game",{{"First adventure","Erstes Abenteuer","Primera aventura"}},Metric::Games,1,10},
+  {"five_games",{{"Curious player","Neugieriger Spieler","Jugador curioso"}},Metric::Games,5,20},
+  {"ten_games",{{"Retro explorer","Retro-Entdecker","Explorador retro"}},Metric::Games,10,30},
+@@ -35,9 +35,26 @@ inline constexpr std::array<Definition,8> Definitions{{
+  {"two_systems",{{"Across generations","Generationenwechsel","Entre generaciones"}},Metric::Systems,2,15},
+  {"five_systems",{{"Console explorer","Konsolen-Entdecker","Explorador de consolas"}},Metric::Systems,5,35},
+  {"all_systems",{{"Retro passport","Retro-Reisepass","Pasaporte retro"}},Metric::Systems,Systems.size(),75},
+- {"return_visit",{{"Welcome back","Willkommen zurück","Bienvenido de nuevo"}},Metric::Sessions,2,10}
++ {"return_visit",{{"Welcome back","Willkommen zurück","Bienvenido de nuevo"}},Metric::Sessions,2,10},
++ {"fifteen_games",{{"Curated collection","Kleine Sammlung","Colección selecta"}},Metric::Games,15,35},
++ {"fifty_games",{{"Retro collector","Retro-Sammler","Coleccionista retro"}},Metric::Games,50,65},
++ {"hundred_games",{{"Vault curator","Vault-Kurator","Curador de la bóveda"}},Metric::Games,100,100},
++ {"three_systems",{{"Three worlds","Drei Welten","Tres mundos"}},Metric::Systems,3,20},
++ {"seven_systems",{{"Multiverse explorer","Multiversum-Entdecker","Explorador multiverso"}},Metric::Systems,7,45},
++ {"nes_debut",{{"NES debut","NES-Debüt","Debut en NES"}},Metric::Console,1,10,0},
++ {"snes_debut",{{"SNES debut","SNES-Debüt","Debut en SNES"}},Metric::Console,1,10,1},
++ {"gb_debut",{{"Game Boy debut","Game Boy-Debüt","Debut en Game Boy"}},Metric::Console,1,10,2},
++ {"gbc_debut",{{"Game Boy Color debut","Game Boy Color-Debüt","Debut en Game Boy Color"}},Metric::Console,1,10,3},
++ {"gba_debut",{{"Game Boy Advance debut","Game Boy Advance-Debüt","Debut en Game Boy Advance"}},Metric::Console,1,10,4},
++ {"nds_debut",{{"Nintendo DS debut","Nintendo DS-Debüt","Debut en Nintendo DS"}},Metric::Console,1,10,5},
++ {"sms_debut",{{"Master System debut","Master System-Debüt","Debut en Master System"}},Metric::Console,1,10,6},
++ {"gg_debut",{{"Game Gear debut","Game Gear-Debüt","Debut en Game Gear"}},Metric::Console,1,10,7},
++ {"md_debut",{{"Mega Drive debut","Mega Drive-Debüt","Debut en Mega Drive"}},Metric::Console,1,10,8},
++ {"ngp_debut",{{"Neo Geo Pocket debut","Neo Geo Pocket-Debüt","Debut en Neo Geo Pocket"}},Metric::Console,1,10,9},
++ {"ngpc_debut",{{"Neo Geo Pocket Color debut","Neo Geo Pocket Color-Debüt","Debut en Neo Geo Pocket Color"}},Metric::Console,1,10,10}
+ }};
+-inline uint64_t progress(const Summary& s,const Definition& d){return d.metric==Metric::Games?s.games:d.metric==Metric::Systems?s.systems:s.sessions;}
++inline uint64_t progress(const Summary& s,const Definition& d){return d.metric==Metric::Games?s.games:d.metric==Metric::Systems?s.systems:d.metric==Metric::Console?(d.system>=0&&size_t(d.system)<s.bySystem.size()?s.bySystem[size_t(d.system)]:0):s.sessions;}
++inline uint32_t unlockMask(const Summary& s){uint32_t m=0;for(size_t i=0;i<Definitions.size();++i)if(progress(s,Definitions[i])>=Definitions[i].goal)m|=uint32_t(1)<<i;return m;}
+ struct Result {unsigned unlocked=0,xp=0,level=1;};
+ inline Result evaluate(const Summary& s){Result r;for(const auto& d:Definitions)if(progress(s,d)>=d.goal){++r.unlocked;r.xp+=d.xp;}r.level=1+r.xp/50;return r;}
+ }} // namespace rv::progression
+diff --git a/include/eclipse_alive.hpp b/include/eclipse_alive.hpp
+index eebbb8a..fd63b36 100644
+--- a/include/eclipse_alive.hpp
++++ b/include/eclipse_alive.hpp
+@@ -8,7 +8,7 @@ namespace rv { namespace alive {
+ inline std::array<unsigned char,13> encode(customization::Prefs p){return {{'R',2,(unsigned char)p.banner,(unsigned char)p.frame,(unsigned char)p.animation,(unsigned char)p.mode,(unsigned char)p.track,(unsigned char)p.sidebar,(unsigned char)p.home,(unsigned char)p.sidebarAnimation,(unsigned char)p.awardMask,(unsigned char)p.award,(unsigned char)p.observed}};}
+ inline customization::Prefs decode(const unsigned char* b,size_t n){
+  if(n==7){std::array<unsigned char,7> old{};std::copy_n(b,7,old.begin());return customization::decode(old);}
+- if(n!=13||b[0]!='R'||b[1]!=2)return {};
++ if(n!=13||b[0]!='R'||b[1]!=2||b[7]>=6)return {};
+  customization::Prefs p{b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12]};return customization::valid(p)?p:customization::Prefs{};
+ }
+ inline std::array<unsigned char,28> encodeV3(customization::Prefs p){std::array<unsigned char,28> b{};auto old=rv::alive::encode(p);std::copy(old.begin(),old.end(),b.begin());b[1]=3;for(int i=0;i<10;++i)b[13+i]=p.outfits[i];b[23]=p.season;b[24]=p.snow;b[25]=p.piles;b[26]=p.lights;b[27]=p.interactions;return b;}
+@@ -24,9 +24,30 @@ inline customization::Prefs decodeV4(const unsigned char* b,size_t n){
+  auto p=decodeV3(old.data(),old.size());if(encodeV3(p)!=old)return {};
+  p.position=b[28];if(p.sidebar==2)p.sidebar=0;return customization::valid(p)?p:customization::Prefs{};
+ }
+-inline constexpr std::array<int,5> Showcases{{0,1,3,4,5}};
++// v5 expands sidebar and trophy metadata while preserving every old cosmetic field.
++inline std::array<unsigned char,35> encodeV5(customization::Prefs p){
++ std::array<unsigned char,35> b{};auto legacy=p;legacy.sidebar=p.sidebar>=6?0:p.sidebar;auto old=encodeV4(legacy);
++ std::copy(old.begin(),old.end(),b.begin());b[1]=5;b[29]=p.sidebar;
++ for(int i=0;i<3;++i)b[30+i]=static_cast<unsigned char>(p.expandedAwardMask>>(i*8));
++ b[33]=p.expandedAward;b[34]=p.expandedObserved;return b;
++}
++inline customization::Prefs decodeV5(const unsigned char* b,size_t n){
++ if(n!=35)return decodeV4(b,n);
++ if(b[0]!='R'||b[1]!=5||b[29]==2||b[29]>=9||b[33]>24||b[34]>1)return {};
++ std::array<unsigned char,29> old{};std::copy_n(b,29,old.begin());old[1]=4;
++ auto p=decodeV4(old.data(),old.size());if(encodeV4(p)!=old)return {};
++ if(p.sidebar!=(b[29]>=6?0:b[29]))return {};
++ p.sidebar=b[29];p.expandedAwardMask=uint32_t(b[30])|(uint32_t(b[31])<<8)|(uint32_t(b[32])<<16);
++ p.expandedAward=b[33];p.expandedObserved=b[34];return customization::valid(p)?p:customization::Prefs{};
++}
++inline constexpr std::array<int,8> Showcases{{0,1,3,4,5,6,7,8}};
+ inline int showcaseChoice(int sidebar){auto at=std::find(Showcases.begin(),Showcases.end(),sidebar);return at==Showcases.end()?0:int(at-Showcases.begin());}
+-inline int showcaseValue(int choice){return Showcases[size_t(std::clamp(choice,0,4))];}
++inline int showcaseValue(int choice){return Showcases[size_t(std::clamp(choice,0,int(Showcases.size())-1))];}
++inline int expandedLatest(uint32_t oldMask,uint32_t mask,int previous,bool observed){
++ if(!observed)return previous>=0&&previous<24&&(mask&(uint32_t(1)<<previous))?previous:24;
++ const auto added=mask&~oldMask;for(int i=23;i>=0;--i)if(added&(uint32_t(1)<<i))return i;
++ return previous>=0&&previous<24&&(mask&(uint32_t(1)<<previous))?previous:24;
++}
+ inline int effectiveSidebar(customization::Prefs p){return p.position==1?2:(p.sidebar==2?0:p.sidebar);}
+ inline bool christmas(customization::Prefs p,int month){return p.season==1||(p.season==2&&month==12);}
+ inline int outfit(customization::Prefs p,int avatar){return avatar>=0&&avatar<10?p.outfits[avatar]:0;}
+diff --git a/include/eclipse_custom.hpp b/include/eclipse_custom.hpp
+index b28b3a4..18867f0 100644
+--- a/include/eclipse_custom.hpp
++++ b/include/eclipse_custom.hpp
+@@ -4,9 +4,9 @@
+ #include <cstdint>
+ #include <cmath>
+ namespace rv { namespace customization {
+-struct Prefs {int banner=0, frame=0, animation=1, mode=0, track=0; int sidebar=0, home=10, sidebarAnimation=1, awardMask=0, award=8, observed=0; std::array<int,10> outfits{}; int season=0, snow=1, piles=1, lights=1, interactions=1; int position=0;};
++struct Prefs {int banner=0, frame=0, animation=1, mode=0, track=0; int sidebar=0, home=10, sidebarAnimation=1, awardMask=0, award=8, observed=0; std::array<int,10> outfits{}; int season=0, snow=1, piles=1, lights=1, interactions=1; int position=0;uint32_t expandedAwardMask=0;int expandedAward=24,expandedObserved=0;};
+ // 0 original (honor global music setting), 1 avatar, 2 custom, 3 muted.
+-inline bool valid(Prefs p){return p.banner>=0&&p.banner<=40&&p.frame>=0&&p.frame<=10&&(p.animation==0||p.animation==1)&&p.mode>=0&&p.mode<4&&p.track>=0&&p.track<=10&&p.sidebar>=0&&p.sidebar<6&&p.home>=0&&p.home<=10&&(p.sidebarAnimation==0||p.sidebarAnimation==1)&&p.awardMask>=0&&p.awardMask<=255&&p.award>=0&&p.award<=8&&(p.observed==0||p.observed==1)&&p.season>=0&&p.season<=2&&(p.snow==0||p.snow==1)&&(p.piles==0||p.piles==1)&&(p.lights==0||p.lights==1)&&(p.interactions==0||p.interactions==1)&&(p.position==0||p.position==1)&&std::all_of(p.outfits.begin(),p.outfits.end(),[](int o){return o>=0&&o<4;});}
++inline bool valid(Prefs p){return p.banner>=0&&p.banner<=40&&p.frame>=0&&p.frame<=10&&(p.animation==0||p.animation==1)&&p.mode>=0&&p.mode<4&&p.track>=0&&p.track<=10&&p.sidebar>=0&&p.sidebar<9&&p.home>=0&&p.home<=10&&(p.sidebarAnimation==0||p.sidebarAnimation==1)&&p.awardMask>=0&&p.awardMask<=255&&p.award>=0&&p.award<=8&&(p.observed==0||p.observed==1)&&p.season>=0&&p.season<=2&&(p.snow==0||p.snow==1)&&(p.piles==0||p.piles==1)&&(p.lights==0||p.lights==1)&&(p.interactions==0||p.interactions==1)&&(p.position==0||p.position==1)&&p.expandedAwardMask<=0xffffffu&&p.expandedAward>=0&&p.expandedAward<=24&&(p.expandedObserved==0||p.expandedObserved==1)&&std::all_of(p.outfits.begin(),p.outfits.end(),[](int o){return o>=0&&o<4;});}
+ inline std::array<unsigned char,7> encode(Prefs p){return {{'R',1,(unsigned char)p.banner,(unsigned char)p.frame,(unsigned char)p.animation,(unsigned char)p.mode,(unsigned char)p.track}};}
+ inline Prefs decode(const std::array<unsigned char,7>& b){Prefs p{b[2],b[3],b[4],b[5],b[6]};return b[0]=='R'&&b[1]==1&&valid(p)?p:Prefs{};}
+ inline int musicTrack(Prefs p,int avatar,int original){return p.mode==1&&avatar>=0&&avatar<10?2+avatar:p.mode==2?2+p.track:std::clamp(original,0,1);}
+diff --git a/src/eclipse_alive_ui.inc b/src/eclipse_alive_ui.inc
+index 990c714..9e60ebb 100644
+--- a/src/eclipse_alive_ui.inc
++++ b/src/eclipse_alive_ui.inc
+@@ -1,7 +1,7 @@
+     // Sidebar dioramas: one scene, a bounded actor and a small set of
+     // separately rendered reactive particles. No large video textures.
+     std::string ecShowcaseLabel(int i)const{
+-        switch(i){case 1:return el("Retro Room","Retro-Zimmer","Sala retro");case 2:return el("Companion's Home","Begleiter-Zuhause","Hogar del compañero");case 3:return el("Trophy Showcase","Trophäenvitrine","Vitrina de trofeos");case 4:return el("Now Playing","Aktuelle Musik","Reproduciendo");case 5:return el("Living Landscapes","Lebendige Landschaften","Paisajes vivos");default:return el("Classic","Klassisch","Clásico");}
++        switch(i){case 1:return el("Retro Room","Retro-Zimmer","Sala retro");case 2:return el("Companion's Home","Begleiter-Zuhause","Hogar del compañero");case 3:return el("Trophy Room","Trophäenzimmer","Sala de trofeos");case 4:return el("Now Playing","Aktuelle Musik","Reproduciendo");case 5:return el("Eclipse Window","Eclipse-Fenster","Ventana Eclipse");case 6:return el("Digital Clock","Digitaluhr","Reloj digital");case 7:return el("Fireplace","Kamin","Chimenea");case 8:return "RetroBot";default:return el("Classic","Klassisch","Clásico");}
+     }
+     std::string ecHomeLabel(int i)const{
+         static constexpr const char* names[10][3]={{"Royal Castle","Königsburg","Castillo real"},{"Magical Library","Zauberbibliothek","Biblioteca mágica"},{"Cyber Laboratory","Cyberlabor","Laboratorio ciber"},{"Haunted Mansion","Geistervilla","Mansión encantada"},{"Forest Camp","Waldlager","Campamento forestal"},{"Hidden Temple","Verborgener Tempel","Templo oculto"},{"Retro Arcade","Retro-Spielhalle","Arcade retro"},{"Cozy Cottage","Gemütliches Haus","Casa acogedora"},{"Ancient Crypt","Alte Krypta","Cripta antigua"},{"Cosmic Observatory","Sternwarte","Observatorio cósmico"}};
+@@ -11,11 +11,61 @@
+     uint64_t ecAwardPollAt=0;
+     void ecPollAwards(uint64_t now){if(!eclipseNative()||now<ecAwardPollAt)return;ecAwardPollAt=now+1000000;const auto* p=profileStore.active();if(p&&!updateBusy()&&!onlineBusy()&&!transferSession&&workPurpose==WorkPurpose::None)ecTrackAwards(p->id,progression::summarize(*p));}
+     void ecTrackAwards(const std::string& id,const progression::Summary& sum){
+-        int mask=0;for(size_t i=0;i<progression::Definitions.size();++i){const auto& d=progression::Definitions[i];if(progression::progress(sum,d)>=d.goal)mask|=1<<i;}
+-        auto p=ecPrefs(id);if(p.observed&&p.awardMask==mask)return;
+-        const int signature=mask+(p.observed?256:0);auto it=ecAwardAttempt.find(id);if(it!=ecAwardAttempt.end()&&it->second==signature)return;ecAwardAttempt[id]=signature;
+-        // Pre-existing history has no unlock chronology; don't fabricate it.
+-        p.award=alive::latestAward(p.awardMask,mask,p.award,p.observed);p.awardMask=mask;p.observed=1;ecSavePrefs(p,false);
++        const auto mask=progression::unlockMask(sum);auto p=ecPrefs(id);
++        if(p.expandedObserved&&p.expandedAwardMask==mask)return;
++        const int signature=int(mask)+(p.expandedObserved?0x1000000:0);
++        auto it=ecAwardAttempt.find(id);if(it!=ecAwardAttempt.end()&&it->second==signature)return;ecAwardAttempt[id]=signature;
++        // During migration, preserve the old known latest trophy; historical
++        // new milestones unlock silently rather than inventing unlock dates.
++        const int previous=p.expandedObserved?p.expandedAward:(p.observed&&p.award<8?p.award:24);
++        p.expandedAward=alive::expandedLatest(p.expandedAwardMask,mask,previous,p.expandedObserved);
++        p.expandedAwardMask=mask;p.expandedObserved=1;
++        p.award=alive::latestAward(p.awardMask,int(mask&255u),p.award,p.observed);p.awardMask=int(mask&255u);p.observed=1;
++        ecSavePrefs(p,false);
++    }
++    void ecAwardArt(int n,int x,int y,int w,int h){
++        if(n<0||size_t(n)>=progression::Definitions.size())return;
++        if(n<8)ecAsset("award"+std::to_string(n),x,y,w,h);
++        else {const auto& d=progression::Definitions[size_t(n)];
++            ecAsset(d.metric==progression::Metric::Console?"hardware"+std::to_string(d.system):"trophy",x+2,y+2,w-4,h-4);}
++    }
++    // Pixel-sized native shapes, scaled to previews and the 176x81 sidebar.
++    // These have no textures, network, audio, or independent animation worker.
++    void ecCornerScene(int kind,int x,int y,int w,int h,uint64_t ms,bool motion){
++        if(w<32||h<20||!rvPoolRoom(18000))return;
++        auto rect=[&](int a,int b,int c,int d,unsigned col){vita2d_draw_rectangle(x+a*w/176,y+b*h/81,std::max(1,c*w/176),std::max(1,d*h/81),col);};
++        rect(0,0,176,81,color(20,14,34));rect(1,1,174,79,color(53,34,81));rect(3,3,170,75,color(20,19,37));
++        if(kind==6){
++            rect(10,8,156,65,color(9,12,25));rect(14,12,148,1,color(117,67,179));rect(14,68,148,1,color(117,67,179));
++            const int fontSize=std::max(12,std::min(32,h*42/100));const int tx=x+std::max(3,(w-int(textWidth(localClock,size(fontSize))))/2);
++            text(tx,y+h*61/81,localClock,fontSize,color(206,139,255),w-(tx-x)-3);
++            text(x+w*12/176,y+h*25/81,el("LOCAL TIME","ORTSZEIT","HORA LOCAL"),9,color(159,144,191),w-10);
++            rect(16,60,144,1,color(72,46,105));return;
++        }
++        if(kind==7){
++            rect(3,3,170,53,color(46,27,42));rect(3,56,170,22,color(64,34,39));
++            for(int row=0;row<4;++row)for(int col=0;col<7;++col){
++                int bx=5+col*24+(row%2)*5;if(bx+19<173)rect(bx,6+row*12,19,9,color(76+row*4,42,52));
++            }
++            rect(42,14,92,9,color(110,66,55));rect(36,23,104,5,color(158,94,58));
++            rect(46,28,84,38,color(107,62,54));rect(58,32,60,34,color(20,12,23));
++            rect(52,65,72,5,color(162,100,65));rect(63,60,50,5,color(103,46,32));
++            for(int i=0;i<5;++i){int bh=12+(motion?int((ms/(132+i*19)+i*7)%14):i*3);
++                rect(66+i*9,60-bh,9,bh,color(220,65+i*15,32));rect(69+i*9,62-bh/2,5,bh/2,color(255,182+i*10,66));}
++            for(int i=0;i<4;++i){const int yy=29+int((motion?ms/110+i*8:i*8)%25);rect(73+i*8,yy,2,2,color(255,185,83));}
++            rect(12,63,18,8,color(99,60,51));rect(144,63,19,8,color(99,60,51));return;
++        }
++        // RetroBot is a decorative local robot, distinct from the chosen companion.
++        rect(7,8,162,65,color(25,23,52));for(int i=0;i<8;++i)rect(12+i*20,68,11,2,color(92,54,143));
++        const int bob=motion?int(ms/400%3)-1:0;const int by=10+bob;
++        rect(56,by+10,64,33,color(106,86,149));rect(61,by+5,54,33,color(214,197,245));rect(65,by+10,46,22,color(26,24,51));
++        const bool blink=motion&&ms%4600>4400;
++        rect(73,by+16,8,blink?2:8,color(108,235,243));rect(95,by+16,8,blink?2:8,color(108,235,243));
++        rect(84,by+27,8,2,color(197,129,255));rect(85,by,6,5,color(149,109,227));rect(83,by-2,10,3,color(247,166,255));
++        rect(70,by+39,36,17,color(120,88,174));rect(77,by+43,22,6,color(64,35,102));rect(83,by+43,10,5,color(96,229,233));
++        rect(60,by+41,9,10,color(172,144,221));rect(107,by+40-(motion?int(ms/260%5):0),9,10,color(172,144,221));
++        rect(73,by+56,13,5,color(113,81,177));rect(91,by+56,13,5,color(113,81,177));
++        text(x+4,y+h-5,"RetroBot",9,color(220,196,255),w-8);
+     }
+     void ecScene(int h,int avatar,int x,int y,int w,int height,bool motion,customization::Prefs pref){
+         h=std::clamp(h,0,9);if(w<32||height<20)return;
+@@ -58,14 +108,22 @@
+         if(p.sidebar==0){ecAsset("sidebar-art",x,y,w,h);return;}
+         if(p.sidebar==1){ecAsset("alive-retro-room",x,y,w,h);if(motion&&w>=80&&h>=40){int xx=x+w*74/100,yy=y+h*34/100;vita2d_draw_rectangle(xx,yy,3,2,(ms/240%2)?color(104,238,255):color(255,150,240));}return;}
+         if(p.sidebar==2){ecScene(alive::home(p.home,a),eclipse::refinement::homeActor(p.sidebar,a)?a:-1,x,y,w,h,motion,p);return;}
+-        if(p.sidebar==3){ecAsset("alive-trophy-room",x,y,w,h);if(w<80||h<40)return;int n=p.award;const bool latest=n>=0&&n<8&&(p.awardMask&(1<<n));if(!latest){n=-1;for(int i=7;i>=0;--i)if(p.awardMask&(1<<i)){n=i;break;}}
+-            if(n>=0){if(motion&&rvPoolRoom(10000)){const int pulse=2+int(ms/260%3);vita2d_draw_rectangle(x+5,y+5,pulse,2,color(247,205,105));}ecAsset("award"+std::to_string(n),x+4,y+3,h/2,h/2);const auto& d=progression::Definitions[size_t(n)];text(x+h/2+8,y+18,latest?el("Latest trophy","Neuster Erfolg","Último trofeo"):el("Unlocked trophy","Erfolg","Trofeo desbloqueado"),10,ecFocus(),w-h/2-12);text(x+5,y+h-9,el(d.name[0],d.name[1],d.name[2]),10,ink(),w-10);}else text(x+5,y+h-9,el("No trophies yet","Noch keine Erfolge","Aún sin trofeos"),10,ink(),w-10);return;}
++        if(p.sidebar==3){ecAsset("alive-trophy-room",x,y,w,h);if(w<80||h<40)return;
++            uint32_t mask=p.expandedObserved?p.expandedAwardMask:uint32_t(p.awardMask);int n=p.expandedObserved?p.expandedAward:p.award;
++            const bool latest=n>=0&&n<24&&(mask&(uint32_t(1)<<n));if(!latest){n=-1;for(int i=23;i>=0;--i)if(mask&(uint32_t(1)<<i)){n=i;break;}}
++            unsigned count=0;for(int i=0;i<24;++i)count+=(mask>>i)&1u;
++            if(n>=0){if(motion&&rvPoolRoom(10000)){const int pulse=2+int(ms/260%3);vita2d_draw_rectangle(x+5,y+5,pulse,2,color(247,205,105));}ecAwardArt(n,x+4,y+3,h/2,h/2);
++                text(x+h/2+8,y+18,std::to_string(count)+"/24 "+el("trophies","Erfolge","trofeos"),10,color(255,220,130),w-h/2-12);
++                vita2d_draw_rectangle(x+2,y+h-19,w-4,17,color(18,12,31,220));const auto& d=progression::Definitions[size_t(n)];text(x+5,y+h-7,el(d.name[0],d.name[1],d.name[2]),10,ink(),w-10);}
++            else text(x+5,y+h-9,el("No trophies yet","Noch keine Erfolge","Aún sin trofeos"),10,ink(),w-10);return;}
++        if(p.sidebar>=6){ecCornerScene(p.sidebar,x,y,w,h,ms,motion);return;}
+         if(p.sidebar==4){ecAsset("alive-music-room",x,y,w,h);if(w<80||h<40)return;bool playing=customization::musicEnabled(p,lib.settings.music);int track=customization::musicTrack(p,a,lib.settings.musicTrack);text(x+5,y+14,el("Now playing","Aktuelle Musik","Reproduciendo"),10,ink(),w-10);std::string title=playing?(track<2?tr(track?"music_piano":"music_chiptune"):ecCustomLabel(3,track+1)):el("Music off","Musik aus","Sin música");text(x+5,y+h-8,title,10,ink(),w-10);
+             // Decorative, not an amplitude measurement. Never animates while muted.
+             for(int i=0;i<9;++i){int bh=playing?(motion?4+int((ms/90+i*7)%15):7):2;vita2d_draw_rectangle(x+w/3+i*5,y+h-24-bh,3,bh,color(195,114,252));}return;}
+         // Local-clock driven art with small weather particles; no network calls.
+         int hour=localClock.size()>=2&&localClock[0]>='0'&&localClock[0]<='2'&&localClock[1]>='0'&&localClock[1]<='9'?(localClock[0]-'0')*10+localClock[1]-'0':-1;
+         ecAsset(hour>=6&&hour<12?"alive-land-morning":hour>=12&&hour<18?"alive-land-day":hour>=18&&hour<22?"alive-land-evening":"alive-land-night",x,y,w,h);
++        if(ecChristmas(p)){ecSnow(-1,x,y,w,h,p,motion);if(p.lights)ecChristmasLights(x,y+3,w,motion);return;}
+         if(motion&&w>=80&&h>=40&&rvPoolRoom(10000)){for(int i=0;i<8;++i){
+             const int xx=x+4+int((ms/(hour>=12&&hour<18?180:90)+i*29)%std::max(1,w-10)),yy=y+4+int((ms/(hour>=12&&hour<18?65:160)+i*13)%std::max(1,h-12));
+             if(hour>=12&&hour<18)vita2d_draw_line(xx,yy,xx-2,yy+4,color(140,184,235,180)); // rain
+diff --git a/src/eclipse_alpha_ui.inc b/src/eclipse_alpha_ui.inc
+index 29aa8ad..0cf6bca 100644
+--- a/src/eclipse_alpha_ui.inc
++++ b/src/eclipse_alpha_ui.inc
+@@ -313,11 +313,12 @@
+         const auto& sum=ecExpandedProfileSummary;const auto result=progression::evaluate(sum);
+         const std::string title=ecProfilePage==2?el("Achievements","Erfolge","Logros"):ecProfilePage==3?el("Play time","Spielzeit","Tiempo de juego"):el("Games played","Gespielte Titel","Juegos jugados");
+         ecHeader(title);ecSidebar(2);text(190,108,p->name+"  /  "+(ecProfilePage==2?std::to_string(result.unlocked)+" / "+std::to_string(progression::Definitions.size())+"  •  "+std::to_string(result.xp)+" XP":ecProfilePage==3?profileTime(sum.seconds):std::to_string(sum.games)),14,ecFocus(),750);
+-        if(ecProfilePage==2){for(size_t i=0;i<progression::Definitions.size();++i){const auto& d=progression::Definitions[i];const auto n=std::min(d.goal,progression::progress(sum,d));const bool done=n>=d.goal;auto box=eclipse::discovery::profileTile(int(i));ecCard(box);ecAsset("award"+std::to_string(i),box.x+7,box.y+8,70,65);text(box.x+82,box.y+18,el(d.name[0],d.name[1],d.name[2]),15,ink(),box.w-90);const auto goal=std::to_string(d.goal);const std::string reason=d.metric==progression::Metric::Games?el("Play ","Spiele ","Juega ")+goal+el(" distinct game(s)"," verschiedene Spiele"," juegos distintos"):d.metric==progression::Metric::Systems?el("Play on ","Spiele auf ","Juega en ")+goal+el(" different systems"," Konsolen"," consolas distintas"):el("Complete ","Beende ","Completa ")+goal+el(" gaming sessions"," Spielsitzungen"," sesiones de juego");text(box.x+82,box.y+35,reason,11,muted(),box.w-90);text(box.x+82,box.y+51,std::to_string(n)+" / "+goal+"  •  "+std::to_string(d.xp)+" XP",11,ink(),box.w-90);rounded(box.x+82,box.y+57,box.w-95,5,2,ecBorder());if(n)rounded(box.x+82,box.y+57,(box.w-95)*float(n)/float(d.goal),5,2,ecFocus());text(box.x+82,box.y+77,done?el("Unlocked","Freigeschaltet","Desbloqueado"):el("Locked","Gesperrt","Bloqueado"),11,done?color(241,203,104):muted(),box.w-90);}}
++        if(ecProfilePage==2){const size_t first=size_t(ecProfileStatsPage)*8;for(size_t i=first;i<std::min(first+8,progression::Definitions.size());++i){const auto& d=progression::Definitions[i];const auto n=std::min(d.goal,progression::progress(sum,d));const bool done=n>=d.goal;auto box=eclipse::discovery::profileTile(int(i-first));ecCard(box);ecAwardArt(int(i),box.x+7,box.y+8,70,65);text(box.x+82,box.y+18,el(d.name[0],d.name[1],d.name[2]),15,ink(),box.w-90);const auto goal=std::to_string(d.goal);const std::string reason=d.metric==progression::Metric::Console?el("Play a game on this system","Spiele einen Titel auf dieser Konsole","Juega un título en esta consola"):d.metric==progression::Metric::Games?el("Play ","Spiele ","Juega ")+goal+el(" distinct game(s)"," verschiedene Spiele"," juegos distintos"):d.metric==progression::Metric::Systems?el("Play on ","Spiele auf ","Juega en ")+goal+el(" different systems"," Konsolen"," consolas distintas"):el("Complete ","Beende ","Completa ")+goal+el(" gaming sessions"," Spielsitzungen"," sesiones de juego");text(box.x+82,box.y+35,reason,11,muted(),box.w-90);text(box.x+82,box.y+51,std::to_string(n)+" / "+goal+"  •  "+std::to_string(d.xp)+" XP",11,ink(),box.w-90);rounded(box.x+82,box.y+57,box.w-95,5,2,ecBorder());if(n)rounded(box.x+82,box.y+57,(box.w-95)*float(n)/float(d.goal),5,2,ecFocus());text(box.x+82,box.y+77,done?el("Unlocked","Freigeschaltet","Desbloqueado"):el("Locked","Gesperrt","Bloqueado"),11,done?color(241,203,104):muted(),box.w-90);}}
+         else if(ecProfilePage==3&&ecProfileStatsPage==1){text(190,136,el("Most played games","Meistgespielte Spiele","Juegos más jugados"),17,ink(),480);for(size_t i=0;i<ecExpandedTop.size();++i){const auto& e=ecExpandedTop[i];int y=148+int(i)*108;ecCard({190,y,758,99});if(ecExpandedTopIndices[i]<lib.games.size())cover(ecExpandedTopIndices[i],202,y+6,117,87);else ecAsset("nav1",202,y+10,100,75);text(335,y+37,ecExpandedTopNames[i],19,ink(),600);text(335,y+66,profileTime(e.second),16,ecFocus(),600);}if(ecExpandedTop.empty())text(204,186,el("No completed sessions yet","Noch keine abgeschlossenen Sitzungen","Sin sesiones completadas"),17,muted(),700);}
+         else {for(int i=0;i<ConsoleCount;++i){const int x=190+(i%3)*254,y=117+(i/3)*91;ecCard({x,y,244,82});ecAsset("hardware"+std::to_string(i),x+6,y+9,105,64);text(x+113,y+27,ecConsoleTag(i),15,ink(),124);text(x+113,y+51,ecProfilePage==3?profileTime(sum.timeBySystem[size_t(i)]):std::to_string(sum.bySystem[size_t(i)]),14,ecFocus(),124);}}
++        if(ecProfilePage==2){for(int i=0;i<3;++i)ecLabel({726+i*74,78,70,30},std::to_string(i+1)+"/3",ecProfileStatsPage==i,11);}
+         if(ecProfilePage==3){ecLabel({752,78,94,30},el("Consoles","Konsolen","Consolas"),ecProfileStatsPage==0,11);ecLabel({852,78,96,30},el("Games","Spiele","Juegos"),ecProfileStatsPage==1,11);}
+-        ecFooter(ecProfilePage==3?el("O Back    L/R Console / games","O Zurück    L/R Konsolen / Spiele","O Atrás    L/R Consolas / juegos"):el("O Back","O Zurück","O Atrás"));
++        ecFooter(ecProfilePage==2?el("O Back    L/R Trophy pages","O Zurück    L/R Erfolgsseiten","O Atrás    L/R Páginas de trofeos"):ecProfilePage==3?el("O Back    L/R Console / games","O Zurück    L/R Konsolen / Spiele","O Atrás    L/R Consolas / juegos"):el("O Back","O Zurück","O Atrás"));
+     }
+     void ecOpenLocalManagement(){
+         const auto& entries=profileStore.entries();
+@@ -656,7 +657,7 @@
+             return true;
+         }
+         if(screen==Screen::EclipseCommunity&&shoulder){eclipseCommunityTab=0;ecSideFocus=false;return true;}
+-        if(screen==Screen::Profiles&&ecProfilePage){if(pressed&SCE_CTRL_CIRCLE){ecProfilePage=0;if(ecJourneyFromHome)ecOpenHome();return true;}if(ecProfilePage==3&&shoulder)ecProfileStatsPage=1-ecProfileStatsPage;return true;}
++        if(screen==Screen::Profiles&&ecProfilePage){if(pressed&SCE_CTRL_CIRCLE){ecProfilePage=0;if(ecJourneyFromHome)ecOpenHome();return true;}if(ecProfilePage==2&&shoulder)ecProfileStatsPage=(ecProfileStatsPage+shoulder+3)%3;else if(ecProfilePage==3&&shoulder)ecProfileStatsPage=1-ecProfileStatsPage;return true;}
+         if(screen==Screen::Profiles&&shoulder){if(profileRow<int(profileStore.entries().size())){ecProfileTab=eclipse::unified::cycle(ecProfileTab,shoulder,3);ecProfileFocus=eclipse::profile_nav::Tab+ecProfileTab;}return true;}
+         if(screen==Screen::Detail){
+             if(pressed&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER|SCE_CTRL_CIRCLE|SCE_CTRL_TRIANGLE|SCE_CTRL_SQUARE|SCE_CTRL_SELECT))return false;
+@@ -739,7 +740,7 @@
+         if(screen==Screen::EclipseHome&&ecFactOpen){if(py>=497||px<180)ecFactOpen=false;else if(eclipse::Rect{190,438,758,49}.contains(px,py))ecNextFact();return true;}
+         if(screen==Screen::EclipseHome){int h=eclipse::discovery::homeHit(px,py);if(h>=0&&(!(h>=6&&h<10)||eclipseRecent[size_t(h-6)]<lib.games.size())){eclipseHomeFocus=h;ecHomeAction(h);}return true;}
+         if(screen==Screen::Settings){int n=eclipse::alpha::hitNav(px,py);if(n>=0){ecRoute(n);return true;}int h=eclipse::alpha::hitSetting(px,py);if(h>=0){settingsCategory=h;openSettingsCategory();}return true;}
+-        if(screen==Screen::Profiles&&ecProfilePage){if(py>=497||px<180){ecProfilePage=0;if(ecJourneyFromHome)ecOpenHome();}else if(ecProfilePage==3&&py>=78&&py<108&&px>=752)ecProfileStatsPage=px>=852?1:0;return true;}
++        if(screen==Screen::Profiles&&ecProfilePage){if(py>=497||px<180){ecProfilePage=0;if(ecJourneyFromHome)ecOpenHome();}else if(ecProfilePage==2&&py>=78&&py<108&&px>=726&&px<948)ecProfileStatsPage=std::clamp((px-726)/74,0,2);else if(ecProfilePage==3&&py>=78&&py<108&&px>=752)ecProfileStatsPage=px>=852?1:0;return true;}
+         if(screen==Screen::ProfileView&&!profileAvatarPicker){if(py>=497){profilesParent();return true;}const auto rows=ecManagementRows();for(int i=0;i<int(rows.size());++i)if(eclipse::discovery::managementTile(i).contains(px,py)){profileViewRow=rows[i];profileAction();return true;}return true;}
+         if(screen==Screen::Profiles){int n=eclipse::alpha::hitNav(px,py);if(n>=0){ecRoute(n);return true;}int first=help::pageFirst(profileRow,3);for(int i=first;i<std::min(profileCount(),first+3);++i)if(ecProfileRow(i-first).contains(px,py)){bool same=profileRow==i&&ecProfileFocus==eclipse::profile_nav::List;profileRow=i;ecProfileFocus=-1;if(same)profileAction();return true;}if(profileRow<int(profileStore.entries().size())){for(int i=0;i<3;++i)if(eclipse::discovery::profileShortcut(i).contains(px,py)){ecProfileFocus=i;ecOpenProfilePage(i+1);return true;}for(int i=0;i<3;++i)if(eclipse::completion::ProfileTab(i).contains(px,py)){ecProfileTab=i;ecProfileFocus=eclipse::profile_nav::Tab+i;if(i==1&&profileStore.active()&&profileStore.entries()[size_t(profileRow)].id==profileStore.activeId())ecOpenLocalManagement();return true;}if(ecProfileTab==0)for(int i=0;i<ProfileAvatarCount;++i)if(ecAvatarCell(i).contains(px,py)){ecProfileFocus=eclipse::profile_nav::Avatar+i;ecOpenPortrait(i);return true;}if(ecProfileTab==1&&eclipse::Rect{477,429,450,27}.contains(px,py)){ecOpenLocalManagement();return true;}if(py>=459&&py<487&&px>=460){ecProfileFocus=eclipse::profile_nav::Manage;if(ecProfileTab==1&&profileStore.active()&&profileStore.entries()[size_t(profileRow)].id==profileStore.activeId())ecOpenLocalManagement();else profileAction();return true;}}return true;}
+         if(screen==Screen::Grid){if(py>=497&&ecConsoleGames()){ecBackToConsoles();return true;}ecSideFocus=false;if(eclipse::alpha::Search.contains(px,py)){search();return true;}if(eclipse::Rect{514,108,162,30}.contains(px,py)){screen=Screen::Options;optionTools=true;optionRow=0;a7AutoEnabled=personal::autoEnabled(lib.root);return true;}if(eclipse::alpha::Play.contains(px,py)){if(ecSelectedValid()){if(px>=850)openDetail();else ecLaunchSelected();}return true;}if(px>=699&&px<943&&py>=402&&py<440&&ecSelectedValid()){openDetail();openSaves();return true;}if(px>=184&&px<676&&py>=142&&py<489){auto geo=libraryGeometry();int row=int((y-142+scroll)/geo.stride()),col=geo.list?0:(px-184)/123;int idx=row*geo.columns()+col;if(idx>=0&&idx<int(visible.size())){auto r=eclipse::alpha::libraryCard(col,row,geo.list);r.y-=int(scroll);if(r.contains(px,py)){bool same=selected==idx&&!tabsFocused;selected=idx;tabsFocused=false;if(same)ecLaunchSelected();}}}return true;}
+diff --git a/src/eclipse_custom_ui.inc b/src/eclipse_custom_ui.inc
+index 779b9ae..934c265 100644
+--- a/src/eclipse_custom_ui.inc
++++ b/src/eclipse_custom_ui.inc
+@@ -11,7 +11,7 @@
+         customization::Prefs p;const auto path=ecCustomPath(id);
+         if(!path.empty()&&personal::directory(lib.root+"/profile-avatars")){
+             auto file=path;if(personal::Filesystem{}.inspect(file).kind==personal::Kind::Missing)file=path+".previous";
+-            if(personal::Filesystem{}.inspect(file).kind==personal::Kind::File){if(FILE* f=std::fopen(file.c_str(),"rb")){std::array<unsigned char,29> b{};const auto n=std::fread(b.data(),1,b.size(),f);if(std::fgetc(f)==EOF)p=alive::decodeV4(b.data(),n);std::fclose(f);}}
++            if(personal::Filesystem{}.inspect(file).kind==personal::Kind::File){if(FILE* f=std::fopen(file.c_str(),"rb")){std::array<unsigned char,35> b{};const auto n=std::fread(b.data(),1,b.size(),f);if(std::fgetc(f)==EOF)p=alive::decodeV5(b.data(),n);std::fclose(f);}}
+         }
+         ecCustomCache.emplace(id,p);return p;
+     }
+@@ -24,7 +24,7 @@
+         // Vita FAT cannot assume rename-over-existing. Recover a previous
+         // cosmetic sidecar first, then use an absent destination and rollback.
+         if(old==personal::Kind::File){if(live==personal::Kind::Missing){if(std::rename(previous.c_str(),path.c_str())!=0)return false;live=personal::Kind::File;}else if(std::remove(previous.c_str())!=0)return false;}
+-        FILE* f=std::fopen(tmp.c_str(),"wb");if(!f)return false;const auto bytes=alive::encodeV4(p);
++        FILE* f=std::fopen(tmp.c_str(),"wb");if(!f)return false;const auto bytes=alive::encodeV5(p);
+         bool ok=std::fwrite(bytes.data(),1,bytes.size(),f)==bytes.size();if(std::fflush(f)!=0)ok=false;if(std::fclose(f)!=0)ok=false;
+         if(!ok){std::remove(tmp.c_str());return false;}
+         const bool backed=live==personal::Kind::File;
+@@ -161,7 +161,7 @@
+         if(tab==6)return i?el("Scene animation on","Szenenanimation an","Animación de escena sí"):el("Scene animation off","Szenenanimation aus","Animación de escena no");
+         return {};
+     }
+-    int ecCustomCount()const{return ecCustomTab==0?(ecAllBanners?40:3):ecCustomTab==7?6:ecCustomTab==8?8:ecCustomTab==6||ecCustomTab==2?2:ecCustomTab==4?5:ecCustomTab==3?14:11;}
++    int ecCustomCount()const{return ecCustomTab==0?(ecAllBanners?40:3):ecCustomTab==7?6:ecCustomTab==8?8:ecCustomTab==6||ecCustomTab==2?2:ecCustomTab==4?int(alive::Showcases.size()):ecCustomTab==3?14:11;}
+     int ecCurrentChoice(customization::Prefs p){return ecCustomTab==8?p.season:ecCustomTab==7?alive::outfit(p,ecActiveAvatar()):ecCustomTab==4?alive::showcaseChoice(p.sidebar):ecCustomTab==5?p.home:ecCustomTab==6?p.sidebarAnimation:ecCustomTab==0?ecBannerSelected(p.banner):ecCustomTab==1?p.frame:ecCustomTab==2?p.animation:p.mode==0?0:p.mode==1?1:p.mode==3?2:p.track+3;}
+     void ecCustomTabSet(int tab){ecConfigureMusic();ecCustomTab=std::clamp(tab,0,8);const auto* p=profileStore.active();ecCustomChoice=std::max(0,ecCurrentChoice(p?ecPrefs(p->id):customization::Prefs{}));}
+     void ecOpenCustom(int tab){if(!profileStore.active()){notice(el("Log in to customize","Zum Anpassen anmelden","Inicia sesión para personalizar"));return;}ecCustomOpen=true;ecAllBanners=false;ecCustomTabSet(tab);profileFence();}
+@@ -218,7 +218,7 @@
+         ecFooter(ecCustomTab==3?el("X Apply    □ Preview    L/R Tabs    SELECT Reset    O Back","X Anwenden    □ Vorschau    L/R Tabs    SELECT Reset    O Zurück","X Aplicar    □ Escuchar    L/R Pestañas    SELECT Reset    O Atrás"):el("X Apply    □ All banners / outfits    L/R Tabs    SELECT Reset    O Back","X Anwenden    □ Alle Banner / Kostüme    L/R Tabs    SELECT Reset    O Zurück","X Aplicar    □ Banners / trajes    L/R Pestañas    SELECT Reset    O Atrás"));
+     }
+     customization::Prefs ecCustomCandidate(){const auto* a=profileStore.active();auto p=a?ecPrefs(a->id):customization::Prefs{};int i=ecCustomChoice;if(ecCustomTab==0)p.banner=ecBannerChoice(i);else if(ecCustomTab==7){if(i<4)p.outfits[ecActiveAvatar()]=i;else p.position=i-4;}else if(ecCustomTab==8){if(i<3)p.season=i;else if(i==3)p.snow=!p.snow;else if(i==4)p.piles=!p.piles;else if(i==5)p.lights=!p.lights;else if(i==6)p.interactions=!p.interactions;else if(p.mode==2&&p.track==10){p.mode=0;p.track=0;}else{p.mode=2;p.track=10;}}else if(ecCustomTab==1)p.frame=i;else if(ecCustomTab==2)p.animation=i;else if(ecCustomTab==4)p.sidebar=alive::showcaseValue(i);else if(ecCustomTab==5)p.home=i;else if(ecCustomTab==6)p.sidebarAnimation=i;else{p.mode=i==0?0:i==1?1:i==2?3:2;if(i>=3)p.track=i-3;}return p;}
+-    void ecResetCustom(){const auto* a=profileStore.active();auto before=a?ecPrefs(a->id):customization::Prefs{};customization::Prefs p{};p.awardMask=before.awardMask;p.award=before.award;p.observed=before.observed;ecApplyCustom(p);ecCustomTabSet(ecCustomTab);}
++    void ecResetCustom(){const auto* a=profileStore.active();auto before=a?ecPrefs(a->id):customization::Prefs{};customization::Prefs p{};p.awardMask=before.awardMask;p.award=before.award;p.observed=before.observed;p.expandedAwardMask=before.expandedAwardMask;p.expandedAward=before.expandedAward;p.expandedObserved=before.expandedObserved;ecApplyCustom(p);ecCustomTabSet(ecCustomTab);}
+     void ecApplyCustom(customization::Prefs p){if(ecSavePrefs(p))notice(tr("saved"));else notice(tr("save_failed"));}
+     void ecPreviewMusic(){const auto* a=profileStore.active();if(!a||!lib.settings.music){notice(el("Enable menu music in Settings first","Menümusik zuerst aktivieren","Activa la música en Ajustes"));return;}auto p=ecCustomCandidate();Settings s=lib.settings;s.music=customization::musicEnabled(p,s.music);s.musicTrack=customization::musicTrack(p,p.mode==1?ecCompanionIndex(a->id):-1,s.musicTrack);music.configure(lib.root,s,cosmeticMusicPath(s.musicTrack));ecMusicPreview=true;}
+     void ecBannerOrOutfits(){if(ecCustomTab==0){const int old=ecBannerChoice(ecCustomChoice);ecAllBanners=!ecAllBanners;ecCustomChoice=std::max(0,ecBannerSelected(old));}else ecCustomTabSet(7);}
+diff --git a/tests/a8_progress_test.cpp b/tests/a8_progress_test.cpp
+index 0585f10..ab0bdfd 100644
+--- a/tests/a8_progress_test.cpp
++++ b/tests/a8_progress_test.cpp
+@@ -8,11 +8,13 @@ const char* rv::consoleFolder(rv::Console c){return rv::progression::Systems.at(
+ int main(){using namespace rv;using namespace progression;
+  profiles::Profile a,b;auto z=evaluate(summarize(a));assert(z.unlocked==0&&z.xp==0&&z.level==1);
+  a.games["nes/ignored.nes"]={999,0,1};a.games["bogus/a"]={100,3,1};a.games["nes/"]={100,2,1};a.games["nes/dir/a"]={100,2,1};assert(summarize(a).games==0);
+- a.games["nes/A.nes"]={0,1,1};auto one=summarize(a);assert(one.games==1&&one.sessions==1&&one.systems==1&&one.seconds==0);assert(evaluate(one).xp==10);assert(evaluate(summarize(b)).xp==0);
+- a.games["nes/A.nes"]={10,2,2};assert(evaluate(summarize(a)).xp==20);
+- a.games["ngpc/B.ngc"]={15,1,1};auto two=summarize(a);assert(two.games==2&&two.systems==2&&two.seconds==25&&two.bySystem[10]==1&&two.timeBySystem[10]==15);assert(evaluate(two).xp==35);
++ a.games["nes/A.nes"]={0,1,1};auto one=summarize(a);assert(one.games==1&&one.sessions==1&&one.systems==1&&one.seconds==0);assert(evaluate(one).xp==20);assert(evaluate(summarize(b)).xp==0);
++ a.games["nes/A.nes"]={10,2,2};assert(evaluate(summarize(a)).xp==30);
++ a.games["ngpc/B.ngc"]={15,1,1};auto two=summarize(a);assert(two.games==2&&two.systems==2&&two.seconds==25&&two.bySystem[10]==1&&two.timeBySystem[10]==15);assert(evaluate(two).xp==55);
+  for(auto code:Systems){for(int n=0;n<3;++n)a.games[std::string(code)+"/Test"+std::to_string(n)]={10,1,1};}
+- auto all=summarize(a);auto complete=evaluate(all);assert(all.systems==Systems.size()&&all.games==35&&complete.unlocked==Definitions.size());assert(complete.xp==245&&complete.level==5);assert(evaluate(summarize(a)).xp==complete.xp);
++ auto all=summarize(a);auto complete=evaluate(all);assert(all.systems==Systems.size()&&all.games==35&&complete.unlocked==Definitions.size()-2);assert(complete.xp==455&&complete.level==10);assert(evaluate(summarize(a)).xp==complete.xp);
++ for(int i=0;i<65;++i)a.games["nes/More"+std::to_string(i)]={1,1,1};
++ auto full=summarize(a);assert(full.games==100&&evaluate(full).unlocked==24&&unlockMask(full)==0xffffffu&&evaluate(full).xp==620);
+  a.games["gb/Huge"]={UINT64_MAX,UINT64_MAX,1};auto huge=summarize(a);assert(huge.seconds==UINT64_MAX&&huge.sessions==UINT64_MAX);
+  // No ROMs, profile credentials or downloaded cover bytes in the pre-update snapshot.
+  std::string root=(fs::temp_directory_path()/"rv-a8-XXXXXX").string();assert(mkdtemp(&root[0]));fs::path p(root);fs::create_directories(p/"saves/nes");fs::create_directories(p/"roms/nes");fs::create_directories(p/"covers");fs::create_directories(p/"roms/nds");std::ofstream(p/"roms/nds/Example.nds")<<"ROM";std::ofstream(p/"roms/nds/Example.sav")<<"DS save";std::ofstream(p/"settings.json")<<"{}";std::ofstream(p/"saves/nes/A.nes.state")<<"state";std::ofstream(p/"roms/nes/metadata.json")<<"{}";std::ofstream(p/"roms/nes/A.nes")<<"ROM";std::ofstream(p/"profiles.json")<<"private";std::ofstream(p/"covers/cover.png")<<"image";
+diff --git a/tests/eclipse_alive_assets_test.py b/tests/eclipse_alive_assets_test.py
+index 998a44b..26907b2 100644
+--- a/tests/eclipse_alive_assets_test.py
++++ b/tests/eclipse_alive_assets_test.py
+@@ -19,7 +19,7 @@ with Image.open(art/'alive-bell.png') as im:assert im.mode=='RGBA' and im.size==
+ ui=(r/'src/eclipse_alive_ui.inc').read_text(); custom=(r/'src/eclipse_custom_ui.inc').read_text();main=(r/'src/main.cpp').read_text();news=(r/'src/startup_news_ui.inc').read_text();checks=(r/'src/startup_updates_ui.inc').read_text();notices=(r/'src/eclipse_notices_ui.inc').read_text();model=(r/'src/model.cpp').read_text()
+ assert 'pos.contact&&avatar>=0' in ui and 'library_layout::aspectFit(352,162' in ui
+ assert 'p.sidebarAnimation' in ui and 'customization::musicEnabled' in ui and 'p.awardMask' in ui
+-assert 'alive::decodeV4(b.data(),n)' in custom and 'alive::encodeV4(p)' in custom and 'ecCustomTab+step+9' in custom
++assert 'alive::decodeV5(b.data(),n)' in custom and 'alive::encodeV5(p)' in custom and 'ecCustomTab+step+9' in custom
+ assert 'ecNoticeInput(pressed,nav|analogPulse)' in main and 'ecNoticeTouch(int(touchX),int(touchY))' in main and 'ecDrawNotices()' in main
+ assert 'if(eclipseNative())return; // passive results' in news and all(x in checks for x in ('if(!eclipseNative()&&startupGridIdle()&&(startupDataPending||startupAppPending))','if(!eclipseNative()&&startupCoverPending&&startupGridIdle())','if(!eclipseNative()&&startupTranslationPending&&startupGridIdle())'))
+ assert 'if(eclipseNative())return; // passive checks' in checks and 'autoUpdateChecks' in model
+diff --git a/tests/eclipse_showcase_release_test.cpp b/tests/eclipse_showcase_release_test.cpp
+new file mode 100644
+index 0000000..cbe54d5
+--- /dev/null
++++ b/tests/eclipse_showcase_release_test.cpp
+@@ -0,0 +1,29 @@
++#include "eclipse_alive.hpp"
++#include "a8_progress.hpp"
++#include "eclipse_discovery.hpp"
++#include <cassert>
++#include <set>
++#include <iostream>
++using namespace rv;
++int main(){
++ static_assert(progression::Definitions.size()==24);
++ std::set<std::string> ids;
++ for(const auto& d:progression::Definitions)assert(ids.insert(d.id).second);
++ for(int side=0;side<6;++side)for(int pos=0;pos<2;++pos){
++  customization::Prefs p;p.sidebar=side;p.position=pos;p.banner=39;p.frame=10;p.home=7;p.awardMask=255;p.award=6;p.observed=1;p.outfits[3]=3;p.season=1;
++  auto old=alive::encodeV4(p);auto q=alive::decodeV5(old.data(),old.size());
++  assert(q.sidebar==(side==2?0:side)&&q.position==pos&&q.banner==39&&q.frame==10&&q.home==7&&q.awardMask==255&&q.award==6&&q.observed==1&&q.outfits[3]==3&&q.season==1&&!q.expandedObserved);
++  for(int i=0;i<int(alive::Showcases.size());++i){
++   q.sidebar=alive::showcaseValue(i);assert(alive::showcaseChoice(q.sidebar)==i);assert(alive::effectiveSidebar(q)==(pos?2:q.sidebar));
++   q.expandedAwardMask=0xffffffu;q.expandedAward=23;q.expandedObserved=1;
++   auto b=alive::encodeV5(q);auto r=alive::decodeV5(b.data(),b.size());assert(alive::encodeV5(r)==b);
++   for(int index:{29,33,34}){auto bad=b;bad[index]=255;assert(alive::encodeV5(alive::decodeV5(bad.data(),bad.size()))==alive::encodeV5({}));}
++  }
++ }
++ assert(alive::expandedLatest(0,0xffffffu,6,false)==6);
++ assert(alive::expandedLatest(0,0xffffffu,24,false)==24);
++ assert(alive::expandedLatest(1,(1u<<23)|1,0,true)==23);
++ assert(alive::expandedLatest(1,1,23,true)==24);
++ for(int i=0;i<24;++i){auto tile=eclipse::discovery::profileTile(i%8);assert(tile.w>0&&tile.y+tile.h<=497);}
++ std::cout<<"PASS 24 unique trophies, 8 sidebar choices, version 4 migration, latest trophy chronology and pagination\n";
++}

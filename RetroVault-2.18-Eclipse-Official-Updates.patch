@@ -1,0 +1,556 @@
+diff --git a/include/eclipse_help_center.hpp b/include/eclipse_help_center.hpp
+index c5d4f43..cbe28e5 100644
+--- a/include/eclipse_help_center.hpp
++++ b/include/eclipse_help_center.hpp
+@@ -39,9 +39,9 @@ inline constexpr std::array<Chapter,9> Chapters{{
+ "RETROVAULT ANPASSEN\n\nÖffne Einstellungen im Menü. Allgemein regelt Design und Musik; Bibliothek Scan und Ansicht; Emulation Ton, Slots, Tasten und Rückkehrziel. Leistung zeigt Speicher- und Cacheoptionen. Dateiverwaltung dient lokalen Importen und unterstützten Transfers.\n\nFehlen Cover, prüfe Spielzuordnung und lokale Bilder. Fehlt ein Spiel, prüfe Format und passenden Ordner und scanne neu. Startet ein Spiel nicht, notiere System und Fehlermeldung.\n\nBei langsamem Start prüfe den automatischen Scan und vergleiche lokale Leistungsprotokolle. Große Sammlungen dauern länger. Lösche nicht den gesamten Datenordner. Bleibt ein Problem, bewahre den funktionierenden Build und notiere Schritte zur Wiederholung.\n\nMelde Version, Vita-Modell und Fehlermeldung, aber keine privaten Daten, Zugangsdaten, Chatnachrichten oder Spieldateien.",
+ "AJUSTA TU RETROVAULT\n\nAbre Ajustes desde el menú. General controla tema y música; Biblioteca, escaneo y vista; Emulación, audio, ranuras, teclas y destino de regreso. Rendimiento muestra almacenamiento y caché. El gestor trata importaciones locales y transferencias compatibles.\n\nSi faltan portadas, verifica identificación y arte local. Si falta un juego, comprueba formato y carpeta y vuelve a escanear. Si no inicia, anota sistema y error mostrado.\n\nSi el inicio es lento, revisa el escaneo automático y compara registros locales de rendimiento. Las colecciones grandes llevan más tiempo. No borres toda la carpeta de datos. Conserva la última versión funcional y anota cómo reproducir un problema persistente.\n\nAl informar de un error, incluye versión, modelo Vita y error pertinente, sin datos privados, credenciales, chats ni archivos de juegos."}},
+ {"updates","setting4",{"Updates & Backups","Updates & Sicherungen","Actualizaciones y copias"},{"Keep your local data safe","Lokale Daten schützen","Protege tus datos locales"},{
+-"UPDATE WITHOUT LOSING PROGRESS\n\nClose games normally and close RetroVault before making an independent backup of the entire data folder. This build uses title ID RVOF00001 and the original data directory ux0:/data/RetroVault/. The separate R7 test directory RVOfflineR3 is not merged or deleted. Keep the previous VPK and verify the backup before installing an update over the same bubble. Do not uninstall or delete the data folder.\n\nThe Update Center separates application updates from game descriptions, cover indexes and translations. Review availability and validation messages before applying a compatible pack. Optional data packs do not require a new application build. News checks are read-only; ordinary online package downloads remain disabled in this candidate.\n\nIf an update fails, record the error and keep the data, previous VPK, updater journal and recovery files. Do not delete recovery information to make room. Seek help before repairing an incomplete installation.\n\nTest a normal save, profile selection, language and library after updating. A backup is not a cloud sync; keep your own independent copy.",
+-"UPDATE OHNE FORTSCHRITTSVERLUST\n\nBeende Spiele normal und schließe RetroVault vor einer unabhängigen Sicherung des gesamten Datenordners. Dieser Build nutzt Titel-ID RVOF00001 und den ursprünglichen Datenpfad ux0:/data/RetroVault/. Der getrennte R7-Testordner RVOfflineR3 wird nicht zusammengeführt oder gelöscht. Bewahre die alte VPK auf, prüfe die Sicherung und installiere Updates über dieselbe Blase. Nicht deinstallieren oder den Datenordner löschen.\n\nDie Update-Zentrale trennt App-Updates, Spielbeschreibungen, Cover-Indizes und Übersetzungen. Beachte Verfügbarkeit und Prüfmeldungen vor dem Anwenden kompatibler Pakete. Optionale Datenpakete benötigen keinen neuen App-Build. News-Abfragen sind schreibgeschützt; allgemeine Paketdownloads bleiben in diesem Kandidaten deaktiviert.\n\nSchlägt ein Update fehl, notiere den Fehler und bewahre Daten, alte VPK, Update-Protokoll und Wiederherstellungsdateien. Lösche keine Wiederherstellungsinformationen, um Platz zu schaffen. Hole Hilfe vor Reparaturen einer unvollständigen Installation.\n\nTeste nach Updates Spielstand, Profilwahl, Sprache und Bibliothek. Eine Sicherung ist keine Cloud-Synchronisation; behalte eine unabhängige Kopie.",
+-"ACTUALIZA SIN PERDER PROGRESO\n\nCierra los juegos normalmente y RetroVault antes de hacer una copia independiente de toda la carpeta de datos. Esta versión utiliza ID RVOF00001 y la ruta original ux0:/data/RetroVault/. La carpeta de prueba separada RVOfflineR3 no se fusiona ni se elimina. Conserva el VPK anterior, verifica la copia e instala sobre la misma burbuja. No desinstales ni borres la carpeta.\n\nEl Centro de actualizaciones separa la app de descripciones, índices de portadas y traducciones. Revisa disponibilidad y validación antes de aplicar paquetes compatibles. Los paquetes opcionales no requieren una nueva versión de la app. Las consultas de noticias son de solo lectura; las descargas generales de paquetes siguen desactivadas en esta versión candidata.\n\nSi falla una actualización, anota el error y conserva datos, VPK anterior, diario de actualización y archivos de recuperación. No borres información de recuperación para liberar espacio. Pide ayuda antes de reparar una instalación incompleta.\n\nPrueba una partida, selección de perfil, idioma y biblioteca después de actualizar. Una copia no es sincronización en la nube: conserva una copia independiente."}}
++"UPDATE WITHOUT LOSING PROGRESS\n\nClose games normally and close RetroVault before making an independent backup of the entire data folder. This build uses title ID RVOF00001 and the original data directory ux0:/data/RetroVault/. The separate R7 test directory RVOfflineR3 is not merged or deleted. Keep the previous VPK and verify the backup before installing an update over the same bubble. Do not uninstall or delete the data folder.\n\nThe Update Center separates application updates from game descriptions, cover indexes and translations. Review availability and validation messages before applying a compatible pack. Optional data packs do not require a new application build. News checks are read-only. Official GitHub package downloads require a compatible manifest or release, verified SHA-256, exact size and validation before applying.\n\nIf an update fails, record the error and keep the data, previous VPK, updater journal and recovery files. Do not delete recovery information to make room. Seek help before repairing an incomplete installation.\n\nTest a normal save, profile selection, language and library after updating. A backup is not a cloud sync; keep your own independent copy.",
++"UPDATE OHNE FORTSCHRITTSVERLUST\n\nBeende Spiele normal und schließe RetroVault vor einer unabhängigen Sicherung des gesamten Datenordners. Dieser Build nutzt Titel-ID RVOF00001 und den ursprünglichen Datenpfad ux0:/data/RetroVault/. Der getrennte R7-Testordner RVOfflineR3 wird nicht zusammengeführt oder gelöscht. Bewahre die alte VPK auf, prüfe die Sicherung und installiere Updates über dieselbe Blase. Nicht deinstallieren oder den Datenordner löschen.\n\nDie Update-Zentrale trennt App-Updates, Spielbeschreibungen, Cover-Indizes und Übersetzungen. Beachte Verfügbarkeit und Prüfmeldungen vor dem Anwenden kompatibler Pakete. Optionale Datenpakete benötigen keinen neuen App-Build. News-Abfragen sind schreibgeschützt. Offizielle GitHub-Paketdownloads benötigen ein kompatibles Manifest oder Release, geprüfte SHA-256, exakte Größe und Validierung vor dem Anwenden.\n\nSchlägt ein Update fehl, notiere den Fehler und bewahre Daten, alte VPK, Update-Protokoll und Wiederherstellungsdateien. Lösche keine Wiederherstellungsinformationen, um Platz zu schaffen. Hole Hilfe vor Reparaturen einer unvollständigen Installation.\n\nTeste nach Updates Spielstand, Profilwahl, Sprache und Bibliothek. Eine Sicherung ist keine Cloud-Synchronisation; behalte eine unabhängige Kopie.",
++"ACTUALIZA SIN PERDER PROGRESO\n\nCierra los juegos normalmente y RetroVault antes de hacer una copia independiente de toda la carpeta de datos. Esta versión utiliza ID RVOF00001 y la ruta original ux0:/data/RetroVault/. La carpeta de prueba separada RVOfflineR3 no se fusiona ni se elimina. Conserva el VPK anterior, verifica la copia e instala sobre la misma burbuja. No desinstales ni borres la carpeta.\n\nEl Centro de actualizaciones separa la app de descripciones, índices de portadas y traducciones. Revisa disponibilidad y validación antes de aplicar paquetes compatibles. Los paquetes opcionales no requieren una nueva versión de la app. Las consultas de noticias son de solo lectura. Las descargas oficiales de GitHub requieren un manifiesto o versión compatible, SHA-256 verificado, tamaño exacto y validación antes de aplicar.\n\nSi falla una actualización, anota el error y conserva datos, VPK anterior, diario de actualización y archivos de recuperación. No borres información de recuperación para liberar espacio. Pide ayuda antes de reparar una instalación incompleta.\n\nPrueba una partida, selección de perfil, idioma y biblioteca después de actualizar. Una copia no es sincronización en la nube: conserva una copia independiente."}}
+ }};
+ inline constexpr int Count=int(Chapters.size());
+ inline constexpr int Columns=3;
+diff --git a/include/eclipse_news_bundled.hpp b/include/eclipse_news_bundled.hpp
+index a906045..1635b47 100644
+--- a/include/eclipse_news_bundled.hpp
++++ b/include/eclipse_news_bundled.hpp
+@@ -142,7 +142,7 @@ For the redesigned top-right animated showcase, go to Profiles > Companion and c
+ 
+ Use the Library search and filters to find games, mark favorites and open game details. Check Emulation settings for configured save slots and return destination. Prefer normal in-game saves when available.
+ 
+-Keep an independent backup of your data before updating. Check the Updates section and notification bell for available verified updates when online downloads are supported. Data packs may be separate from the VPK. If something doesn't work, note the screen, steps and version without sharing private account details.)",
++Keep an independent backup of your data before updating. Check the Updates section and notification bell for available verified updates from the official GitHub update feeds. Data packs may be separate from the VPK. If something doesn't work, note the screen, steps and version without sharing private account details.)",
+ R"(Gestalte dein Eclipse
+ 
+ Öffne Einstellungen > Hilfe & Community > Hilfezentrum für Schritt-für-Schritt-Anleitungen. Wähle ein Kapitel per Steuerkreuz oder Touch, öffne es mit X und scrolle durch die Anleitung. Kreis führt zur Kapitelübersicht zurück.
+@@ -151,7 +151,7 @@ Für die neue animierte Miniaturwelt oben rechts wähle unter Profile > Begleite
+ 
+ Nutze Suche und Filter der Bibliothek, markiere Favoriten und öffne Spieldetails. Unter Emulation findest du Speicherplätze und das Rückkehrziel. Nutze möglichst normale Spielstände im Spiel.
+ 
+-Lege vor Updates eine unabhängige Datensicherung an. Prüfe Updates und die Benachrichtigungsglocke auf verfügbare geprüfte Updates, wenn Online-Downloads unterstützt werden. Datenpakete können getrennt von der VPK erscheinen. Notiere bei Problemen Bildschirm, Schritte und Version, aber keine privaten Kontodaten.)",
++Lege vor Updates eine unabhängige Datensicherung an. Prüfe Updates und die Benachrichtigungsglocke auf verfügbare geprüfte Updates, aus den offiziellen GitHub-Update-Feeds. Datenpakete können getrennt von der VPK erscheinen. Notiere bei Problemen Bildschirm, Schritte und Version, aber keine privaten Kontodaten.)",
+ R"(Haz que Eclipse sea tuyo
+ 
+ Abre Ajustes > Ayuda y comunidad > Centro de ayuda para ver guías paso a paso. Selecciona un capítulo con la cruceta o mediante toque, ábrelo con X y desplázate por las instrucciones. Círculo vuelve a la lista de capítulos.
+@@ -160,7 +160,7 @@ Para ver el nuevo entorno animado superior derecho, abre Perfiles > Compañero y
+ 
+ Usa la búsqueda y los filtros de la biblioteca, marca favoritos y abre los detalles de los juegos. Consulta los ajustes de emulación para las ranuras y el destino de regreso. Usa partidas guardadas normales cuando sea posible.
+ 
+-Conserva una copia independiente de tus datos antes de actualizar. Consulta Actualizaciones y la campana de avisos para ver novedades verificadas cuando se admitan las descargas en línea. Los paquetes de datos pueden ser independientes de la VPK. Si algo falla, anota la pantalla, los pasos y la versión sin compartir datos privados de cuenta.)"
++Conserva una copia independiente de tus datos antes de actualizar. Consulta Actualizaciones y la campana de avisos para ver novedades verificadas desde las fuentes oficiales de actualizaciones de GitHub. Los paquetes de datos pueden ser independientes de la VPK. Si algo falla, anota la pantalla, los pasos y la versión sin compartir datos privados de cuenta.)"
+         }},
+     {"eclipse-218-world-chat","release-news-chat",1,false,
+         {"World Chat: connection and account approval","World Chat: Verbindung und Kontofreigabe","Chat mundial: conexión y aprobación de cuenta"},
+diff --git a/include/official_update_transport.hpp b/include/official_update_transport.hpp
+new file mode 100644
+index 0000000..d98dd02
+--- /dev/null
++++ b/include/official_update_transport.hpp
+@@ -0,0 +1,89 @@
++#pragma once
++#include "online_http.hpp"
++#include <algorithm>
++#include <string_view>
++
++namespace rv::online::official_updates {
++inline constexpr std::string_view Repo = "https://github.com/Humpelfunftel/RetroVault-Vita";
++inline constexpr std::string_view Download = "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/";
++inline constexpr std::string_view Expanded = "https://github.com/Humpelfunftel/RetroVault-Vita/releases/expanded_assets/";
++inline constexpr std::string_view Releases = "https://api.github.com/repos/Humpelfunftel/RetroVault-Vita/releases?per_page=20";
++inline constexpr std::string_view Atom = "https://github.com/Humpelfunftel/RetroVault-Vita/releases.atom";
++inline constexpr std::string_view Database = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/database-updates/manifest.json";
++inline constexpr std::string_view Covers = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/cover-updates/manifest.json";
++inline constexpr std::string_view Translations = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/translation-updates/manifest.json";
++inline constexpr std::uint64_t MiB=1024ull*1024;
++enum class Asset { None, App, Database, Cover, Translation };
++inline bool begins(std::string_view s,std::string_view prefix){return s.substr(0,prefix.size())==prefix;}
++inline bool ends(std::string_view s,std::string_view suffix){return s.size()>=suffix.size()&&s.substr(s.size()-suffix.size())==suffix;}
++inline bool token(std::string_view s,std::size_t limit){
++    return !s.empty()&&s.size()<=limit&&s!="."&&s.find("..")==s.npos&&std::all_of(s.begin(),s.end(),[](char c){
++        return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.';
++    });
++}
++inline std::string_view numericVersion(std::string_view tag){
++    if(begins(tag,"v"))tag.remove_prefix(1);
++    auto dot=tag.find('.');
++    if(dot==tag.npos||dot<1||dot>2||tag.size()-dot-1<1||tag.size()-dot-1>2)return {};
++    for(std::size_t i=0;i<tag.size();++i)if(i!=dot&&(tag[i]<'0'||tag[i]>'9'))return {};
++    return tag;
++}
++inline bool appName(std::string_view name,std::string_view version){
++    if(numericVersion(version)!=version||version.empty())return false;
++    return name=="RetroVault.vpk"||name==("RetroVaultBeta-"+std::string(version)+".vpk");
++}
++inline Asset asset(std::string_view url){
++    if(!begins(url,Download))return Asset::None;
++    auto route=url.substr(Download.size());
++    auto slash=route.find('/');
++    if(slash==route.npos||route.find('/',slash+1)!=route.npos)return Asset::None;
++    auto tag=route.substr(0,slash),name=route.substr(slash+1);
++    if(!token(tag,96)||!token(name,160))return Asset::None;
++    auto version=numericVersion(tag);
++    if(!version.empty()&&appName(name,version))return Asset::App;
++    if(name.size()<=7||!ends(name,".sqlite"))return Asset::None;
++    if(begins(tag,"database-")&&tag.size()>9)return Asset::Database;
++    if(begins(tag,"cover-")&&tag.size()>6)return Asset::Cover;
++    if(begins(tag,"translation-")&&tag.size()>12)return Asset::Translation;
++    return Asset::None;
++}
++inline bool ca(const std::string& path){
++#ifdef __vita__
++    return path=="app0:/assets/certs/mozilla-ca.crt";
++#else
++    return path=="app0:/assets/certs/mozilla-ca.crt"||path=="assets/certs/mozilla-ca.crt";
++#endif
++}
++inline bool assetHosts(const std::vector<std::string>& hosts,Asset kind){
++    if(kind==Asset::App)return hosts==std::vector<std::string>{"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","api.github.com"};
++    return hosts==std::vector<std::string>{"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"};
++}
++// Redirects may lead only to GitHub's signed public release-asset CDN hosts.
++// The original URL and every redirected URL still undergo validateUrl and TLS.
++inline bool redirectHost(std::string_view host){
++    return host=="release-assets.githubusercontent.com"||host=="objects.githubusercontent.com";
++}
++inline bool allowed(const HttpRequest& r){
++    if(!ca(r.caBundlePath)||r.maxBytes==0||r.timeoutMs==0||r.timeoutMs>30000||
++       r.maxRedirects>3||r.rangeStart||r.rangeLength||r.rangeTotal||r.betaJson||
++       !r.betaBearer.empty()||!r.betaBody.empty()||r.communityJson||
++       !r.communityPublishableKey.empty()||!r.communityBearer.empty()||!r.communityBody.empty())return false;
++    std::string_view url(r.url);
++    if(r.headOnly)return asset(url)==Asset::App&&assetHosts(r.allowedHosts,Asset::App)&&r.maxBytes<=JsonByteLimit;
++    if(r.maxRedirects!=0)return false; // exact no-redirect metadata routes
++    if(url==Database||url==Covers||url==Translations)
++        return r.maxBytes<=16*1024&&r.fresh&&r.allowedHosts==std::vector<std::string>{"raw.githubusercontent.com"};
++    if(r.maxBytes>JsonByteLimit)return false;
++    if(url==Releases)return r.allowedHosts==std::vector<std::string>{"api.github.com"};
++    if(url==Atom||(begins(url,Expanded)&&!numericVersion(url.substr(Expanded.size())).empty()))
++        return r.allowedHosts==std::vector<std::string>{"github.com"};
++    return false;
++}
++inline bool allowed(const StreamRequest& r){
++    auto kind=asset(r.url);
++    if(kind==Asset::None||!ca(r.caBundlePath)||r.maxBytes==0||r.timeoutMs==0||r.timeoutMs>600000||
++       r.maxRedirects>3||!assetHosts(r.allowedHosts,kind))return false;
++    const auto cap=kind==Asset::App?256*MiB:kind==Asset::Translation?64*MiB:32*MiB;
++    return r.maxBytes<=cap;
++}
++}
+diff --git a/include/online_http.hpp b/include/online_http.hpp
+index 05bd28c..201da31 100644
+--- a/include/online_http.hpp
++++ b/include/online_http.hpp
+@@ -97,7 +97,7 @@ std::string percentEncode(const std::string &component);
+ // bodies/status survive non-2xx responses; transport/parse/cap/cancel failures
+ // discard partial body.
+ #ifdef RV_R6_EXPERIMENTAL_LIVE
+-// Explicit R6 community path only. Ordinary R4 fetch and downloads remain offline.
++// Explicit R6 community path only. Ordinary fetch and downloads are restricted to official update routes.
+ HttpResponse fetchR6Community(const HttpRequest& request,const std::function<bool()>& cancelled={});
+ #endif
+ // Fixed read-only Project Eclipse developer news endpoints; no general network access.
+@@ -105,7 +105,7 @@ HttpResponse fetchReleaseNews(const HttpRequest& request,const std::function<boo
+ HttpResponse
+ fetch(const HttpRequest &request, const std::function<bool()> &cancelled = {},
+       const std::function<void(std::uint64_t, std::uint64_t)> &progress = {});
+-// Blocking WORKER-only download, sharing fetch's serialization and verified TLS.
++// Blocking WORKER-only official update download, sharing fetch's serialization and verified TLS.
+ // Only a final HTTP 200 reaches the sink; successful response.body is empty.
+ // Chunk pointers are transient, at most 4096 bytes; false or any sink exception
+ // fails the operation. The caller owns cleanup of any partially written file.
+diff --git a/src/online_http.cpp b/src/online_http.cpp
+index 3c1e1ae..b349374 100644
+--- a/src/online_http.cpp
++++ b/src/online_http.cpp
+@@ -2,6 +2,7 @@
+ #include "community_wire.hpp"
+ #include "online_http.hpp"
+ #include "release_news_transport.hpp"
++#include "official_update_transport.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
+@@ -1004,7 +1005,7 @@ HttpResponse
+ fetchImpl(const Request &req, const std::function<bool()> &cancelled,
+           const std::function<void(std::uint64_t, std::uint64_t)> &progress,
+           const std::string &testIp, unsigned short testPort,
+-          const StreamSink *sink = nullptr,bool cacheCommunityCa=false) {
++          const StreamSink *sink = nullptr,bool cacheCommunityCa=false,bool officialAssetRedirects=false) {
+   HttpResponse response;
+   const std::uint32_t timeoutLimit = sink ? 600000 : 30000;
+   const std::uint64_t byteLimit = sink ? 256ull * 1024 * 1024 : ImageByteLimit;
+@@ -1166,6 +1167,8 @@ fetchImpl(const Request &req, const std::function<bool()> &cancelled,
+               "Redirect target is not absolute HTTPS or root-relative");
+         if (!validateUrl(next, req.allowedHosts, url, error))
+           throw Failure("Rejected redirect: " + error);
++        if(officialAssetRedirects&&!official_updates::redirectHost(url.host))
++          throw Failure("Rejected redirect outside official release-asset CDN");
+         continue;
+       }
+       auto finish = [&]() {
+@@ -1412,13 +1415,15 @@ HttpResponse fetchReleaseNews(const HttpRequest& req,const std::function<bool()>
+ HttpResponse
+ fetch(const HttpRequest &req, const std::function<bool()> &cancelled,
+       const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
+-  return HttpResponse{}; // Offline diagnostic: never connect.
++  if(!official_updates::allowed(req))return HttpResponse{}; // Offline diagnostic: never connect for unapproved routes.
++  return fetchImpl(req,cancelled,progress,std::string{},0,nullptr,false,req.headOnly);
+ }
+ HttpResponse fetchToSink(
+     const StreamRequest &req, const StreamSink &sink,
+     const std::function<bool()> &cancelled,
+     const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
+-  return HttpResponse{}; // Offline diagnostic: never connect.
++  if(!sink||!official_updates::allowed(req))return HttpResponse{}; // Offline diagnostic: never connect for unapproved routes.
++  return fetchImpl(req,cancelled,progress,std::string{},0,&sink,false,true);
+ }
+ #ifdef RV_ONLINE_HTTP_TESTING
+ HttpResponse fetchTestRoute(
+diff --git a/src/startup_updates_ui.inc b/src/startup_updates_ui.inc
+index 2db0698..2b173d7 100644
+--- a/src/startup_updates_ui.inc
++++ b/src/startup_updates_ui.inc
+@@ -45,7 +45,7 @@
+         startupStage=StartupCheckStage::Idle;startupAppPending=false;startupDataPending=false;startupResultUntil=0;
+     }
+     bool startupCanCheck() const {
+-        return (eclipseNative()||screen==Screen::Grid||(screen==Screen::SettingsItems&&settingsCategory==help::OnlineFiles))&&capture==Capture::Closed&&workPurpose==WorkPurpose::None&&!modal&&
++        return screen!=Screen::EclipseCommunity&&(eclipseNative()||screen==Screen::Grid||(screen==Screen::SettingsItems&&settingsCategory==help::OnlineFiles))&&capture==Capture::Closed&&workPurpose==WorkPurpose::None&&!modal&&
+             !onlineBusy()&&!updateBusy()&&!transferSession&&lib.settings.legalNoticeAccepted;
+     }
+     bool startupGridIdle() const {return screen==Screen::Grid&&startupCanCheck()&&!modal&&!touchDown;}
+@@ -63,7 +63,7 @@
+         using R=startup_updates::Result;
+         // A manual network task always has priority over the passive check.
+         if(startupStage==StartupCheckStage::Idle||startupStage==StartupCheckStage::Offline)return;
+-        if((startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning)&&(onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None)){
++        if((startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning)&&(screen==Screen::EclipseCommunity||onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None)){
+             if(startupAppRunning)startupAppWork.cancel();
+             if(startupDataRunning)startupDataWork.cancel();
+             if(startupCoverRunning)startupCoverWork.cancel();
+diff --git a/src/update.cpp b/src/update.cpp
+index 7e4e7e0..9b866ce 100644
+--- a/src/update.cpp
++++ b/src/update.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Independently authored updater core. No installation architecture.
+ #include "update.hpp"
++#include "official_update_transport.hpp"
+ #include "update_worker.hpp"
+ #include "update_web.hpp"
+ #include "json.hpp"
+@@ -109,7 +110,7 @@ bool releaseFields(const Release& r,std::string& error) {
+     if(!version(r.tag,v,true)||r.version!=(r.tag[0]=='v'?r.tag.substr(1):r.tag)||r.appVersion!=appVersion(v)) return fail(error,"Invalid release tag/version/APP_VER");
+     if(!text(r.name,256)||!text(r.changelog,ChangelogLimit)) return fail(error,"Release display text exceeds its bound");
+     if(r.pageUrl!=Repo+"/releases/tag/"+r.tag) return fail(error,"Release page is not the exact repository/tag URL");
+-    if(r.assetName!="RetroVaultBeta-"+r.version+".vpk" || r.assetUrl!=Repo+"/releases/download/"+r.tag+"/"+r.assetName) return fail(error,"Installer asset name/URL is not the exact repository/tag/version");
++    if(!online::official_updates::appName(r.assetName,r.version) || r.assetUrl!=Repo+"/releases/download/"+r.tag+"/"+r.assetName) return fail(error,"Installer asset name/URL is not the exact repository/tag/version");
+     if(r.size==0||r.size>ArchiveByteLimit) return fail(error,"Installer size is zero or exceeds 256 MiB");
+     if(!hex(r.sha256)) return fail(error,"Installer requires an authenticated SHA-256 asset digest");
+     return true;
+@@ -612,7 +613,7 @@ bool parseReleases(const std::string& bytes,const std::string& current,Release&
+             if(lower.size()<4||lower.substr(lower.size()-4)!=".vpk") continue;
+             ++installers;
+             std::string uploaded,digest;
+-            if(name!="RetroVaultBeta-"+r.version+".vpk"||!str(a,"state",uploaded,32)||uploaded!="uploaded"||!str(a,"browser_download_url",r.assetUrl,1024)||!uint(a,"size",r.size)||!str(a,"digest",digest,80)||digest.compare(0,7,"sha256:")!=0) return fail(error,"Newest release installer is missing its exact name/upload state/size/SHA-256 digest");
++            if(!online::official_updates::appName(name,r.version)||!str(a,"state",uploaded,32)||uploaded!="uploaded"||!str(a,"browser_download_url",r.assetUrl,1024)||!uint(a,"size",r.size)||!str(a,"digest",digest,80)||digest.compare(0,7,"sha256:")!=0) return fail(error,"Newest release installer is missing its exact name/upload state/size/SHA-256 digest");
+             r.assetName=name; r.sha256=digest.substr(7);
+             for(auto& c:r.sha256) if(c>='A'&&c<='F') c=char(c+32);
+         }
+@@ -711,7 +712,7 @@ struct UpdateWork::Impl {
+                 const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-Clock::now()).count();
+                 if(remaining<=0) { end(Phase::Error,"Update check failed",original+"; check deadline exceeded"); return false; }
+                 online::HttpRequest req; req.url=url; req.maxBytes=JsonLimit; req.allowedHosts=hosts; req.caBundlePath=ca;
+-                req.timeoutMs=static_cast<std::uint32_t>(std::min<std::int64_t>(limit,remaining)); req.headOnly=head;
++                req.timeoutMs=static_cast<std::uint32_t>(std::min<std::int64_t>(limit,remaining)); req.headOnly=head; req.maxRedirects=head?3:0;
+                 response=fetch(req,[this,deadline]{return cancelled.load()||Clock::now()>=deadline;},{});
+                 if(cancelled) { end(Phase::Cancelled,"Update check cancelled"); return false; }
+                 if(Clock::now()>=deadline) { end(Phase::Error,"Update check failed",original+"; check deadline exceeded"); return false; }
+diff --git a/src/update_web.cpp b/src/update_web.cpp
+index 46524e2..2967927 100644
+--- a/src/update_web.cpp
++++ b/src/update_web.cpp
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ #include "update_web.hpp"
++#include "official_update_transport.hpp"
+ #include <algorithm>
+ #include <cstdio>
+ #include <map>
+@@ -407,7 +408,7 @@ bool parseExpandedAssets(const std::string& html,const Candidate& candidate,Asse
+             }
+             if(!vpk(name)) continue;
+             ++installers;
+-            if(name!="RetroVaultBeta-"+candidate.version+".vpk" || copies.size()!=1 || hash.empty()) return fail(error,"Installer requires its exact name and same-row SHA-256 clipboard digest");
++            if(!online::official_updates::appName(name,candidate.version) || copies.size()!=1 || hash.empty()) return fail(error,"Installer requires its exact name and same-row SHA-256 clipboard digest");
+             selected.assetName=name; selected.assetUrl=Repo+href.substr(RepoPath.size()); selected.sha256=hash;
+         }
+         if(installers!=1) return fail(error,"Expanded assets require exactly one unambiguous VPK across all rows");
+diff --git a/tests/fixtures/update_install_fixture.hpp b/tests/fixtures/update_install_fixture.hpp
+index 9057684..446dca0 100644
+--- a/tests/fixtures/update_install_fixture.hpp
++++ b/tests/fixtures/update_install_fixture.hpp
+@@ -33,7 +33,7 @@ inline std::uint32_t get32(const std::string &s, std::size_t p) {
+          std::uint32_t((unsigned char)s[p + 3]) << 24;
+ }
+ inline std::string sfo(std::string version = "01.16",
+-                       std::string title = "RETROVLT1",
++                       std::string title = "RVOF00001",
+                        std::string category = "gd") {
+   std::vector<std::pair<std::string, std::string>> fields = {
+       {"TITLE_ID", title}, {"CATEGORY", category}, {"APP_VER", version}};
+diff --git a/tests/official_update_transport_test.cpp b/tests/official_update_transport_test.cpp
+new file mode 100644
+index 0000000..38bd912
+--- /dev/null
++++ b/tests/official_update_transport_test.cpp
+@@ -0,0 +1,57 @@
++#include "official_update_transport.hpp"
++#include <cassert>
++#include <iostream>
++// Pure policy unit test: no production network linkage or IO.
++namespace rv::online {
++const std::vector<std::string>& defaultAllowedHosts(){
++    static const std::vector<std::string> empty;return empty;
++}
++}
++using namespace rv::online;
++using namespace rv::online::official_updates;
++int main(){
++    HttpRequest req;req.maxRedirects=0;req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
++    req.allowedHosts={"raw.githubusercontent.com"};req.maxBytes=16*1024;req.fresh=true;
++    for(auto url:{Database,Covers,Translations}){req.url=url;assert(allowed(req));}
++    auto deny=req;deny.url="https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/other.json";assert(!allowed(deny));
++    deny=req;deny.fresh=false;assert(!allowed(deny));
++    deny=req;deny.maxBytes++;assert(!allowed(deny));
++    deny=req;deny.communityBearer="secret";assert(!allowed(deny));
++    deny=req;deny.betaJson=true;assert(!allowed(deny));
++    deny=req;deny.rangeLength=1;assert(!allowed(deny));
++    deny=req;deny.maxRedirects=1;assert(!allowed(deny));
++    deny=req;deny.allowedHosts.push_back("example.test");assert(!allowed(deny));
++    deny=req;deny.caBundlePath="untrusted.ca";assert(!allowed(deny));
++    deny=req;deny.url+="?private=1";assert(!allowed(deny));
++    req.url=Releases;req.allowedHosts={"api.github.com"};req.maxBytes=JsonByteLimit;req.fresh=false;assert(allowed(req));
++    deny=req;deny.url="https://api.github.com/repos/Humpelfunftel/other/releases?per_page=20";assert(!allowed(deny));
++    req.allowedHosts={"github.com"};req.url=Atom;assert(allowed(req));
++    req.url=std::string(Expanded)+"v2.19";assert(allowed(req));
++    deny=req;deny.url=std::string(Expanded)+"v2.19/anything";assert(!allowed(deny));
++    req.url=std::string(Download)+"v2.19/RetroVault.vpk";req.headOnly=true;req.maxRedirects=3;
++    req.allowedHosts={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com","api.github.com"};assert(allowed(req));
++    deny=req;deny.url=std::string(Download)+"v2.19/wrong.vpk";assert(!allowed(deny));
++    deny=req;deny.headOnly=false;assert(!allowed(deny));
++    StreamRequest stream;stream.caBundlePath=req.caBundlePath;stream.url=req.url;stream.allowedHosts=req.allowedHosts;assert(allowed(stream));
++    stream.url=std::string(Download)+"v2.19/RetroVaultBeta-2.19.vpk";assert(allowed(stream));
++    auto bad=stream;bad.url=std::string(Download)+"v2.19/RetroVaultBeta-2.18.vpk";assert(!allowed(bad));
++    bad=stream;bad.url=std::string(Download)+"v2.19/RetroVault.vpk?x=1";assert(!allowed(bad));
++    bad=stream;bad.url="https://github.com/other/repo/releases/download/v2.19/RetroVault.vpk";assert(!allowed(bad));
++    bad=stream;bad.url="https://release-assets.githubusercontent.com/anything";assert(!allowed(bad));
++    bad=stream;bad.maxBytes++;assert(!allowed(bad));
++    stream.allowedHosts={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"};stream.maxBytes=32*MiB;
++    for(auto tag:{"database-7","cover-12","translation-3"}){stream.url=std::string(Download)+tag+"/pack.sqlite";assert(allowed(stream));}
++    stream.url=std::string(Download)+"translation-3/pack.sqlite";stream.maxBytes=64*MiB;assert(allowed(stream));
++    bad=stream;bad.maxBytes++;assert(!allowed(bad));
++    stream.url=std::string(Download)+"database-7/pack.sqlite";assert(!allowed(stream));
++    stream.maxBytes=32*MiB;assert(allowed(stream));
++    for(auto route:{"cover-/pack.sqlite","database-7/../pack.sqlite","database-7/pack.zip","translation-3/game.rom","cover-12/pack.sqlite%3f","cover-12/pack.sqlite#x","v2.19/pack.sqlite"}){
++        bad=stream;bad.url=std::string(Download)+route;assert(!allowed(bad));
++    }
++    bad=stream;bad.allowedHosts.push_back("evil.test");assert(!allowed(bad));
++    bad=stream;bad.caBundlePath="other.ca";assert(!allowed(bad));
++    bad=stream;bad.maxRedirects=4;assert(!allowed(bad));
++    assert(redirectHost("release-assets.githubusercontent.com"));assert(redirectHost("objects.githubusercontent.com"));
++    assert(!redirectHost("github.com"));assert(!redirectHost("api.github.com"));assert(!redirectHost("release-assets.githubusercontent.com.evil.test"));
++    std::cout<<"PASS exact official manifest, metadata, HEAD and VPK/data release-asset routes; denied credentials, other repositories, non-package sources, unsafe paths, byte/certificate/redirect violations\n";
++}
+diff --git a/tests/support/update_core_stubs.cpp b/tests/support/update_core_stubs.cpp
+index e9638ee..5ccbe87 100644
+--- a/tests/support/update_core_stubs.cpp
++++ b/tests/support/update_core_stubs.cpp
+@@ -20,7 +20,7 @@ bool inspectVpk(const std::string& path,const std::string& expected,PackageInfo&
+     if(update_unit_package::mode==1) { error="Synthetic package inspector refusal"; return false; }
+     std::ifstream f(path,std::ios::binary); std::string bytes(std::istreambuf_iterator<char>(f),{});
+     if(bytes.find("SYNTHETIC-UPDATER-UNIT-PACKAGE")!=0) { error="Not the explicit synthetic portable-unit payload"; return false; }
+-    out.titleId=update_unit_package::mode==2?"WRONGID01":"RETROVLT1"; out.appVersion=expected; out.expandedBytes=bytes.size()+100; out.entries=4;
++    out.titleId=update_unit_package::mode==2?"WRONGID01":"RVOF00001"; out.appVersion=expected; out.expandedBytes=bytes.size()+100; out.entries=4;
+     return true;
+ }
+ } namespace online {
+diff --git a/tests/update_download_test.cpp b/tests/update_download_test.cpp
+index cbfd5d2..b6352f2 100644
+--- a/tests/update_download_test.cpp
++++ b/tests/update_download_test.cpp
+@@ -35,7 +35,7 @@ void successAndNoOverwrite() {
+     };
+     UpdateWork w(fetch(Json::array({release()})),backend);
+     auto r=checked(w,root); UCHECK(w.startDownload(root.path,r)); auto s=done(w);
+-    UCHECK(s.phase==Phase::Ready); UCHECK(chunks>1); UCHECK(s.bytes==payload.size()); UCHECK(s.total==payload.size()); UCHECK(s.verifiedPath==archivePath(root.path)); UCHECK(s.package.titleId=="RETROVLT1"); UCHECK(root.get("updates/update.vpk")==payload);
++    UCHECK(s.phase==Phase::Ready); UCHECK(chunks>1); UCHECK(s.bytes==payload.size()); UCHECK(s.total==payload.size()); UCHECK(s.verifiedPath==archivePath(root.path)); UCHECK(s.package.titleId=="RVOF00001"); UCHECK(root.get("updates/update.vpk")==payload);
+     Job j; std::string e; UCHECK(readJob(root.path,j,e)); UCHECK(j.state=="verified"); UCHECK(j.currentVersion=="1.15"); UCHECK(j.version=="1.16"); UCHECK(j.expectedAppVersion=="01.16"); UCHECK(j.sha256==sha(payload));
+     const auto job=root.get("updates/job.json"); UCHECK(w.startDownload(root.path,r)); UCHECK(done(w).phase==Phase::Error); UCHECK(root.get("updates/update.vpk")==payload); UCHECK(root.get("updates/job.json")==job); checkUntouched(root);
+ }
+diff --git a/tests/update_install_test.cpp b/tests/update_install_test.cpp
+index a070e4d..b1d5af6 100644
+--- a/tests/update_install_test.cpp
++++ b/tests/update_install_test.cpp
+@@ -36,12 +36,12 @@ struct Setup {
+   Job job;
+   Setup() {
+     root = temp.path + "/data";
+-    installed = temp.path + "/app/RETROVLT1";
++    installed = temp.path + "/app/RVOF00001";
+     std::filesystem::create_directories(root + "/updates");
+     std::filesystem::create_directories(installed);
+     std::filesystem::create_directories(temp.path + "/patch");
+     config.installedRoot = installed;
+-    config.patchRoot = temp.path + "/patch/RETROVLT1";
++    config.patchRoot = temp.path + "/patch/RVOF00001";
+     setInstallTestConfig(config);
+     auto old = rvfixture::items("01.15");
+     old.pop_back();
+diff --git a/tests/update_package_test.cpp b/tests/update_package_test.cpp
+index 61b4244..fd5f36f 100644
+--- a/tests/update_package_test.cpp
++++ b/tests/update_package_test.cpp
+@@ -22,7 +22,7 @@ int main() {
+   auto valid = rvfixture::zip(rvfixture::items());
+   rvfixture::write(archive, valid);
+   check(inspectVpk(archive, "01.16", info, error), "valid inspect: " + error);
+-  check(info.titleId == "RETROVLT1" && info.appVersion == "01.16" &&
++  check(info.titleId == "RVOF00001" && info.appVersion == "01.16" &&
+             info.entries == 10,
+         "package identity/count");
+   check(!std::filesystem::exists(temp.path + "/stage"), "inspect read-only");
+@@ -96,7 +96,7 @@ int main() {
+   items.erase(items.begin() + 3);
+   reject(rvfixture::zip(items), "missing full-package SELF");
+   for (auto spec : std::vector<std::pair<std::string, std::string>>{
+-           {"NOTOURS1", "gd"}, {"RETROVLT1", "ac"}}) {
++           {"NOTOURS1", "gd"}, {"RVOF00001", "ac"}}) {
+     items = rvfixture::items();
+     items[1].data = rvfixture::sfo("01.16", spec.first, spec.second);
+     reject(rvfixture::zip(items), "SFO identity/category");
+diff --git a/tests/update_pipeline_test.cpp b/tests/update_pipeline_test.cpp
+index 96939f4..47adfad 100644
+--- a/tests/update_pipeline_test.cpp
++++ b/tests/update_pipeline_test.cpp
+@@ -44,7 +44,7 @@ std::string sha(const std::string &bytes) {
+ }
+ // Modify private copies only; the shared fixture header remains unchanged.
+ std::vector<rvfixture::Item> packageItems(const std::string &version = "01.16",
+-                                        const std::string &title = "RETROVLT1") {
++                                        const std::string &title = "RVOF00001") {
+   auto items = rvfixture::items();
+   items[1].data = rvfixture::sfo(version, title);
+   for (auto &item : items) {
+@@ -54,7 +54,7 @@ std::vector<rvfixture::Item> packageItems(const std::string &version = "01.16",
+   return items;
+ }
+ const std::string repo = "https://github.com/Humpelfunftel/RetroVault-Vita";
+-const std::string asset = "RetroVaultBeta-1.16.vpk";
++const std::string asset = "RetroVault.vpk";
+ const std::string assetUrl = repo + "/releases/download/v1.16/" + asset;
+ const std::string testCa = "/synthetic-transport-only/no-tls-ca.pem";
+ std::string metadata(const std::string &digest, std::size_t size) {
+@@ -69,7 +69,7 @@ std::string metadata(const std::string &digest, std::size_t size) {
+ struct Setup {
+   rvfixture::Temp temp;
+   std::string root = temp.path + "/data/RetroVault";
+-  std::string installed = temp.path + "/app/RETROVLT1";
++  std::string installed = temp.path + "/app/RVOF00001";
+   InstallTestConfig config;
+   std::map<std::string, std::string> baseline;
+   Setup() {
+@@ -77,7 +77,7 @@ struct Setup {
+     fs::create_directories(installed);
+     fs::create_directories(temp.path + "/patch");
+     config.installedRoot = installed;
+-    config.patchRoot = temp.path + "/patch/RETROVLT1";
++    config.patchRoot = temp.path + "/patch/RVOF00001";
+     setInstallTestConfig(config); // Never a native destination override.
+     auto old = rvfixture::items("01.15");
+     old.pop_back();
+@@ -206,13 +206,13 @@ void success(const std::vector<rvfixture::Item> &items, const std::string &bytes
+   check(status.phase == Phase::Ready && status.bytes == bytes.size() &&
+             status.total == bytes.size() && status.verifiedPath == archivePath(s.root),
+         "download/hash/real inspect published fixed verified archive: " + status.error);
+-  check(status.package.titleId == "RETROVLT1" && status.package.appVersion == "01.16" &&
++  check(status.package.titleId == "RVOF00001" && status.package.appVersion == "01.16" &&
+             status.package.entries == items.size() && status.package.expandedBytes == expanded,
+         "real ZIP/SFO inspection result");
+   check(rvfixture::read(archivePath(s.root)) == bytes, "archive bytes match synthetic ZIP");
+   Job job;
+   std::string error;
+-  check(readJob(s.root, job, error) && job.protocol == 1 && job.target == "RETROVLT1" &&
++  check(readJob(s.root, job, error) && job.protocol == 1 && job.target == "RVOF00001" &&
+             job.currentVersion == "1.15" && job.version == "1.16" &&
+             job.expectedAppVersion == "01.16" && job.sha256 == sha(bytes) &&
+             job.size == bytes.size() && job.state == "verified", "actual core job handoff");
+@@ -292,10 +292,10 @@ int main() {
+     success(items, bytes);
+     for (bool wrongTitle : {true, false}) {
+       const auto wrong = rvfixture::zip(packageItems(wrongTitle ? "01.16" : "01.15",
+-                                                    wrongTitle ? "WRONGTIT1" : "RETROVLT1"));
++                                                    wrongTitle ? "WRONGTIT1" : "RVOF00001"));
+       refusal(wrongTitle ? "matching-hash wrong-title ZIP" : "matching-hash wrong-version ZIP",
+               wrong, sha(wrong), wrong.size(), "Package verification failed",
+-              wrongTitle ? "SFO must be RETROVLT1" : "version");
++              wrongTitle ? "SFO must be RVOF00001" : "version");
+     }
+     auto altered = items;
+     altered[0].data.back() = '!'; // Still a well-formed ZIP with recomputed CRC; wrong digest only.
+diff --git a/tests/update_test.cpp b/tests/update_test.cpp
+index 58cf3cf..838b6c1 100644
+--- a/tests/update_test.cpp
++++ b/tests/update_test.cpp
+@@ -12,6 +12,13 @@ void parser() {
+     good(Json::array({release("v1.10")}),"1.15"); UCHECK(!newer); UCHECK(r.version=="1.10");
+     good(Json::array({release("v1.15")}),"1.15"); UCHECK(!newer);
+     good(Json::array({release("1.16")})); UCHECK(r.version=="1.16");
++    auto modern=release("v2.19");
++    modern["assets"][0]["name"]="RetroVault.vpk";
++    modern["assets"][0]["browser_download_url"]="https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v2.19/RetroVault.vpk";
++    good(Json::array({modern}),"2.18"); UCHECK(newer); UCHECK(r.assetName=="RetroVault.vpk"); UCHECK(validateRelease(r,"2.18",e));
++    good(Json::array({modern}),"2.19"); UCHECK(!newer);
++    auto duplicateModern=modern; duplicateModern["assets"].push_back(release("v2.19")["assets"][0]); bad(Json::array({duplicateModern}));
++
+     auto draft=release("v99.99"); draft["draft"]=true;
+     good(Json::array({draft,release("v1.10"),release("private-1.99"),release("v1.10-beta"),release("v100.0"),release("v1.2.3")})); UCHECK(r.version=="1.10");
+     good(Json::array()); UCHECK(r.version.empty()); UCHECK(!newer);
+@@ -68,14 +75,14 @@ void checksWorker() {
+ }
+ void jobs() {
+     Job j; j.currentVersion="1.15"; j.version="1.16"; j.expectedAppVersion="01.16"; j.sha256=sha(payload); j.size=payload.size();
+-    Json q={{"protocol",1},{"target","RETROVLT1"},{"currentVersion","1.15"},{"version","1.16"},{"expectedAppVersion","01.16"},{"sha256",sha(payload)},{"size",payload.size()},{"state","verified"}};
++    Json q={{"protocol",1},{"target","RVOF00001"},{"currentVersion","1.15"},{"version","1.16"},{"expectedAppVersion","01.16"},{"sha256",sha(payload)},{"size",payload.size()},{"state","verified"}};
+     std::string e; Job got;
+     UCHECK(parseJob(q.dump(),got,e)); UCHECK(got.version=="1.16");
+     for(const auto& state:{"verified","staged","installing","installed-awaiting-health","completed","failed","recovery-needed"}) { auto bad=q; bad["state"]=state; UCHECK(parseJob(bad.dump(),got,e)); }
+     for(const auto& key:{"path","source","targetPath","command","archivePath"}) { auto bad=q; bad[key]="../../roms/favorite"; UCHECK(!parseJob(bad.dump(),got,e)); }
+     for(const auto& key:{"target","state","sha256","expectedAppVersion","currentVersion","version"}) { auto bad=q; bad[key]="../../roms/favorite"; UCHECK(!parseJob(bad.dump(),got,e)); }
+     auto bad=q; bad["protocol"]=2; UCHECK(!parseJob(bad.dump(),got,e)); bad=q; bad["size"]=-1; UCHECK(!parseJob(bad.dump(),got,e)); bad=q; bad["version"]="1.10"; bad["expectedAppVersion"]="01.10"; UCHECK(!parseJob(bad.dump(),got,e));
+-    auto duplicate=q.dump(); duplicate.pop_back(); duplicate+=",\"target\":\"RETROVLT1\"}"; UCHECK(!parseJob(duplicate,got,e));
++    auto duplicate=q.dump(); duplicate.pop_back(); duplicate+=",\"target\":\"RVOF00001\"}"; UCHECK(!parseJob(duplicate,got,e));
+     Root root; root.put("roms/favorite.txt","USER DATA"); UCHECK(!writeJob(root.path,j,e)); root.put("updates/update.vpk",payload); UCHECK(writeJob(root.path,j,e)); auto original=root.get("updates/job.json");
+     UCHECK(readJob(root.path,got,e)); UCHECK(got.sha256==sha(payload)); UCHECK(!writeJob(root.path,j,e)); UCHECK(root.get("updates/job.json")==original);
+     UCHECK(!changeJobState(root.path,"verified","installing",e));
+diff --git a/tests/update_web_test.cpp b/tests/update_web_test.cpp
+index 07b267a..333730a 100644
+--- a/tests/update_web_test.cpp
++++ b/tests/update_web_test.cpp
+@@ -150,6 +150,10 @@ void assetTests() {
+     CHECK(parseExpandedAssets(replace(s,"<clipboard-copy ","<clipboard-copy data-example "),c,a,error));
+     auto upper=Hash; for(auto& ch:upper) if(ch>='a'&&ch<='f') ch=char(ch-32);
+     CHECK(parseExpandedAssets(assets(row("RetroVaultBeta-1.21.vpk",upper)),c,a,error)); CHECK(a.sha256==Hash);
++    CHECK(parseExpandedAssets(assets(row("RetroVault.vpk")),c,a,error)); CHECK(a.assetName=="RetroVault.vpk");
++    CHECK(a.assetUrl==Repo+"/releases/download/v1.21/RetroVault.vpk"); CHECK(a.sha256==Hash);
++    CHECK(!parseExpandedAssets(assets(row("RetroVault.vpk")+row()),c,a,error));
++
+     CHECK(parseExpandedAssets(assets(row("readme.txt")+row()),c,a,error));
+     const auto source="<li><a href='"+Path+"/archive/refs/tags/v1.21.zip'>Source code\n(zip)</a></li>";
+     CHECK(parseExpandedAssets(assets(row()+source),c,a,error));

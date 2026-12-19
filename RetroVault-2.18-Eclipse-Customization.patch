@@ -1,0 +1,989 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1071123..136ca81 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -74,9 +74,9 @@ add_library(rv_update STATIC src/update.cpp src/update_web.cpp src/update_packag
+ target_include_directories(rv_update PUBLIC include)
+ target_link_libraries(rv_update PUBLIC rv_online_http)
+ target_compile_options(rv_update PRIVATE -Os -Wall -Wextra -Wpedantic)
+-add_library(rv_description_update STATIC src/description_update.cpp src/cover_update.cpp src/translation_update.cpp)
++add_library(rv_description_update STATIC src/description_update.cpp src/cover_update.cpp src/translation_update.cpp src/customization_update.cpp)
+ target_include_directories(rv_description_update PUBLIC include)
+-target_link_libraries(rv_description_update PUBLIC rv_online_http)
++target_link_libraries(rv_description_update PUBLIC rv_online_http z)
+ target_compile_options(rv_description_update PRIVATE -Os -Wall -Wextra -Wpedantic)
+ if(RV_HOST_TESTS)
+   target_compile_definitions(rv_online PUBLIC RV_ONLINE_WORK_TESTING)
+diff --git a/include/customization_update.hpp b/include/customization_update.hpp
+new file mode 100644
+index 0000000..748750e
+--- /dev/null
++++ b/include/customization_update.hpp
+@@ -0,0 +1,41 @@
++#pragma once
++#include "description_worker.hpp"
++#include <map>
++#include <string>
++#include <vector>
++#include <cstdint>
++
++namespace rv::cosmetics {
++constexpr const char* FeedUrl="https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/customization-updates/manifest.json";
++constexpr uint64_t MaxBytes=32ull*1024*1024;
++struct Manifest {unsigned revision=0;uint64_t bytes=0;std::string title,sha,url;};
++bool parseManifest(const std::string&,Manifest&);
++bool assetName(const std::string&);
++bool validateAsset(const std::string&,const std::vector<uint8_t>&);
++// Collection is an optional presentation layer. No profile, save or settings writes.
++struct Collection {
++    unsigned installed=0,active=0;
++    std::map<std::string,std::string> paths;
++    void reload(const std::string& root);
++    bool toggle(const std::string& root);
++    std::string resolve(const std::string& original) const;
++};
++enum class Phase {Idle,Checking,Available,Current,Downloading,Installed,Cancelled,Error};
++struct Status {Phase phase=Phase::Idle;Manifest manifest;uint64_t bytes=0;bool running=false;};
++class Work {
++    descriptions::detail::Worker worker;
++    mutable descriptions::detail::WorkerMutex lock;
++    std::atomic<bool> stop{false};
++    Status state;
++    void finishWith(Phase);
++public:
++    ~Work(){cancel();finish();}
++    bool check(unsigned installed);
++    bool download(const std::string& root,const Manifest&);
++    void cancel(){stop=true;}
++    void finish();
++    Status status() const;
++};
++// Offline parser used by installer and isolated host regression tests.
++bool unpack(const std::string& file,const std::string& directory,const Manifest&,const std::function<bool()>& cancelled);
++}
+diff --git a/include/eclipse_ui.hpp b/include/eclipse_ui.hpp
+index 3612690..f53bde8 100644
+--- a/include/eclipse_ui.hpp
++++ b/include/eclipse_ui.hpp
+@@ -8,7 +8,7 @@ namespace rv::eclipse {
+ // No rendering, I/O, allocation, or platform dependency. The legacy screens
+ // retain their exact numeric ordering until the new renderer is integrated.
+ inline constexpr int Width=960, Height=544;
+-enum class Screen {Grid,Detail,Settings,Options,Edit,About,ManageSaves,CoverViewer,Gallery,FilePicker,Files,Transfers,CoverSearch,Storage,Online,Sources,SettingsItems,TutorialIndex,TutorialChapter,Updates,Profiles,ProfileView,DatabaseUpdates,ContactCommunity,CoverUpdates,TranslationUpdates,EclipseHome,EclipseCommunity,EclipseNews};
++enum class Screen {Grid,Detail,Settings,Options,Edit,About,ManageSaves,CoverViewer,Gallery,FilePicker,Files,Transfers,CoverSearch,Storage,Online,Sources,SettingsItems,TutorialIndex,TutorialChapter,Updates,Profiles,ProfileView,DatabaseUpdates,ContactCommunity,CoverUpdates,TranslationUpdates,EclipseHome,EclipseCommunity,EclipseNews,CustomizationUpdates};
+ enum class Section { Home, Library, Profiles, WorldChat, NewsHub, Settings };
+ inline constexpr std::array<Section,6> Sections{Section::Home,Section::Library,Section::Profiles,Section::WorldChat,Section::NewsHub,Section::Settings};
+ inline constexpr Section sectionFor(Screen s) noexcept {
+diff --git a/include/help_content.hpp b/include/help_content.hpp
+index de7b588..a8716cd 100644
+--- a/include/help_content.hpp
++++ b/include/help_content.hpp
+@@ -19,6 +19,8 @@ inline constexpr int ImportDescriptionAction=48;
+ inline constexpr int AutoUpdateChecksAction=49;
+ inline constexpr int SeasonalThemeAction=50;
+ inline constexpr int ReturnDestinationAction=51;
++inline constexpr int CustomizationAction=52;
++inline constexpr Local UpdateCustomizationLabel{"Customization updates","Design-Updates","Actualizaciones de personalización"};
+ inline constexpr Local TutorialLabel{"Help Center", "Hilfezentrum", "Centro de ayuda"};
+ inline constexpr std::array<Local, CategoryCount> CategoryTitles{{
+     {"General", "Allgemein", "General"},
+@@ -49,7 +51,7 @@ inline constexpr std::array<Local, CategoryCount> CategorySubtitles{{
+ inline const std::vector<int>& settingIds(int category) {
+     static const std::array<std::vector<int>, CategoryCount> groups{{
+         {0,2,3,4,5,6,SeasonalThemeAction}, {15,17,30,13,14,36,32,18}, {42,45,46}, {7,8,9,10,11,12,16,ReturnDestinationAction},
+-        {31,33,35,37,38,39,40,41,AutoUpdateChecksAction}, {19,28}, {25,22,23,48}, {47,34}, {20,29}, {1}
++        {31,33,35,37,CustomizationAction,38,39,40,41,AutoUpdateChecksAction}, {19,28}, {25,22,23,48}, {47,34}, {20,29}, {1}
+     }};
+     static const std::vector<int> empty;
+     return category >= 0 && category < CategoryCount ? groups[size_t(category)] : empty;
+diff --git a/include/official_update_transport.hpp b/include/official_update_transport.hpp
+index d98dd02..d38070e 100644
+--- a/include/official_update_transport.hpp
++++ b/include/official_update_transport.hpp
+@@ -12,8 +12,9 @@ inline constexpr std::string_view Atom = "https://github.com/Humpelfunftel/Retro
+ inline constexpr std::string_view Database = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/database-updates/manifest.json";
+ inline constexpr std::string_view Covers = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/cover-updates/manifest.json";
+ inline constexpr std::string_view Translations = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/translation-updates/manifest.json";
++inline constexpr std::string_view Customization = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/customization-updates/manifest.json";
+ inline constexpr std::uint64_t MiB=1024ull*1024;
+-enum class Asset { None, App, Database, Cover, Translation };
++enum class Asset { None, App, Database, Cover, Translation, Customization };
+ inline bool begins(std::string_view s,std::string_view prefix){return s.substr(0,prefix.size())==prefix;}
+ inline bool ends(std::string_view s,std::string_view suffix){return s.size()>=suffix.size()&&s.substr(s.size()-suffix.size())==suffix;}
+ inline bool token(std::string_view s,std::size_t limit){
+@@ -41,6 +42,7 @@ inline Asset asset(std::string_view url){
+     if(!token(tag,96)||!token(name,160))return Asset::None;
+     auto version=numericVersion(tag);
+     if(!version.empty()&&appName(name,version))return Asset::App;
++    if(begins(tag,"customization-")&&name=="pack.rvcos"){auto r=tag.substr(14);if(!r.empty()&&r.size()<=9&&r.front()!='0'&&std::all_of(r.begin(),r.end(),[](char c){return c>='0'&&c<='9';}))return Asset::Customization;}
+     if(name.size()<=7||!ends(name,".sqlite"))return Asset::None;
+     if(begins(tag,"database-")&&tag.size()>9)return Asset::Database;
+     if(begins(tag,"cover-")&&tag.size()>6)return Asset::Cover;
+@@ -71,7 +73,7 @@ inline bool allowed(const HttpRequest& r){
+     std::string_view url(r.url);
+     if(r.headOnly)return asset(url)==Asset::App&&assetHosts(r.allowedHosts,Asset::App)&&r.maxBytes<=JsonByteLimit;
+     if(r.maxRedirects!=0)return false; // exact no-redirect metadata routes
+-    if(url==Database||url==Covers||url==Translations)
++    if(url==Database||url==Covers||url==Translations||url==Customization)
+         return r.maxBytes<=16*1024&&r.fresh&&r.allowedHosts==std::vector<std::string>{"raw.githubusercontent.com"};
+     if(r.maxBytes>JsonByteLimit)return false;
+     if(url==Releases)return r.allowedHosts==std::vector<std::string>{"api.github.com"};
+diff --git a/include/platform.hpp b/include/platform.hpp
+index 592026d..94abd96 100644
+--- a/include/platform.hpp
++++ b/include/platform.hpp
+@@ -24,7 +24,7 @@ public:
+     ~Music();
+     Music(const Music&) = delete;
+     Music& operator=(const Music&) = delete;
+-    void configure(const std::string& root, const Settings& settings);
++    void configure(const std::string& root, const Settings& settings,const std::string& cosmeticMusic={});
+     void pause();
+ private:
+     struct Impl;
+diff --git a/src/cover_updates_ui.inc b/src/cover_updates_ui.inc
+index 4dbc6e5..b8aeb30 100644
+--- a/src/cover_updates_ui.inc
++++ b/src/cover_updates_ui.inc
+@@ -25,7 +25,7 @@
+     uint64_t coverRevision(){ensureCoverReader();return coverReader->info().revision;}
+     bool coverUpdatesBusy() const{return !coverUpdateHandled||coverApplyQueued;}
+     bool coverUpdatesOwnScreen() const{return screen==Screen::CoverUpdates||coverUpdatesBusy();}
+-    bool coverUpdateConflict() const{return translationUpdatesOwnScreen()||updatesOwnScreen()||screen==Screen::DatabaseUpdates||databaseBusy()||onlineBusy()||transferSession||workPurpose!=WorkPurpose::None||mediaWork.status().running;}
++    bool coverUpdateConflict() const{return customizationOwnScreen()||translationUpdatesOwnScreen()||updatesOwnScreen()||screen==Screen::DatabaseUpdates||databaseBusy()||onlineBusy()||transferSession||workPurpose!=WorkPurpose::None||mediaWork.status().running;}
+     void coverUpdateCheck(){
+         if(coverUpdatesBusy()||coverUpdateConflict())return;
+         coverUpdateMessage.clear();coverUpdateScroll=0;
+diff --git a/src/customization_update.cpp b/src/customization_update.cpp
+new file mode 100644
+index 0000000..3bde4e7
+--- /dev/null
++++ b/src/customization_update.cpp
+@@ -0,0 +1,237 @@
++#include "customization_update.hpp"
++#include "online_http.hpp"
++#include "json.hpp"
++#include <mbedtls/sha256.h>
++#include <zlib.h>
++#include <algorithm>
++#include <array>
++#include <cstdio>
++#include <fstream>
++#include <set>
++#include <sys/stat.h>
++#ifdef __vita__
++#include <psp2/io/dirent.h>
++#include <psp2/io/fcntl.h>
++#include <psp2/io/stat.h>
++#else
++#include <dirent.h>
++#endif
++#include <cstring>
++#include <cerrno>
++#include <fcntl.h>
++#include <unistd.h>
++
++namespace rv::cosmetics {
++namespace {
++using Lock=descriptions::detail::WorkerLock;
++using Json=nlohmann::json;
++const std::string prefix="app0:/assets/";
++std::string base(const std::string& root){return root+"/customization-packs";}
++std::string folder(const std::string& root,unsigned r){return base(root)+"/pack-"+std::to_string(r);}
++bool digits(const std::string& s,unsigned& n){if(s.empty()||s.size()>9||(s.size()>1&&s[0]=='0'))return false;n=0;for(char c:s){if(c<'0'||c>'9')return false;n=n*10+unsigned(c-'0');}return true;}
++bool group(std::string s,const std::string& start,const std::string& end,std::initializer_list<unsigned> maxes){
++    if(s.size()<=start.size()+end.size()||s.compare(0,start.size(),start)||s.compare(s.size()-end.size(),end.size(),end))return false;
++    s=s.substr(start.size(),s.size()-start.size()-end.size());
++    size_t i=0;
++    for(auto max:maxes){auto d=s.find('-');unsigned n;if(!digits(s.substr(0,d),n)||n>max)return false;
++        if(++i==maxes.size())return d==s.npos;
++        if(d==s.npos)return false;s.erase(0,d+1);}
++    return false;
++}
++bool dir(const std::string& p){struct stat st{};
++#ifdef __vita__
++    return stat(p.c_str(),&st)==0&&S_ISDIR(st.st_mode);
++#else
++    return lstat(p.c_str(),&st)==0&&S_ISDIR(st.st_mode)&&!S_ISLNK(st.st_mode);
++#endif
++}
++bool make(const std::string& p){
++#ifdef __vita__
++    return sceIoMkdir(p.c_str(),0706)==0;
++#else
++    return mkdir(p.c_str(),0700)==0;
++#endif
++}
++bool move(const std::string& a,const std::string& b){
++#ifdef __vita__
++    return sceIoRename(a.c_str(),b.c_str())==0;
++#else
++    return std::rename(a.c_str(),b.c_str())==0;
++#endif
++}
++void removeDir(const std::string& p){
++#ifdef __vita__
++    sceIoRmdir(p.c_str());
++#else
++    rmdir(p.c_str());
++#endif
++}
++bool absent(const std::string& p){struct stat st{};
++#ifdef __vita__
++    return stat(p.c_str(),&st)!=0&&errno==ENOENT;
++#else
++    return lstat(p.c_str(),&st)!=0&&errno==ENOENT;
++#endif
++}
++bool ordinary(const std::string& p){struct stat st{};
++#ifdef __vita__
++    return stat(p.c_str(),&st)==0&&S_ISREG(st.st_mode);
++#else
++    return lstat(p.c_str(),&st)==0&&S_ISREG(st.st_mode);
++#endif
++}
++bool entries(const std::string& p,std::vector<std::string>& names){
++#ifdef __vita__
++    const SceUID d=sceIoDopen(p.c_str());if(d<0)return false;bool ok=true;for(;;){SceIoDirent e{};int r=sceIoDread(d,&e);if(r<0){ok=false;break;}if(!r)break;std::string n=e.d_name;if(n=="."||n=="..")continue;if(names.size()>=1500){ok=false;break;}names.push_back(n);}sceIoDclose(d);return ok;
++#else
++    DIR* d=opendir(p.c_str());if(!d)return false;bool ok=true;for(;;){errno=0;auto* e=readdir(d);if(!e){if(errno)ok=false;break;}std::string n=e->d_name;if(n=="."||n=="..")continue;if(names.size()>=1500){ok=false;break;}names.push_back(n);}closedir(d);return ok;
++#endif
++}
++std::string flat(std::string n){std::replace(n.begin(),n.end(),'/','_');return n;}
++uint32_t le(const uint8_t* b){return uint32_t(b[0])|(uint32_t(b[1])<<8)|(uint32_t(b[2])<<16)|(uint32_t(b[3])<<24);}
++uint32_t be(const uint8_t* b){return (uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|b[3];}
++bool read(std::istream& f,void* p,size_t n){return bool(f.read(static_cast<char*>(p),n));}
++bool write(const std::string& path,const void* p,size_t n){std::ofstream f(path,std::ios::binary|std::ios::trunc);f.write(static_cast<const char*>(p),n);f.close();return bool(f);}
++bool png(const std::vector<uint8_t>& b){
++    if(b.size()<57||b.size()>2*1024*1024||std::memcmp(b.data(),"\x89PNG\r\n\x1a\n",8))return false;
++    size_t i=8;unsigned w=0,h=0;bool end=false,have=false;std::vector<uint8_t> compressed;
++    while(i+12<=b.size()){
++        size_t n=be(&b[i]);if(n>b.size()-i-12)return false;const uint8_t* t=&b[i+4],*d=t+4;
++        if(crc32(0,t,n+4)!=be(d+n))return false;
++        if(!std::memcmp(t,"IHDR",4)){if(i!=8||n!=13)return false;w=be(d);h=be(d+4);
++            if(!w||!h||w>1024||h>1024||uint64_t(w)*h>786432||d[8]!=8||d[9]!=6||d[10]||d[11]||d[12])return false;have=true;}
++        else if(!std::memcmp(t,"IDAT",4)){if(!have||end||!n)return false;compressed.insert(compressed.end(),d,d+n);}
++        else if(!std::memcmp(t,"IEND",4)){if(!have||n||compressed.empty()||i+12!=b.size())return false;end=true;break;}
++        else return false;
++        i+=12+n;
++    }
++    if(!end)return false;
++    const size_t len=(4ull*w+1)*h;std::vector<uint8_t> raw(len);z_stream z{};
++    z.next_in=compressed.data();z.avail_in=compressed.size();z.next_out=raw.data();z.avail_out=raw.size();
++    if(inflateInit(&z)!=Z_OK)return false;const int result=inflate(&z,Z_FINISH);
++    const bool good=result==Z_STREAM_END&&z.total_out==raw.size()&&z.total_in==compressed.size();inflateEnd(&z);if(!good)return false;
++    for(size_t row=0;row<h;++row)if(raw[row*(4ull*w+1)]>4)return false;
++    return true;
++}
++bool wav(const std::vector<uint8_t>& b){
++    if(b.size()<48||b.size()>8*1024*1024)return false;
++    const auto* p=b.data();
++    return !std::memcmp(p,"RIFF",4)&&le(p+4)==b.size()-8&&!std::memcmp(p+8,"WAVEfmt ",8)&&le(p+16)==16
++        &&p[20]==1&&!p[21]&&p[22]==2&&!p[23]&&le(p+24)==48000&&le(p+28)==192000&&p[32]==4&&!p[33]&&p[34]==16&&!p[35]
++        &&!std::memcmp(p+36,"data",4)&&le(p+40)==b.size()-44&&(b.size()-44)%4==0;
++}
++std::map<std::string,std::string> index(const std::string& p){
++    std::map<std::string,std::string> result;if(!dir(p)||!ordinary(p+"/complete"))return result;
++    std::ifstream f(p+"/complete",std::ios::binary);f.seekg(0,std::ios::end);auto size=f.tellg();if(size<=0||size>100000)return {};f.seekg(0);
++    std::string n;while(std::getline(f,n)){if(!assetName(n)||result.size()>=1200||!ordinary(p+"/"+flat(n))||!result.emplace(prefix+n,p+"/"+flat(n)).second)return {};}
++    return f.eof()?result:std::map<std::string,std::string>{};
++}
++}
++bool assetName(const std::string& s){
++    if(group(s,"eclipse/alive-sprite",".png",{9,23})||group(s,"eclipse/outfit",".png",{9,3,23})||
++       group(s,"eclipse/custom-banner",".png",{9})||group(s,"eclipse/season-banner",".png",{29})||
++       group(s,"eclipse/custom-frame",".png",{10})||group(s,"eclipse/alive-home",".png",{9})||
++       group(s,"avatars/style-",".png",{9,3})||group(s,"music/companion",".wav",{10}))return true;
++    static const std::set<std::string> names={"eclipse/header.png","eclipse/season-header.png","eclipse/season-icon.png","eclipse/refinement-christmas.png","eclipse/home-landscape.png","eclipse/alive-land-morning.png","eclipse/alive-land-day.png","eclipse/alive-land-evening.png","eclipse/alive-land-night.png","music/chiptune.wav","music/piano.wav","avatars/cat.png","avatars/eclipse.png","avatars/explorer.png","avatars/gamer.png","avatars/ghost.png","avatars/knight.png","avatars/ninja.png","avatars/robot.png","avatars/skull.png","avatars/wizard.png"};
++    return names.count(s)!=0;
++}
++bool validateAsset(const std::string& n,const std::vector<uint8_t>& b){return assetName(n)&&(n.compare(0,6,"music/")==0?wav(b):png(b));}
++bool parseManifest(const std::string& s,Manifest& out){
++    try{
++        if(s.empty()||s.size()>16384)return false;
++        std::set<std::string> keys;bool duplicate=false;const auto j=Json::parse(s,[&](int depth,Json::parse_event_t event,Json& value){if(depth==1&&event==Json::parse_event_t::key&&!keys.insert(value.get<std::string>()).second)duplicate=true;return true;});if(duplicate)return false;if(!j.is_object()||!j.contains("schema")||j.at("schema")!=1||!j.at("revision").is_number_unsigned())return false;
++        auto r=j.at("revision").get<uint64_t>();if(r>999999999)return false;
++        Manifest m;m.revision=unsigned(r);if(!r){if(j.size()!=2)return false;out=m;return true;}
++        if(j.size()!=7||j.at("minimum_app")!="2.18"||!j.at("bytes").is_number_unsigned())return false;
++        m.bytes=j.at("bytes").get<uint64_t>();m.title=j.at("title").get<std::string>();m.sha=j.at("sha256").get<std::string>();m.url=j.at("url").get<std::string>();
++        if(m.bytes<12||m.bytes>MaxBytes||m.title.empty()||m.title.size()>64||!std::all_of(m.title.begin(),m.title.end(),[](unsigned char c){return c>=32&&c<=126;})||m.sha.size()!=64||!std::all_of(m.sha.begin(),m.sha.end(),[](char c){return (c>='0'&&c<='9')||(c>='a'&&c<='f');}))return false;
++        if(m.url!="https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/customization-"+std::to_string(r)+"/pack.rvcos")return false;
++        out=m;return true;
++    }catch(...){return false;}
++}
++bool unpack(const std::string& file,const std::string& directory,const Manifest& m,const std::function<bool()>& cancel){
++    std::ifstream f(file,std::ios::binary);if(!f||!dir(directory))return false;uint8_t h[12];
++    if(!read(f,h,12)||std::memcmp(h,"RVCOS1\r\n",8))return false;unsigned count=le(h+8);if(!count||count>1200)return false;
++    uint64_t total=12;std::set<std::string> names;std::string listing;
++    for(unsigned i=0;i<count;++i){
++        if(cancel&&cancel())return false;
++        uint8_t hh[8];if(!read(f,hh,8))return false;unsigned nl=le(hh),sz=le(hh+4);
++        if(!nl||nl>80||!sz||sz>8*1024*1024||total+8ull+nl+sz>m.bytes)return false;total+=8ull+nl+sz;
++        std::string n(nl,'\0');if(!read(f,n.data(),nl)||!assetName(n)||!names.insert(n).second)return false;
++        std::vector<uint8_t> b(sz);if(!read(f,b.data(),sz)||!validateAsset(n,b))return false;
++        if(!write(directory+"/"+flat(n),b.data(),b.size()))return false;listing+=n+"\n";
++    }
++    if(total!=m.bytes||f.peek()!=EOF||(cancel&&cancel()))return false;
++    return write(directory+"/complete.tmp",listing.data(),listing.size())&&move(directory+"/complete.tmp",directory+"/complete");
++}
++void Collection::reload(const std::string& root){
++    installed=active=0;paths.clear();const auto b=base(root);if(!dir(b))return;
++    std::vector<std::string> names;if(!entries(b,names)||names.size()>256)return;
++    std::vector<unsigned> revisions;for(const auto& n:names){unsigned r;if(n.compare(0,5,"pack-")==0&&digits(n.substr(5),r)&&r)revisions.push_back(r);}
++    std::sort(revisions.rbegin(),revisions.rend());for(auto r:revisions)if(!index(folder(root,r)).empty()){installed=r;break;}
++    if(!ordinary(b+"/enabled"))return;
++    std::ifstream f(b+"/enabled");std::string s;char c;for(int i=0;i<10&&f.get(c);++i)s+=c;unsigned r;if(!digits(s,r)||!r)return;
++    auto p=index(folder(root,r));if(!p.empty()){active=r;paths=std::move(p);}
++}
++bool Collection::toggle(const std::string& root){
++    if(!installed)return false;const auto b=base(root);if(!dir(b))return false;
++    const auto p=b+"/enabled";if(active){if(!ordinary(p)||std::remove(p.c_str())!=0)return false;}
++    else {
++        const auto n=std::to_string(installed);std::string tmp;
++        // Never follow a pre-existing temporary path.
++        int fd=-1;for(unsigned i=0;i<32&&fd<0;++i){tmp=b+"/enabled.tmp-"+std::to_string(i);
++#ifdef __vita__
++            fd=sceIoOpen(tmp.c_str(),SCE_O_WRONLY|SCE_O_CREAT|SCE_O_EXCL,0606);
++#else
++            fd=::open(tmp.c_str(),O_WRONLY|O_CREAT|O_EXCL,0600);
++#endif
++        }if(fd<0)return false;
++#ifdef __vita__
++        const bool saved=sceIoWrite(fd,n.data(),n.size())==int(n.size());const bool closed=sceIoClose(fd)==0;
++#else
++        const bool saved=::write(fd,n.data(),n.size())==int(n.size());const bool closed=::close(fd)==0;
++#endif
++        if(!saved||!closed||!move(tmp,p)){std::remove(tmp.c_str());return false;}
++    }
++    reload(root);return true;
++}
++std::string Collection::resolve(const std::string& original) const{auto it=paths.find(original);return it==paths.end()?original:it->second;}
++Status Work::status() const{Lock l(lock);return state;}
++void Work::finishWith(Phase phase){Lock l(lock);state.phase=phase;state.running=false;}
++void Work::finish(){std::string e;if(!worker.join(e))std::terminate();}
++bool Work::check(unsigned installed){
++    if(worker.needsJoin())return false;stop=false;
++    {Lock l(lock);state={};state.phase=Phase::Checking;state.running=true;}
++    std::string e;
++    if(!worker.start([this,installed]{try{
++        online::HttpRequest req;req.url=FeedUrl;req.allowedHosts={"raw.githubusercontent.com"};req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";req.maxBytes=16384;req.maxRedirects=0;req.fresh=true;
++        const auto r=online::fetch(req,[this]{return stop.load();});Manifest m;
++        if(stop||r.cancelled){finishWith(Phase::Cancelled);return;}if(!r.ok||!parseManifest(std::string(r.body.begin(),r.body.end()),m)){finishWith(Phase::Error);return;}
++        {Lock l(lock);state.manifest=m;}finishWith(m.revision>installed?Phase::Available:Phase::Current);
++    }catch(...){finishWith(Phase::Error);}},e)){finishWith(Phase::Error);return false;}return true;
++}
++bool Work::download(const std::string& root,const Manifest& m){
++    if(worker.needsJoin()||status().phase!=Phase::Available||status().manifest.sha!=m.sha)return false;stop=false;
++    {Lock l(lock);state.phase=Phase::Downloading;state.running=true;state.bytes=0;}
++    std::string error;
++    if(!worker.start([this,root,m]{try{
++        const auto b=base(root);if(!dir(b)&&!make(b)){finishWith(Phase::Error);return;}
++        const auto final=folder(root,m.revision);if(!absent(final)){finishWith(Phase::Error);return;}
++        std::string target;for(unsigned i=0;i<32;++i){auto candidate=b+"/stage-"+std::to_string(m.revision)+"-"+std::to_string(i);if(make(candidate)){target=candidate;break;}}
++        if(target.empty()){finishWith(Phase::Error);return;}
++        auto file=target+"/download.rvcos";std::ofstream out(file,std::ios::binary);if(!out){finishWith(Phase::Error);return;}
++        struct Hash {mbedtls_sha256_context c;Hash(){mbedtls_sha256_init(&c);}~Hash(){mbedtls_sha256_free(&c);}} hash;
++        if(mbedtls_sha256_starts(&hash.c,0)!=0){finishWith(Phase::Error);return;}
++        uint64_t bytes=0;online::StreamRequest req;req.url=m.url;req.maxBytes=m.bytes;req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";req.allowedHosts={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"};
++        const auto r=online::fetchToSink(req,[&](const uint8_t* data,size_t n){if(stop||n>m.bytes-bytes||mbedtls_sha256_update(&hash.c,data,n)!=0)return false;out.write(reinterpret_cast<const char*>(data),n);if(!out)return false;bytes+=n;{Lock l(lock);state.bytes=bytes;}return true;},[this]{return stop.load();});
++        out.close();uint8_t digest[32];std::string sha;const char* hx="0123456789abcdef";
++        if(mbedtls_sha256_finish(&hash.c,digest)==0)for(auto v:digest){sha+=hx[v>>4];sha+=hx[v&15];}
++        bool ok=!stop&&r.ok&&out&&bytes==m.bytes&&sha==m.sha&&unpack(file,target,m,[this]{return stop.load();});
++        std::remove(file.c_str());
++        if(ok)ok=absent(final)&&move(target,final);
++        // Remove only files created in this exclusive directory on failure.
++        if(!ok){std::vector<std::string> made;if(entries(target,made)){for(const auto& n:made)std::remove((target+"/"+n).c_str());}removeDir(target);}
++        finishWith(ok?Phase::Installed:stop?Phase::Cancelled:Phase::Error);
++    }catch(...){finishWith(Phase::Error);}},error)){finishWith(Phase::Error);return false;}return true;
++}
++}
+diff --git a/src/customization_updates_ui.inc b/src/customization_updates_ui.inc
+new file mode 100644
+index 0000000..cfc454c
+--- /dev/null
++++ b/src/customization_updates_ui.inc
+@@ -0,0 +1,62 @@
++    cosmetics::Work cosmeticWork;
++    cosmetics::Status cosmeticState;
++    bool cosmeticRunning=false;
++    std::string cosmeticMessage;
++    bool customizationOwnScreen() const{return screen==Screen::CustomizationUpdates||cosmeticRunning;}
++    bool cosmeticConflict() const{return updatesOwnScreen()||databaseOwnScreen()||coverUpdatesOwnScreen()||translationUpdatesOwnScreen()||onlineBusy()||transferSession||workPurpose!=WorkPurpose::None||mediaWork.status().running;}
++    std::string cosmeticMusicPath(int track) const{
++        const auto original=std::string("app0:/assets/music/")+(track>=2?"companion"+std::to_string(track-2)+".wav":track==1?"piano.wav":"chiptune.wav");
++        const auto path=cosmeticCollection.resolve(original);return path==original?"":path;
++    }
++    std::string cosmeticsStatus() const{
++        if(cosmeticCollection.active)return updateLocal("Collection active","Kollektion aktiv","Colección activa")+" #"+std::to_string(cosmeticCollection.active);
++        if(cosmeticCollection.installed)return updateLocal("Collection installed; original art active","Kollektion installiert; Originaldesign aktiv","Colección instalada; diseño original activo");
++        return updateLocal("Check for cosmetic collections","Neue Design-Kollektionen suchen","Buscar colecciones de diseño");
++    }
++    void cosmeticCheck(){if(cosmeticRunning||cosmeticConflict())return;cosmeticMessage.clear();cosmeticRunning=cosmeticWork.check(cosmeticCollection.installed);cosmeticState=cosmeticWork.status();}
++    void openCustomizationUpdates(){if(cosmeticConflict()){notice(updateBusyNotice());return;}screen=Screen::CustomizationUpdates;cosmeticCheck();}
++    void cosmeticAction(){
++        if(cosmeticRunning){cosmeticWork.cancel();return;}
++        if(cosmeticState.phase==cosmetics::Phase::Available){cosmeticRunning=cosmeticWork.download(lib.root,cosmeticState.manifest);cosmeticState=cosmeticWork.status();}
++        else cosmeticCheck();
++    }
++    void cosmeticToggle(){if(cosmeticRunning||!cosmeticCollection.installed)return;if(cosmeticCollection.toggle(lib.root)){clearTextures();ecConfigureMusic();cosmeticMessage.clear();}else cosmeticMessage=updateLocal("Could not change collection","Kollektion konnte nicht gewechselt werden","No se pudo cambiar la colección");}
++    void cosmeticBack(){if(cosmeticRunning){cosmeticWork.cancel();return;}screen=Screen::SettingsItems;settingRow=help::CustomizationAction;}
++    void pollCustomizationUpdates(){
++        if(!cosmeticRunning)return;cosmeticState=cosmeticWork.status();
++        if(!cosmeticState.running){cosmeticWork.finish();cosmeticRunning=false;if(cosmeticState.phase==cosmetics::Phase::Installed)cosmeticCollection.reload(lib.root);}
++    }
++    void finishCustomizationUpdates(){cosmeticWork.cancel();cosmeticWork.finish();}
++    std::string cosmeticPhase() const{
++        using P=cosmetics::Phase;switch(cosmeticState.phase){
++        case P::Checking:return updateLocal("Checking collections...","Kollektionen werden geprüft...","Comprobando colecciones...");
++        case P::Available:return updateLocal("New collection available","Neue Kollektion verfügbar","Nueva colección disponible");
++        case P::Current:return updateLocal("No new collection available","Keine neue Kollektion verfügbar","No hay una colección nueva");
++        case P::Downloading:return updateLocal("Downloading and validating...","Download und Prüfung...","Descargando y validando...");
++        case P::Installed:return updateLocal("Installed - Square switches collections","Installiert - Quadrat wechselt Design","Instalada - Cuadrado cambia la colección");
++        case P::Cancelled:return updateLocal("Cancelled - cosmetics unchanged","Abgebrochen - Design unverändert","Cancelado - diseño sin cambios");
++        case P::Error:return updateLocal("Update unavailable or validation failed","Update nicht verfügbar oder ungültig","Actualización no disponible o inválida");
++        default:return localHelp(help::UpdateCustomizationLabel);}
++    }
++    void customizationScreen(){
++        header(localHelp(help::UpdateCustomizationLabel));
++        ecCard({32,91,896,122});ecAsset("setting7",50,106,65,65);
++        updateFitText(133,119,cosmeticPhase(),18,ink(),763);
++        updateFitText(133,150,cosmeticsStatus(),14,cyan,763);
++        updateFitText(133,179,updateLocal("Installed revision: ","Installierte Version: ","Versión instalada: ")+std::to_string(cosmeticCollection.installed),14,muted(),763);
++        ecCard({32,222,896,156});
++        updateFitText(48,249,updateLocal("Themes, companions, outfits, homes, banners, frames and music","Designs, Begleiter, Outfits, Heime, Banner, Rahmen und Musik","Temas, compañeros, atuendos, hogares, banners, marcos y música"),15,ink(),863);
++        updateFitText(48,277,updateLocal("Collections change cosmetic art only. Original selections remain available.","Kollektionen ändern nur Grafiken und Musik. Originaldesign bleibt verfügbar.","Las colecciones solo cambian el arte y la música. El diseño original sigue disponible."),14,muted(),863);
++        updateFitText(48,305,cosmeticState.manifest.title,16,cyan,863);
++        updateFitText(48,335,bytes(cosmeticState.bytes)+" / "+bytes(cosmeticState.manifest.bytes),14,ink(),863);
++        const auto total=cosmeticState.manifest.bytes;const float ratio=total?std::min(1.0,double(cosmeticState.bytes)/double(total)):0;
++        rounded(48,350,864,12,5,panel());if(ratio>0)rounded(48,350,864*ratio,12,5,accent);
++        updateFitText(40,400,cosmeticMessage,14,muted(),870);
++        const auto action=cosmeticRunning?updateLocal("Cancel","Abbrechen","Cancelar"):cosmeticState.phase==cosmetics::Phase::Available?updateLocal("Download collection","Kollektion laden","Descargar colección"):updateLocal("Check updates","Updates suchen","Buscar actualizaciones");
++        ecCard({32,420,438,61},true);updateFitText(48,456,"X  "+action,16,ink(),405);
++        ecCard({480,420,448,61},false);
++        updateFitText(496,456,"[]  "+(cosmeticCollection.active?updateLocal("Use original","Original verwenden","Usar original"):updateLocal("Activate installed","Installierte aktivieren","Activar instalada")),16,cosmeticCollection.installed?ink():muted(),414);
++        vita2d_draw_rectangle(0,497,W,47,bg());ecCard({28,502,270,35});text(39,525,localHelp(help::BackLabel),12,ink(),248);
++    }
++    bool customizationInput(unsigned pressed){if(screen!=Screen::CustomizationUpdates)return false;if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_START))cosmeticBack();else if(pressed&SCE_CTRL_CROSS)cosmeticAction();else if(pressed&SCE_CTRL_SQUARE)cosmeticToggle();return true;}
++    bool customizationTouch(float x,float y){if(screen!=Screen::CustomizationUpdates)return false;if(y>=420&&y<481){if(x>=32&&x<470)cosmeticAction();else if(x>=480&&x<928)cosmeticToggle();}else if(y>=502&&x>=28&&x<298)cosmeticBack();return true;}
+diff --git a/src/description_ui.inc b/src/description_ui.inc
+index 233b5f9..0ad55a0 100644
+--- a/src/description_ui.inc
++++ b/src/description_ui.inc
+@@ -44,7 +44,7 @@
+     descriptions::Info databaseRecoveryTarget;
+     bool databaseBusy() const {return !databaseHandled||databaseApplying||databaseApplyQueued||databaseRecoveryQueued;}
+     bool databaseOwnScreen() const {return screen==Screen::DatabaseUpdates||databaseBusy()||coverUpdatesOwnScreen();}
+-    bool databaseConflict() const {return translationUpdatesOwnScreen()||coverUpdatesOwnScreen()||updatesOwnScreen()||onlineBusy()||workPurpose!=WorkPurpose::None||mediaWork.status().running||transferSession;}
++    bool databaseConflict() const {return customizationOwnScreen()||translationUpdatesOwnScreen()||coverUpdatesOwnScreen()||updatesOwnScreen()||onlineBusy()||workPurpose!=WorkPurpose::None||mediaWork.status().running||transferSession;}
+     void databaseCheck() {
+         if(databaseBusy()||databaseConflict()){notice(updateBusyNotice());return;}
+         databaseError.clear();databaseResult.clear();databaseScroll=0;
+diff --git a/src/eclipse_custom_ui.inc b/src/eclipse_custom_ui.inc
+index 74970ee..779b9ae 100644
+--- a/src/eclipse_custom_ui.inc
++++ b/src/eclipse_custom_ui.inc
+@@ -51,7 +51,7 @@
+         ecMusicPreview=false;const auto* p=profileStore.active();ecMusicKey=p?p->id:"guest";
+         Settings s=lib.settings;
+         if(p){const auto pref=ecPrefs(p->id);const auto companion=ecCompanionIndex(p->id);s.music=customization::musicEnabled(pref,s.music);s.musicTrack=customization::musicTrack(pref,companion,s.musicTrack);}
+-        music.configure(lib.root,s);
++        music.configure(lib.root,s,cosmeticMusicPath(s.musicTrack));
+     }
+     void ecRefreshMusic(){const auto* p=profileStore.active();if(ecMusicKey!=(p?p->id:"guest"))ecConfigureMusic();}
+     void ecFrame(const std::string& id,int x,int y,int size){ecAsset("custom-frame"+std::to_string(ecPrefs(id).frame),x,y,size,size);}
+@@ -220,7 +220,7 @@
+     customization::Prefs ecCustomCandidate(){const auto* a=profileStore.active();auto p=a?ecPrefs(a->id):customization::Prefs{};int i=ecCustomChoice;if(ecCustomTab==0)p.banner=ecBannerChoice(i);else if(ecCustomTab==7){if(i<4)p.outfits[ecActiveAvatar()]=i;else p.position=i-4;}else if(ecCustomTab==8){if(i<3)p.season=i;else if(i==3)p.snow=!p.snow;else if(i==4)p.piles=!p.piles;else if(i==5)p.lights=!p.lights;else if(i==6)p.interactions=!p.interactions;else if(p.mode==2&&p.track==10){p.mode=0;p.track=0;}else{p.mode=2;p.track=10;}}else if(ecCustomTab==1)p.frame=i;else if(ecCustomTab==2)p.animation=i;else if(ecCustomTab==4)p.sidebar=alive::showcaseValue(i);else if(ecCustomTab==5)p.home=i;else if(ecCustomTab==6)p.sidebarAnimation=i;else{p.mode=i==0?0:i==1?1:i==2?3:2;if(i>=3)p.track=i-3;}return p;}
+     void ecResetCustom(){const auto* a=profileStore.active();auto before=a?ecPrefs(a->id):customization::Prefs{};customization::Prefs p{};p.awardMask=before.awardMask;p.award=before.award;p.observed=before.observed;ecApplyCustom(p);ecCustomTabSet(ecCustomTab);}
+     void ecApplyCustom(customization::Prefs p){if(ecSavePrefs(p))notice(tr("saved"));else notice(tr("save_failed"));}
+-    void ecPreviewMusic(){const auto* a=profileStore.active();if(!a||!lib.settings.music){notice(el("Enable menu music in Settings first","Menümusik zuerst aktivieren","Activa la música en Ajustes"));return;}auto p=ecCustomCandidate();Settings s=lib.settings;s.music=customization::musicEnabled(p,s.music);s.musicTrack=customization::musicTrack(p,p.mode==1?ecCompanionIndex(a->id):-1,s.musicTrack);music.configure(lib.root,s);ecMusicPreview=true;}
++    void ecPreviewMusic(){const auto* a=profileStore.active();if(!a||!lib.settings.music){notice(el("Enable menu music in Settings first","Menümusik zuerst aktivieren","Activa la música en Ajustes"));return;}auto p=ecCustomCandidate();Settings s=lib.settings;s.music=customization::musicEnabled(p,s.music);s.musicTrack=customization::musicTrack(p,p.mode==1?ecCompanionIndex(a->id):-1,s.musicTrack);music.configure(lib.root,s,cosmeticMusicPath(s.musicTrack));ecMusicPreview=true;}
+     void ecBannerOrOutfits(){if(ecCustomTab==0){const int old=ecBannerChoice(ecCustomChoice);ecAllBanners=!ecAllBanners;ecCustomChoice=std::max(0,ecBannerSelected(old));}else ecCustomTabSet(7);}
+     bool ecCustomInput(unsigned pressed,unsigned movement){
+         if(pressed&SCE_CTRL_CIRCLE){ecCloseCustom();return true;}
+diff --git a/src/main.cpp b/src/main.cpp
+index 619dbcf..0825599 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -58,6 +58,7 @@
+ #include "description_update.hpp"
+ #include "translation_preview.hpp"
+ #include "translation_update.hpp"
++#include "customization_update.hpp"
+ #include "cover_update.hpp"
+ #include "startup_news.hpp"
+ #include "eclipse_news.hpp"
+@@ -555,12 +556,16 @@ class App {
+         if(it!=textureOrder.end())textureOrder.erase(it);
+         textureOrder.push_back(p);
+     }
++    cosmetics::Collection cosmeticCollection;
+     vita2d_texture* image(const std::string& p) {
+         if(p.empty())return nullptr;
+         if(std::find(frameTextures.begin(),frameTextures.end(),p)==frameTextures.end())frameTextures.push_back(p);
+         touchTexture(p); // Positive AND negative hits are genuinely recent uses.
+         auto found=textures.find(p);if(found!=textures.end())return found->second;
+         vita2d_texture* t=nullptr;
++        const auto cosmetic=cosmeticCollection.resolve(p);
++        if(cosmetic!=p&&allowedImage(cosmetic))t=vita2d_load_PNG_file(cosmetic.c_str());
++        if(!t){
+ #ifndef RV_HOST_PREVIEW
+         // Pack lookup is cached; on a texture cache miss read exactly one
+         // original PNG. Never unpack the whole atlas to RAM or ux0.
+@@ -579,6 +584,7 @@ class App {
+             if(jpeg)t=vita2d_load_JPEG_file(p.c_str());
+             else t=vita2d_load_PNG_file(p.c_str());
+         }
++        }
+         if(t){vita2d_texture_set_filters(t,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);textureBytes+=textureCost(t);}
+         textures[p]=t;return t;
+     }
+@@ -1597,6 +1603,7 @@ class App {
+ #include "description_ui.inc"
+ #include "cover_updates_ui.inc"
+ #include "translation_updates_ui.inc"
++#include "customization_updates_ui.inc"
+ #include "profiles_ui.inc"
+ #include "eclipse_alpha_ui.inc"
+     void showReport(const std::string& title,const std::string& body){
+@@ -2151,6 +2158,7 @@ class App {
+         if(modal){if((pressed&SCE_CTRL_CIRCLE)&&modalAction!=Action::LegalNotice)modal=false;if(nav&SCE_CTRL_LEFT)modalChoice=(modalChoice+int(modalButtons.size())-1)%modalButtons.size();if(nav&SCE_CTRL_RIGHT)modalChoice=(modalChoice+1)%modalButtons.size();if(pressed&SCE_CTRL_CROSS)modalAccept();return;}
+         if(eclipseNative()&&ecNoticeInput(pressed,nav|analogPulse))return;
+         if(!(screen==Screen::Detail&&(pad.buttons&SCE_CTRL_RTRIGGER)&&(pressed&SCE_CTRL_CROSS))&&ecInput(pressed,nav|analogPulse))return;
++        if(customizationInput(pressed))return;
+         if(translationUpdatesInput(pressed,nav,pad))return;
+         if(coverUpdatesInput(pressed,nav,pad))return;
+         if(databaseUpdatesInput(pressed,nav,pad))return;
+@@ -2279,7 +2287,7 @@ class App {
+             if(pressed&SCE_CTRL_CROSS){editAction();return;}if(pressed&SCE_CTRL_CIRCLE)screen=Screen::Detail;break;
+         case Screen::About:break; // Routed with Settings/tutorial before START.
+         case Screen::ManageSaves:break; // Routed before START above.
+-        case Screen::CoverViewer:case Screen::Gallery:case Screen::FilePicker:case Screen::Files:case Screen::Transfers:case Screen::CoverSearch:case Screen::Storage:case Screen::Online:case Screen::Sources:case Screen::Updates:case Screen::DatabaseUpdates:case Screen::Profiles:case Screen::ProfileView:case Screen::ContactCommunity:case Screen::CoverUpdates:case Screen::TranslationUpdates:case Screen::EclipseHome:case Screen::EclipseCommunity:case Screen::EclipseNews:break;
++        case Screen::CoverViewer:case Screen::Gallery:case Screen::FilePicker:case Screen::Files:case Screen::Transfers:case Screen::CoverSearch:case Screen::Storage:case Screen::Online:case Screen::Sources:case Screen::Updates:case Screen::DatabaseUpdates:case Screen::Profiles:case Screen::ProfileView:case Screen::ContactCommunity:case Screen::CoverUpdates:case Screen::TranslationUpdates:case Screen::CustomizationUpdates:case Screen::EclipseHome:case Screen::EclipseCommunity:case Screen::EclipseNews:break;
+         }
+     }
+     void touch() {
+@@ -2293,6 +2301,7 @@ class App {
+             if(modal){if(touchY>=382&&touchY<424){float bw=std::min(240.0f,760.0f/std::max(1,int(modalButtons.size())));int i=int((touchX-83)/(bw+10));if(touchX>=83&&i>=0&&i<int(modalButtons.size())&&touchX<83+i*(bw+10)+bw){modalChoice=i;modalAccept();}}return;}
+             if(eclipseNative()&&ecNoticeTouch(int(touchX),int(touchY)))return;
+             if(ecTouch(touchX,touchY))return;
++            if(customizationTouch(touchX,touchY))return;
+             if(translationUpdatesTouch(touchX,touchY))return;
+             if(coverUpdatesTouch(touchX,touchY))return;
+             if(databaseUpdatesTouch(touchX,touchY))return;
+@@ -2438,13 +2447,14 @@ public:
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+         ecLiveStop();
+ #endif
+-        betaStop();stopNews();stopStartupChecks();finishTranslationUpdates();finishCoverUpdates();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
++        betaStop();stopNews();stopStartupChecks();finishCustomizationUpdates();finishTranslationUpdates();finishCoverUpdates();finishDatabaseUpdates();finishUpdates();mediaWork.cancel();mediaWork.finish();finishOnlineCleanup();transferServer.stop();transferSession=false;music.pause();clearTextures();if(logo)vita2d_free_texture(logo);for(auto* f:fonts)if(f)vita2d_free_font(f);if(fallback)vita2d_free_pgf(fallback);}
+     bool hasUpdateHandoff() const {return updateHandoff;}
+     bool wantsUpdateRecovery() const {return updateRecoveryHandoff;}
+     std::string updateDataRoot() const {return lib.root;}
+     int updateLanguage() const {return lib.settings.language;}
+     update::PreparedInstall takePreparedUpdate() {updatePreparation.finish();return std::move(updatePreparation.prepared);}
+     void run(bool returned) {
++        cosmeticCollection.reload(lib.root);
+         const uint64_t startupBegin=sceKernelGetProcessTimeWide();
+         eclipseReturning=returned;
+         const auto attempt=return_state::consume(lib.root,returned,std::time(nullptr));
+@@ -2569,7 +2579,7 @@ public:
+             // Completion is polled only on this main thread, never from drawing or emulation.
+             if(transferSession)transferDirty=transferServer.takeCompleted()||transferDirty;
+             if(pressed||repeat||analogDirections||touchDown)autoCoverIdleAfter=now+1500000;
+-            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();pollCoverUpdates();pollTranslationUpdates();
++            updateOnlineWork();updateMediaWork();pollUpdates();pollDatabaseUpdates();pollCoverUpdates();pollTranslationUpdates();pollCustomizationUpdates();
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+             // A completed slow read must become idle before this frame's
+             // button edge. Only harvest completion; never start a poll here.
+@@ -2600,7 +2610,7 @@ public:
+             }
+             pumpAutomaticCovers(now);
+             pumpCoverWork();beginFrame();
+-            if(ecNoticeOpen)ecDrawNotices();else switch(screen){case Screen::EclipseHome:ecHome();break;case Screen::EclipseCommunity:ecCommunity();break;case Screen::EclipseNews:ecNews();break;case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;case Screen::ContactCommunity:contactCommunity();break;case Screen::CoverUpdates:coverUpdatesScreen();break;case Screen::TranslationUpdates:translationUpdatesScreen();break;}
++            if(ecNoticeOpen)ecDrawNotices();else switch(screen){case Screen::EclipseHome:ecHome();break;case Screen::EclipseCommunity:ecCommunity();break;case Screen::EclipseNews:ecNews();break;case Screen::Grid:grid();break;case Screen::Detail:detail();break;case Screen::Settings:settings();break;case Screen::SettingsItems:settingsItems();break;case Screen::TutorialIndex:tutorialIndex();break;case Screen::TutorialChapter:tutorialChapter();break;case Screen::Updates:updatesScreen();break;case Screen::DatabaseUpdates:databaseUpdatesScreen();break;case Screen::Profiles:profilesScreen();break;case Screen::ProfileView:profileView();break;case Screen::Options:options();break;case Screen::Edit:edit();break;case Screen::About:about();break;case Screen::ManageSaves:manageSaves();break;case Screen::CoverViewer:coverViewer();break;case Screen::Gallery:gallery();break;case Screen::FilePicker:filePicker();break;case Screen::Files:files();break;case Screen::Transfers:transfers();break;case Screen::CoverSearch:coverSearch();break;case Screen::Storage:storage();break;case Screen::Online:onlineScreen();break;case Screen::Sources:sourcesScreen();break;case Screen::ContactCommunity:contactCommunity();break;case Screen::CoverUpdates:coverUpdatesScreen();break;case Screen::TranslationUpdates:translationUpdatesScreen();break;case Screen::CustomizationUpdates:customizationScreen();break;}
+             if(frame<toastUntil&&!toast.empty()){if(eclipseNative())ecCard({90,451,780,39},true);else rounded(90,451,780,39,9,accent);text(107,477,toast,16,color(255,255,255),746);}
+             drawStartupCheckStatus();if(eclipseNative())ecNoticeToast();
+             if(workPurpose!=WorkPurpose::None)mediaLoading();if(modal)modalDraw();if(capture!=Capture::Closed)captureDraw();
+@@ -2622,7 +2632,7 @@ public:
+             }
+ #endif
+         }
+-        stopNews();stopStartupChecks();finishTranslationUpdates();finishCoverUpdates();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
++        stopNews();stopStartupChecks();finishCustomizationUpdates();finishTranslationUpdates();finishCoverUpdates();finishDatabaseUpdates();finishUpdates();finishOnlineCleanup();mediaWork.cancel();mediaWork.finish();stopTransfers();lib.saveSettings();lib.saveCache();
+         if(!updateHandoff)(void)personal::autoOnExit(lib.root);
+     }
+ };
+diff --git a/src/platform.cpp b/src/platform.cpp
+index dfdcf79..38d269c 100644
+--- a/src/platform.cpp
++++ b/src/platform.cpp
+@@ -411,7 +411,7 @@ std::string keyboard(const std::string& title, const std::string& initial, int m
+ struct Music::Impl {
+     SceUID mutex = -1;
+     SceUID thread = -1;
+-    std::string root;
++    std::string root,cosmeticMusic;
+     bool enabled = false;
+     bool stop = false;
+     int track = 0;
+@@ -422,7 +422,7 @@ struct Music::Impl {
+     using Stage = audio_detail::Stage;
+ 
+     struct Config {
+-        std::string root;
++        std::string root,cosmeticMusic;
+         bool enabled;
+         bool stop;
+         int track;
+@@ -431,7 +431,7 @@ struct Music::Impl {
+     };
+     Config snapshot() {
+         sceKernelLockMutex(mutex, 1, nullptr);
+-        Config result{root, enabled, stop, track, volume, generation};
++        Config result{root, cosmeticMusic, enabled, stop, track, volume, generation};
+         sceKernelUnlockMutex(mutex, 1);
+         return result;
+     }
+@@ -486,7 +486,8 @@ struct Music::Impl {
+                 const std::string filename = config.track >= 2 ? "companion"+std::to_string(config.track-2)+".wav" : (config.track == 1 ? "piano.wav" : "chiptune.wav");
+                 std::vector<int16_t> samples;
+                 // A malformed custom file stays untouched; use the bundled original.
+-                if (config.track >= 2) {
++                if (!config.cosmeticMusic.empty()&&music_detail::loadWav(config.cosmeticMusic,samples)) {}
++                else if (config.track >= 2) {
+                     const auto compressed="companion"+std::to_string(config.track-2)+".ogg";
+                     if(!music_detail::loadVorbis(join("app0:/assets/music",compressed),samples))
+                         music_detail::loadWav(join("app0:/assets/music",filename),samples);
+@@ -594,13 +595,14 @@ Music::~Music() {
+     if (impl_->mutex >= 0) sceKernelDeleteMutex(impl_->mutex);
+ }
+ 
+-void Music::configure(const std::string& root, const Settings& settings) {
++void Music::configure(const std::string& root, const Settings& settings,const std::string& cosmeticMusic) {
+     if (!impl_ || impl_->mutex < 0 || impl_->thread < 0) return;
+     const int track = std::clamp(settings.musicTrack,0,12);
+     sceKernelLockMutex(impl_->mutex, 1, nullptr);
+-    if (impl_->root != root || impl_->track != track || impl_->enabled != settings.music)
++    if (impl_->cosmeticMusic != cosmeticMusic || impl_->root != root || impl_->track != track || impl_->enabled != settings.music)
+         ++impl_->generation;
+     impl_->root = root;
++    impl_->cosmeticMusic=cosmeticMusic;
+     impl_->track = track;
+     impl_->enabled = settings.music;
+     impl_->volume = std::max(0, std::min(settings.volume, 100));
+diff --git a/src/settings_ui.inc b/src/settings_ui.inc
+index 292c959..fa187c7 100644
+--- a/src/settings_ui.inc
++++ b/src/settings_ui.inc
+@@ -54,6 +54,7 @@
+         settingRow=ids.front();screen=Screen::SettingsItems;
+     }
+     void activateSettingItem() {
++        if(settingRow==help::CustomizationAction){openCustomizationUpdates();return;}
+         if(settingRow==help::ReturnDestinationAction){set(1);return;}
+         if(settingRow==help::SeasonalThemeAction){if(!profileStore.active()){notice(el("Select a profile first","Zuerst ein Profil wählen","Selecciona un perfil primero"));return;}ecCustomFromSettings=true;screen=Screen::Profiles;ecOpenCustom(8);return;}
+         if(settingRow==help::AutoUpdateChecksAction){ecToggleAutoChecks();return;}
+@@ -139,10 +140,10 @@
+         for(int i=first;i<std::min(int(ids.size()),first+rows);++i){
+             int id=ids[size_t(i)];float y=SettingsTop+(i-first)*rowH;
+             const bool adjustable=settingAdjustable(id);
+-            const std::string label=id==help::ReturnDestinationAction?el("Return after gameplay","Rückkehr nach Spiel","Volver después de jugar"):id==help::SeasonalThemeAction?el("Seasonal Theme","Saisondesign","Tema de temporada"):id==help::AutoUpdateChecksAction?el("Automatic update checks","Automatische Update-Prüfung","Comprobación automática"):id==help::ImportDescriptionAction?tr("import_description"):id==help::TutorialAction?localHelp(help::TutorialLabel):id==AutoSweep?localHelp({"Collection automation (resume/pause)","Bibliotheksautomatik (fortsetzen/pausieren)","Automatización de colección (reanudar/pausar)"}):id==AutoSweepDescriptions?localHelp({"Find missing online descriptions","Fehlende Online-Beschreibungen suchen","Buscar descripciones en línea"}):id==AutoSweepProgress?localHelp({"Automation progress","Automatikfortschritt","Progreso de automatización"}):id==AutoSweepRestart?localHelp({"Restart collection sweep","Bibliotheksprüfung neu starten","Reiniciar revisión de colección"}):id==AutoCoverNew?localHelp({"Auto-download covers & descriptions","Cover & Texte automatisch laden","Descargar portadas y descripciones"}):id==LibraryView?localHelp(help::ViewLabel):id==CheckUpdates?localHelp(help::CheckUpdatesLabel):id==UpdateDatabase?localHelp(help::UpdateDatabaseLabel):id==Contact?localHelp(help::ContactLabel):id==UpdateCovers?localHelp(help::UpdateCoversLabel):id==UpdateTranslations?localHelp(help::UpdateTranslationsLabel):id==CheckAllUpdates?localHelp(help::CheckAllLabel):id==CheckNews?localHelp({"Check announcements","Mitteilungen prüfen","Buscar avisos"}):id==DatabaseStats?localHelp({"Database statistics","Datenbankstatistik","Estadísticas de datos"}):id==UpdateHistory?localHelp({"Update history","Update-Verlauf","Historial de actualizaciones"}):id==DescriptionLanguage?localHelp({"Description language","Beschreibungssprache","Idioma de descripción"}):tr(settingKeys[id]);
++            const std::string label=id==help::CustomizationAction?localHelp(help::UpdateCustomizationLabel):id==help::ReturnDestinationAction?el("Return after gameplay","Rückkehr nach Spiel","Volver después de jugar"):id==help::SeasonalThemeAction?el("Seasonal Theme","Saisondesign","Tema de temporada"):id==help::AutoUpdateChecksAction?el("Automatic update checks","Automatische Update-Prüfung","Comprobación automática"):id==help::ImportDescriptionAction?tr("import_description"):id==help::TutorialAction?localHelp(help::TutorialLabel):id==AutoSweep?localHelp({"Collection automation (resume/pause)","Bibliotheksautomatik (fortsetzen/pausieren)","Automatización de colección (reanudar/pausar)"}):id==AutoSweepDescriptions?localHelp({"Find missing online descriptions","Fehlende Online-Beschreibungen suchen","Buscar descripciones en línea"}):id==AutoSweepProgress?localHelp({"Automation progress","Automatikfortschritt","Progreso de automatización"}):id==AutoSweepRestart?localHelp({"Restart collection sweep","Bibliotheksprüfung neu starten","Reiniciar revisión de colección"}):id==AutoCoverNew?localHelp({"Auto-download covers & descriptions","Cover & Texte automatisch laden","Descargar portadas y descripciones"}):id==LibraryView?localHelp(help::ViewLabel):id==CheckUpdates?localHelp(help::CheckUpdatesLabel):id==UpdateDatabase?localHelp(help::UpdateDatabaseLabel):id==Contact?localHelp(help::ContactLabel):id==UpdateCovers?localHelp(help::UpdateCoversLabel):id==UpdateTranslations?localHelp(help::UpdateTranslationsLabel):id==CheckAllUpdates?localHelp(help::CheckAllLabel):id==CheckNews?localHelp({"Check announcements","Mitteilungen prüfen","Buscar avisos"}):id==DatabaseStats?localHelp({"Database statistics","Datenbankstatistik","Estadísticas de datos"}):id==UpdateHistory?localHelp({"Update history","Update-Verlauf","Historial de actualizaciones"}):id==DescriptionLanguage?localHelp({"Description language","Beschreibungssprache","Idioma de descripción"}):tr(settingKeys[id]);
+             if(settingsCategory==help::OnlineFiles){
+                 if(eclipseNative())ecCard({32,int(y),895,int(rowH-5)},i==focus);else{rounded(32,y,895,rowH-5,9,i==focus?accent:panel());rounded(34,y+2,891,rowH-9,8,i==focus?(lib.settings.dark?color(57,40,84):color(226,214,250)):panel());}
+-                settingsCategoryIcon(id==CheckUpdates?help::General:id==UpdateDatabase?help::Library:id==UpdateCovers?help::Performance:id==UpdateTranslations?help::HelpCommunity:help::OnlineFiles,50,y+(rowH-29)/2);
++                settingsCategoryIcon(id==CheckUpdates?help::General:id==UpdateDatabase?help::Library:id==UpdateCovers?help::Performance:(id==UpdateTranslations||id==help::CustomizationAction)?help::HelpCommunity:help::OnlineFiles,50,y+(rowH-29)/2);
+                 text(94,y+size(17)+7,label,17,i==focus?cyan:ink(),775);
+                 text(94,y+size(17)*2+13,updateCenterStatus(id),14,muted(),775);
+                 vita2d_draw_line(894,y+rowH/2-9,902,y+rowH/2-1,muted());vita2d_draw_line(902,y+rowH/2-1,894,y+rowH/2+7,muted());
+diff --git a/src/startup_updates_ui.inc b/src/startup_updates_ui.inc
+index 2b173d7..c765c92 100644
+--- a/src/startup_updates_ui.inc
++++ b/src/startup_updates_ui.inc
+@@ -132,6 +132,7 @@
+         if(id==CheckUpdates)return std::string("v")+RV_VERSION+"  |  "+state(startupAppResult,startupAppRunning);
+         if(id==UpdateDatabase)return std::to_string(lib.activeDescriptionRevision)+"  |  "+(lib.activeDescriptionRecovery?updateLocal("Recovery mode","Wiederherstellung","Recuperación"):state(startupDataResult,startupDataRunning));
+         if(id==UpdateCovers)return std::to_string(coverReader?coverReader->info().revision:0)+"  |  "+state(startupCoverResult,startupCoverRunning);
++        if(id==help::CustomizationAction)return cosmeticsStatus();
+         if(id==UpdateTranslations)return std::to_string(translationInstalled.revision)+"  |  "+state(startupTranslationResult,startupTranslationRunning);
+         if(id==CheckNews)return newsStarted?"Checking...":newsStatus;
+         if(id==help::AutoUpdateChecksAction)return tr(lib.settings.autoUpdateChecks?"on":"off");
+diff --git a/src/translation_updates_ui.inc b/src/translation_updates_ui.inc
+index 0c512d5..cbb5391 100644
+--- a/src/translation_updates_ui.inc
++++ b/src/translation_updates_ui.inc
+@@ -16,7 +16,7 @@
+     uint64_t translationRevision(){if(!translationInstalledReady){translationInstalled=translation_updates::installedInfo(lib.root);translationInstalledReady=true;}return translationInstalled.revision;}
+     bool translationUpdatesBusy() const{return !translationUpdateHandled||translationApplyQueued;}
+     bool translationUpdatesOwnScreen() const{return screen==Screen::TranslationUpdates||translationUpdatesBusy();}
+-    bool translationUpdateConflict() const{return updatesOwnScreen()||databaseOwnScreen()||onlineBusy()||transferSession||workPurpose!=WorkPurpose::None||mediaWork.status().running;}
++    bool translationUpdateConflict() const{return customizationOwnScreen()||updatesOwnScreen()||databaseOwnScreen()||onlineBusy()||transferSession||workPurpose!=WorkPurpose::None||mediaWork.status().running;}
+     void translationUpdateCheck(){
+         if(translationUpdatesBusy()||translationUpdateConflict())return;
+         translationUpdateMessage.clear();translationUpdateScroll=0;
+diff --git a/src/update_ui.inc b/src/update_ui.inc
+index 14eee97..09bba02 100644
+--- a/src/update_ui.inc
++++ b/src/update_ui.inc
+@@ -144,10 +144,10 @@
+     bool updatesOwnScreen() const {return screen==Screen::Updates||updatesBusy()||updateHandoff;}
+     // Parent-owned online_ui.inc uses this name; dedicated idle screen also
+     // owns navigation so online starts cannot replace its confirmation/status.
+-    bool updateBusy() const {return updatesOwnScreen()||databaseOwnScreen()||coverUpdatesOwnScreen()||translationUpdatesOwnScreen();}
++    bool updateBusy() const {return updatesOwnScreen()||databaseOwnScreen()||coverUpdatesOwnScreen()||translationUpdatesOwnScreen()||customizationOwnScreen();}
+     std::string updateLocal(const char* en,const char* de,const char* es) const {return localHelp({en,de,es});}
+     std::string updateBusyNotice() const {return updateLocal("Finish or safely cancel app/database updates first.","App-/Datenupdates zuerst beenden oder sicher abbrechen.","Termina o cancela las actualizaciones de app/datos primero.");}
+-    bool updateConflict() const {return translationUpdatesOwnScreen()||databaseOwnScreen()||onlineBusy()||workPurpose!=WorkPurpose::None||mediaWork.status().running||transferSession;}
++    bool updateConflict() const {return customizationOwnScreen()||translationUpdatesOwnScreen()||databaseOwnScreen()||onlineBusy()||workPurpose!=WorkPurpose::None||mediaWork.status().running||transferSession;}
+     static bool updatePathPresent(const std::string& path) {
+ #ifdef __vita__
+         SceIoStat st{};return sceIoGetstat(path.c_str(),&st)>=0;
+diff --git a/tests/beta_d1_settings_source_test.py b/tests/beta_d1_settings_source_test.py
+index d5bb902..2161ceb 100644
+--- a/tests/beta_d1_settings_source_test.py
++++ b/tests/beta_d1_settings_source_test.py
+@@ -10,11 +10,11 @@ assert actions['AutoUpdateChecksAction']==49 and actions['SeasonalThemeAction']=
+ rows=[[int(token) if token.isdecimal() else actions[token] for token in map(str.strip,row.split(','))] for row in re.findall(r"\{([^{}]*)\}",groups)]
+ assert len(rows)==10 and all(rows)
+ assert rows[9]==[1] and 1 not in rows[0], "Language must have its own category"
+-ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==46
+-assert set(ids)==set(range(52))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
++ids=[x for row in rows for x in row];assert len(ids)==len(set(ids))==47
++assert set(ids)==set(range(53))-{21,24,26,27,43,44};assert rows[2]==[42,45,46];assert rows[7]==[47,34];assert rows[6]==[25,22,23,48]
+ assert rows[0]==[0,2,3,4,5,6,50]
+ assert rows[3]==[7,8,9,10,11,12,16,51]
+-assert rows[4]==[31,33,35,37,38,39,40,41,49]
++assert rows[4]==[31,33,35,37,52,38,39,40,41,49]
+ assert 'settingsCategory=help::General;screen=Screen::Settings;' in ui
+ assert 'id==help::TutorialAction?localHelp(help::TutorialLabel)' in ui
+ activate=ui.split('void activateSettingItem()',1)[1].split('void settingsParent()',1)[0]
+diff --git a/tests/customization_update_test.cpp b/tests/customization_update_test.cpp
+new file mode 100644
+index 0000000..546ed8e
+--- /dev/null
++++ b/tests/customization_update_test.cpp
+@@ -0,0 +1,52 @@
++#include "customization_update.hpp"
++#include "online_http.hpp"
++#include <mbedtls/sha256.h>
++#include <zlib.h>
++#include <cassert>
++#include <fstream>
++#include <iostream>
++#include <filesystem>
++#include <unistd.h>
++#include <cstring>
++using namespace rv;
++using namespace rv::cosmetics;
++using B=std::vector<uint8_t>;
++namespace {
++B pack;std::string feed;bool corrupt=false;
++void le(B& b,uint32_t v){for(int i=0;i<4;i++)b.push_back(v>>(i*8));}
++void be(B& b,uint32_t v){for(int i=3;i>=0;i--)b.push_back(v>>(i*8));}
++void chunk(B& b,const char* name,const B& data){be(b,data.size());size_t i=b.size();b.insert(b.end(),name,name+4);b.insert(b.end(),data.begin(),data.end());be(b,crc32(0,b.data()+i,b.size()-i));}
++B png(){B b={137,80,78,71,13,10,26,10};B ih;be(ih,1);be(ih,1);ih.insert(ih.end(),{8,6,0,0,0});chunk(b,"IHDR",ih);B raw={0,220,40,240,255};B cmp(100);uLongf n=cmp.size();assert(compress(cmp.data(),&n,raw.data(),raw.size())==Z_OK);cmp.resize(n);chunk(b,"IDAT",cmp);chunk(b,"IEND",{});return b;}
++B make(const std::string& name,const B& asset){B b={'R','V','C','O','S','1',13,10};le(b,1);le(b,name.size());le(b,asset.size());b.insert(b.end(),name.begin(),name.end());b.insert(b.end(),asset.begin(),asset.end());return b;}
++std::string hash(const B& b){uint8_t h[32];assert(mbedtls_sha256(b.data(),b.size(),h,0)==0);std::string s;const char* hx="0123456789abcdef";for(auto c:h){s+=hx[c>>4];s+=hx[c&15];}return s;}
++std::string manifest(unsigned r,const B& b){return "{\"schema\":1,\"revision\":"+std::to_string(r)+",\"minimum_app\":\"2.18\",\"title\":\"Synthetic QA\",\"bytes\":"+std::to_string(b.size())+",\"sha256\":\""+hash(b)+"\",\"url\":\"https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/customization-"+std::to_string(r)+"/pack.rvcos\"}";}
++}
++namespace rv::online {
++const std::vector<std::string>& defaultAllowedHosts(){static const std::vector<std::string> v;return v;}
++HttpResponse fetch(const HttpRequest& r,const std::function<bool()>& cancelled,const std::function<void(uint64_t,uint64_t)>&){assert(r.url==FeedUrl&&r.fresh);HttpResponse out;out.ok=!cancelled();out.body.assign(feed.begin(),feed.end());return out;}
++HttpResponse fetchToSink(const StreamRequest& r,const StreamSink& sink,const std::function<bool()>& cancelled,const std::function<void(uint64_t,uint64_t)>&){assert(r.maxBytes==pack.size());HttpResponse out;B b=pack;if(corrupt)b.back()^=1;out.ok=!cancelled()&&sink(b.data(),b.size());return out;}
++}
++int main(){
++    char path[]="/tmp/rvcos-test-XXXXXX";assert(mkdtemp(path));const std::string root=path;
++    Manifest m;assert(parseManifest("{\"schema\":1,\"revision\":0}",m)&&m.revision==0);
++    assert(!parseManifest("{\"schema\":1,\"revision\":0,\"revision\":1}",m));
++    const auto art=png();assert(validateAsset("eclipse/custom-banner0.png",art));auto bad=art;bad[20]^=1;assert(!validateAsset("eclipse/custom-banner0.png",bad));
++    assert(!assetName("../game.png")&&!assetName("eclipse/custom-banner0-.png")&&!assetName("eclipse/alive-sprite9.png")&&!assetName("music/companion11.wav")&&!assetName("eclipse/header.exe"));
++    pack=make("eclipse/custom-banner0.png",art);feed=manifest(1,pack);assert(parseManifest(feed,m)&&m.revision==1);
++    auto evil=feed;evil.replace(evil.find("Humpelfunftel"),13,"anotherowner");assert(!parseManifest(evil,m));
++    Work w;assert(w.check(0));w.finish();assert(w.status().phase==Phase::Available);
++    assert(w.download(root,w.status().manifest));w.finish();assert(w.status().phase==Phase::Installed);
++    Collection c;c.reload(root);assert(c.installed==1&&c.active==0);
++    const std::string original="app0:/assets/eclipse/custom-banner0.png";assert(c.resolve(original)==original);
++    assert(c.toggle(root)&&c.active==1&&c.resolve(original)!=original);
++    Collection restarted;restarted.reload(root);assert(restarted.active==1&&restarted.resolve(original)==c.resolve(original));
++    assert(restarted.toggle(root)&&restarted.resolve(original)==original);
++    assert(restarted.toggle(root)&&restarted.active==1);
++    // Corrupt download and valid-hash path traversal must not affect old collection.
++    feed=manifest(2,pack);corrupt=true;assert(w.check(1));w.finish();assert(w.download(root,w.status().manifest));w.finish();assert(w.status().phase==Phase::Error);
++    corrupt=false;pack=make("../outside.png",art);feed=manifest(2,pack);assert(w.check(1));w.finish();assert(w.download(root,w.status().manifest));w.finish();assert(w.status().phase==Phase::Error);
++    c.reload(root);assert(c.active==1&&c.installed==1&&!std::filesystem::exists(root+"/outside.png"));
++    pack=make("eclipse/custom-banner0.png",art);feed=manifest(2,pack);assert(w.check(1));w.finish();assert(w.download(root,w.status().manifest));w.finish();assert(w.status().phase==Phase::Installed);
++    c.reload(root);assert(c.active==1&&c.installed==2);assert(c.toggle(root)&&c.active==0);assert(c.toggle(root)&&c.active==2);assert(c.toggle(root)&&c.active==0);
++    std::filesystem::remove_all(root);std::cout<<"PASS customization update: HTTPS manifest identity, bounded PNG, corrupt and traversal rejection, installation, persistent opt-in, previous selection and fallback\n";
++}
+diff --git a/tests/help_settings_test.cpp b/tests/help_settings_test.cpp
+index 1e5b657..5e3f4c9 100644
+--- a/tests/help_settings_test.cpp
++++ b/tests/help_settings_test.cpp
+@@ -34,16 +34,17 @@ int main(){
+     std::set<int> visible;
+     for(int cat=0;cat<CategoryCount;++cat){
+         for(int lang=0;lang<3;++lang){assert(*local(CategoryTitles[size_t(cat)],lang));assert(*local(CategorySubtitles[size_t(cat)],lang));}
+-        for(int id:settingIds(cat)){assert(id>=0&&id<=ReturnDestinationAction);assert(visible.insert(id).second);}
++        for(int id:settingIds(cat)){assert(id>=0&&id<=CustomizationAction);assert(visible.insert(id).second);}
+     }
+     assert(visible.erase(TutorialAction)==1);assert(visible.erase(ImportDescriptionAction)==1);assert(visible.erase(AutoUpdateChecksAction)==1);assert(visible.erase(SeasonalThemeAction)==1);assert(visible.erase(ReturnDestinationAction)==1);
++    assert(visible.erase(CustomizationAction)==1);
+     assert(visible.size()==41);assert(!visible.count(26)&&!visible.count(27));
+     for(int id=0;id<47;++id)assert(visible.count(id)==size_t(id!=21&&id!=24&&id!=26&&id!=27&&id!=43&&id!=44));
+     assert(settingIds(General)==(std::vector<int>{0,2,3,4,5,6,SeasonalThemeAction}));
+     assert(settingIds(Library)==(std::vector<int>{15,17,30,13,14,36,32,18}));
+     assert(settingIds(Automation)==(std::vector<int>{42,45,46}));
+     assert(settingIds(Emulator)==(std::vector<int>{7,8,9,10,11,12,16,ReturnDestinationAction}));
+-    assert(settingIds(OnlineFiles)==(std::vector<int>{31,33,35,37,38,39,40,41,AutoUpdateChecksAction}));
++    assert(settingIds(OnlineFiles)==(std::vector<int>{31,33,35,37,CustomizationAction,38,39,40,41,AutoUpdateChecksAction}));
+     assert(settingIds(Performance)==(std::vector<int>{19,28}));
+     assert(settingIds(Files)==(std::vector<int>{25,22,23,ImportDescriptionAction}));
+     assert(settingIds(HelpCommunity)==(std::vector<int>{TutorialAction,34}));
+diff --git a/tests/official_update_transport_test.cpp b/tests/official_update_transport_test.cpp
+index 38bd912..7136172 100644
+--- a/tests/official_update_transport_test.cpp
++++ b/tests/official_update_transport_test.cpp
+@@ -12,7 +12,7 @@ using namespace rv::online::official_updates;
+ int main(){
+     HttpRequest req;req.maxRedirects=0;req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
+     req.allowedHosts={"raw.githubusercontent.com"};req.maxBytes=16*1024;req.fresh=true;
+-    for(auto url:{Database,Covers,Translations}){req.url=url;assert(allowed(req));}
++    for(auto url:{Database,Covers,Translations,Customization}){req.url=url;assert(allowed(req));}
+     auto deny=req;deny.url="https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/other.json";assert(!allowed(deny));
+     deny=req;deny.fresh=false;assert(!allowed(deny));
+     deny=req;deny.maxBytes++;assert(!allowed(deny));
+@@ -51,6 +51,9 @@ int main(){
+     bad=stream;bad.allowedHosts.push_back("evil.test");assert(!allowed(bad));
+     bad=stream;bad.caBundlePath="other.ca";assert(!allowed(bad));
+     bad=stream;bad.maxRedirects=4;assert(!allowed(bad));
++    stream.url=std::string(Download)+"customization-1/pack.rvcos";assert(allowed(stream));
++    bad=stream;bad.maxBytes++;assert(!allowed(bad));
++    for(auto route:{"customization-0/pack.rvcos","customization-01/pack.rvcos","customization-foo/pack.rvcos","customization-1/other.rvcos","customization-1/pack.zip"}){bad=stream;bad.url=std::string(Download)+route;assert(!allowed(bad));}
+     assert(redirectHost("release-assets.githubusercontent.com"));assert(redirectHost("objects.githubusercontent.com"));
+     assert(!redirectHost("github.com"));assert(!redirectHost("api.github.com"));assert(!redirectHost("release-assets.githubusercontent.com.evil.test"));
+     std::cout<<"PASS exact official manifest, metadata, HEAD and VPK/data release-asset routes; denied credentials, other repositories, non-package sources, unsafe paths, byte/certificate/redirect violations\n";
+diff --git a/tests/update_ui_test.py b/tests/update_ui_test.py
+index e44feaf..6254612 100644
+--- a/tests/update_ui_test.py
++++ b/tests/update_ui_test.py
+@@ -77,7 +77,7 @@ def source_contract():
+     assert "Exit==29 && LibraryView==30 && CheckUpdates==31 && Profiles==32 && UpdateDatabase==33 && Contact==34 && UpdateCovers==35 && DescriptionLanguage==36 && UpdateTranslations==37 && CheckAllUpdates==38 && CheckNews==39 && DatabaseStats==40 && UpdateHistory==41 && AutoCoverNew==42 && AutoSweep==43 && AutoSweepDescriptions==44 && AutoSweepProgress==45 && AutoSweepRestart==46 && SettingCount==47" in settings
+     help_text = (ROOT / "include/help_content.hpp").read_text()
+     # Preserve all existing update actions and verify the newly added toggle.
+-    assert "{31,33,35,37,38,39,40,41,AutoUpdateChecksAction}" in help_text
++    assert "{31,33,35,37,CustomizationAction,38,39,40,41,AutoUpdateChecksAction}" in help_text
+     assert re.search(r"\bAutoUpdateChecksAction\s*=\s*49\s*;", help_text)
+     assert "if(settingRow==help::AutoUpdateChecksAction){ecToggleAutoChecks();return;}" in settings
+     chapter_ids = re.findall(r'^\{"([^"\n]+)", \{', help_text, re.M)
+diff --git a/tools/build_customization_pack.py b/tools/build_customization_pack.py
+new file mode 100644
+index 0000000..78d38d8
+--- /dev/null
++++ b/tools/build_customization_pack.py
+@@ -0,0 +1,80 @@
++#!/usr/bin/env python3
++"""Build a cumulative RetroVault 2.18 asset-only collection, offline.
++Requires Pillow for PNG normalization. Source contains eclipse/, avatars/, music/.
++"""
++import argparse, hashlib, io, json, re, struct, wave
++from pathlib import Path
++from PIL import Image
++
++MAX = 32 * 1024 * 1024
++NAMES = {
++    "eclipse/header.png", "eclipse/season-header.png", "eclipse/season-icon.png",
++    "eclipse/refinement-christmas.png", "eclipse/home-landscape.png",
++    *(f"eclipse/alive-land-{x}.png" for x in ("morning","day","evening","night")),
++    *(f"avatars/{x}.png" for x in ("cat","eclipse","explorer","gamer","ghost","knight","ninja","robot","skull","wizard")),
++    "music/chiptune.wav","music/piano.wav",
++    *(f"music/companion{i}.wav" for i in range(11)),
++    *(f"eclipse/alive-sprite{i}-{f}.png" for i in range(10) for f in range(24)),
++    *(f"eclipse/outfit{i}-{o}-{f}.png" for i in range(10) for o in range(1,4) for f in range(24)),
++    *(f"eclipse/custom-banner{i}.png" for i in range(10)),
++    *(f"eclipse/season-banner{i}.png" for i in range(30)),
++    *(f"eclipse/custom-frame{i}.png" for i in range(11)),
++    *(f"eclipse/alive-home{i}.png" for i in range(10)),
++    *(f"avatars/style-{i}-{s}.png" for i in range(10) for s in range(1,4)),
++}
++
++def normalize(p):
++    if p.suffix == ".png":
++        with Image.open(p) as im:
++            w,h=im.size
++            if not (0 < w <= 1024 and 0 < h <= 1024 and w*h <= 786432):
++                raise ValueError(f"{p}: dimensions out of range")
++            out=io.BytesIO()
++            # Fresh image avoids carrying metadata or untrusted ancillary chunks.
++            clean=Image.new("RGBA",im.size)
++            clean.paste(im.convert("RGBA"))
++            clean.save(out,format="PNG")
++            data=out.getvalue()
++        if len(data)>2*1024*1024: raise ValueError(f"{p}: PNG too large")
++    else:
++        with wave.open(str(p),"rb") as src:
++            if (src.getnchannels(),src.getsampwidth(),src.getframerate(),src.getcomptype())!=(2,2,48000,"NONE"):
++                raise ValueError(f"{p}: use stereo PCM16 48000 Hz WAV")
++            if not (0<src.getnframes()*4<=8*1024*1024-44):
++                raise ValueError(f"{p}: WAV too large or empty")
++            out=io.BytesIO()
++            with wave.open(out,"wb") as dst:
++                dst.setparams(src.getparams());dst.writeframes(src.readframes(src.getnframes()))
++            data=out.getvalue()
++    return data
++
++def build(source,revision,title,output):
++    if not (1<=revision<=999999999 and 1<=len(title)<=64 and all(32<=ord(c)<=126 for c in title)):
++        raise ValueError("Revision must be positive; title must be 1–64 printable ASCII characters.")
++    if output.exists(): raise ValueError("Output directory must not exist.")
++    rows=[]
++    for p in sorted(source.rglob("*")):
++        if p.is_symlink(): raise ValueError(f"No symlinks: {p}")
++        if p.is_dir(): continue
++        name=p.relative_to(source).as_posix()
++        if name not in NAMES: raise ValueError(f"Unknown asset slot: {name}")
++        rows.append((name.encode("ascii"),normalize(p)))
++    if not 1<=len(rows)<=1200: raise ValueError("Pack needs between 1 and 1200 assets.")
++    output.mkdir(parents=True)
++    pack=output/"pack.rvcos"
++    with pack.open("xb") as f:
++        f.write(b"RVCOS1\r\n"+struct.pack("<I",len(rows)))
++        for n,b in rows:
++            if f.tell()+8+len(n)+len(b)>MAX: raise ValueError("Pack exceeds 32 MiB.")
++            f.write(struct.pack("<II",len(n),len(b))+n+b)
++    manifest={"schema":1,"revision":revision,"minimum_app":"2.18","title":title,"bytes":pack.stat().st_size,
++              "sha256":hashlib.sha256(pack.read_bytes()).hexdigest(),
++              "url":f"https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/customization-{revision}/pack.rvcos"}
++    (output/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
++    print(f"{len(rows)} cosmetic files, {manifest['bytes']} bytes; publish asset before replacing manifest.")
++
++if __name__=="__main__":
++    p=argparse.ArgumentParser(description=__doc__)
++    p.add_argument("source",type=Path);p.add_argument("revision",type=int)
++    p.add_argument("title");p.add_argument("output",type=Path)
++    a=p.parse_args();build(a.source,a.revision,a.title,a.output)
+diff --git a/tools/host-preview/host_platform.cpp b/tools/host-preview/host_platform.cpp
+index a980277..61c1c4b 100644
+--- a/tools/host-preview/host_platform.cpp
++++ b/tools/host-preview/host_platform.cpp
+@@ -9,7 +9,7 @@ namespace rv {
+ struct Music::Impl {};
+ Music::Music() : impl_(new Impl) {}
+ Music::~Music() = default;
+-void Music::configure(const std::string&, const Settings&) {}
++void Music::configure(const std::string&, const Settings&,const std::string&) {}
+ void Music::pause() {}
+ std::string findCore(Console) { return {}; }
+ bool saveExists(const Game&) { return false; }
+diff --git a/tools/host-preview/online_link.py b/tools/host-preview/online_link.py
+index 03389fe..b7eb59c 100644
+--- a/tools/host-preview/online_link.py
++++ b/tools/host-preview/online_link.py
+@@ -18,7 +18,7 @@ CURRENT_SOURCES = ('src/online_http.cpp', 'src/update.cpp',
+                    'src/offline_supplement.cpp', 'src/offline_enrichment.cpp',
+                    'src/profiles.cpp', 'src/online_tgdb.cpp',
+                    'src/description_pack.cpp', 'src/description_update.cpp',
+-                   'src/cover_index_pack.cpp', 'src/cover_update.cpp', 'src/translation_preview.cpp', 'src/translation_pack.cpp', 'src/translation_update.cpp')
++                   'src/cover_index_pack.cpp', 'src/cover_update.cpp', 'src/translation_preview.cpp', 'src/translation_pack.cpp', 'src/translation_update.cpp', 'src/customization_update.cpp')
+ READONLY_TLS = ROOT.parents[1] / 'RetroVault-step3/RetroVaultVita/build-host-online/tls/host'
+ READONLY_SQLITE = ROOT.parents[1] / 'RetroVault-step2/RetroVaultVita/build-host/online-ui-previews/sqlite3.o'
+ 

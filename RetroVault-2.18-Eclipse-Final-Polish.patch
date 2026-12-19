@@ -1,0 +1,673 @@
+diff --git a/include/official_update_transport.hpp b/include/official_update_transport.hpp
+index d38070e..53c48ed 100644
+--- a/include/official_update_transport.hpp
++++ b/include/official_update_transport.hpp
+@@ -12,6 +12,7 @@ inline constexpr std::string_view Atom = "https://github.com/Humpelfunftel/Retro
+ inline constexpr std::string_view Database = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/database-updates/manifest.json";
+ inline constexpr std::string_view Covers = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/cover-updates/manifest.json";
+ inline constexpr std::string_view Translations = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/translation-updates/manifest.json";
++inline constexpr std::string_view AppManifest = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/app-updates/manifest.json";
+ inline constexpr std::string_view Customization = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/customization-updates/manifest.json";
+ inline constexpr std::uint64_t MiB=1024ull*1024;
+ enum class Asset { None, App, Database, Cover, Translation, Customization };
+@@ -73,7 +74,7 @@ inline bool allowed(const HttpRequest& r){
+     std::string_view url(r.url);
+     if(r.headOnly)return asset(url)==Asset::App&&assetHosts(r.allowedHosts,Asset::App)&&r.maxBytes<=JsonByteLimit;
+     if(r.maxRedirects!=0)return false; // exact no-redirect metadata routes
+-    if(url==Database||url==Covers||url==Translations||url==Customization)
++    if(url==Database||url==Covers||url==Translations||url==Customization||url==AppManifest)
+         return r.maxBytes<=16*1024&&r.fresh&&r.allowedHosts==std::vector<std::string>{"raw.githubusercontent.com"};
+     if(r.maxBytes>JsonByteLimit)return false;
+     if(url==Releases)return r.allowedHosts==std::vector<std::string>{"api.github.com"};
+diff --git a/include/update.hpp b/include/update.hpp
+index ff83155..8a7d18c 100644
+--- a/include/update.hpp
++++ b/include/update.hpp
+@@ -10,6 +10,8 @@
+ namespace rv { namespace update {
+ constexpr std::uint64_t ArchiveByteLimit = 256ull * 1024 * 1024;
+ constexpr std::uint64_t DownloadReserveBytes = 32ull * 1024 * 1024;
++constexpr const char* AppManifestUrl = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/app-updates/manifest.json";
++constexpr std::size_t AppManifestByteLimit=16*1024;
+ constexpr const char* ReleasesUrl = "https://api.github.com/repos/Humpelfunftel/RetroVault-Vita/releases?per_page=20";
+ struct Release {
+     std::string tag, version, appVersion, name, changelog, pageUrl;
+@@ -19,6 +21,8 @@ struct Release {
+ };
+ bool parseReleases(const std::string& json, const std::string& currentVersion,
+                    Release&, bool& newer, std::string& error);
++// Exact maintainer-owned manifest, with URLs derived only from a validated tag and asset name.
++bool parseAppManifest(const std::string&,const std::string& currentVersion,Release&,bool& newer,std::string& error);
+ // Revalidate even caller-constructed Release values; currentVersion is plain
+ // MAJOR.MINOR, not a tag. No arbitrary source repository or downgrade allowed.
+ bool validateRelease(const Release&, const std::string& currentVersion, std::string& error);
+@@ -31,7 +35,8 @@ struct Status {
+     Release release;
+     PackageInfo package;
+     // A recent public feed is not the API's requested full 20-release window.
+-    bool publicFeed = false;
++    bool publicFeed = false, officialManifest = false, rateLimited = false;
++    unsigned retrySeconds=0;
+ };
+ // Fixed root/updates/job.json, archive root/updates/update.vpk. No paths or
+ // commands are accepted from JSON. All fields mandatory; unknown keys rejected.
+@@ -80,7 +85,7 @@ public:
+     using StreamBackend = std::function<online::HttpResponse(const online::StreamRequest&,
+         const online::StreamSink&, const std::function<bool()>&,
+         const std::function<void(std::uint64_t,std::uint64_t)>&)>;
+-    explicit UpdateWork(FetchBackend, StreamBackend = {});
++    explicit UpdateWork(FetchBackend, StreamBackend = {}, bool preferOfficialManifest=false, bool shareBudget=false);
+ #endif
+ private:
+     struct Impl;
+diff --git a/src/customization_updates_ui.inc b/src/customization_updates_ui.inc
+index cfc454c..d25d133 100644
+--- a/src/customization_updates_ui.inc
++++ b/src/customization_updates_ui.inc
+@@ -24,7 +24,7 @@
+     void cosmeticBack(){if(cosmeticRunning){cosmeticWork.cancel();return;}screen=Screen::SettingsItems;settingRow=help::CustomizationAction;}
+     void pollCustomizationUpdates(){
+         if(!cosmeticRunning)return;cosmeticState=cosmeticWork.status();
+-        if(!cosmeticState.running){cosmeticWork.finish();cosmeticRunning=false;if(cosmeticState.phase==cosmetics::Phase::Installed)cosmeticCollection.reload(lib.root);}
++        if(!cosmeticState.running){cosmeticWork.finish();cosmeticRunning=false;if(cosmeticState.phase==cosmetics::Phase::Installed)cosmeticCollection.reload(lib.root);rememberCosmeticResult(cosmeticState);}
+     }
+     void finishCustomizationUpdates(){cosmeticWork.cancel();cosmeticWork.finish();}
+     std::string cosmeticPhase() const{
+diff --git a/src/eclipse_notices_ui.inc b/src/eclipse_notices_ui.inc
+index 07b8457..cb76ada 100644
+--- a/src/eclipse_notices_ui.inc
++++ b/src/eclipse_notices_ui.inc
+@@ -3,9 +3,11 @@
+     bool ecNoticeOpen=false;
+     int ecNoticeRow=0,ecNoticePreviousMask=0;
+     uint64_t ecNoticeUntil=0;
+-    bool ecChecksRunning()const{return newsStarted||startupStage==StartupCheckStage::News||startupStage==StartupCheckStage::Data||startupStage==StartupCheckStage::App||startupStage==StartupCheckStage::Cover||startupStage==StartupCheckStage::Translation;}
+-    int ecNoticeMask(){return ((newsPending.enabled||ecHubHasUnread())?1:0)|(startupAppPending?2:0)|(startupDataPending&&!lib.activeDescriptionRecovery&&startupDataStatus.manifest.pack.revision>lib.activeDescriptionRevision?4:0)|(startupCoverPending&&startupCoverStatus.manifest.pack.revision>coverRevision()?8:0)|(startupTranslationPending&&startupTranslationStatus.manifest.pack.revision>translationRevision()?16:0);}
+-    void ecNoticePoll(){if(!eclipseNative())return;int mask=ecNoticeMask();if(mask&~ecNoticePreviousMask)ecNoticeUntil=frame+180;ecNoticePreviousMask=mask;}
++    int ecNoticeNewMask=0;
++    static constexpr int EcNoticeCount=8,EcCosmeticsTile=7,EcCosmeticsBit=1<<7;
++    bool ecChecksRunning()const{return newsStarted||startupStage==StartupCheckStage::News||startupStage==StartupCheckStage::Data||startupStage==StartupCheckStage::App||startupStage==StartupCheckStage::Cover||startupStage==StartupCheckStage::Translation||startupStage==StartupCheckStage::Customization;}
++    int ecNoticeMask(){return ((newsPending.enabled||ecHubHasUnread())?1:0)|(startupAppPending?2:0)|(startupDataPending&&!lib.activeDescriptionRecovery&&startupDataStatus.manifest.pack.revision>lib.activeDescriptionRevision?4:0)|(startupCoverPending&&startupCoverStatus.manifest.pack.revision>coverRevision()?8:0)|(startupTranslationPending&&startupTranslationStatus.manifest.pack.revision>translationRevision()?16:0)|(startupCosmeticPending&&startupCosmeticStatus.manifest.revision>cosmeticCollection.installed?EcCosmeticsBit:0);}
++    void ecNoticePoll(){if(!eclipseNative())return;int mask=ecNoticeMask();if(mask&~ecNoticePreviousMask){ecNoticeNewMask=mask&~ecNoticePreviousMask;ecNoticeUntil=frame+180;}ecNoticePreviousMask=mask;}
+     bool ecNoticeEligible()const{return !modal&&capture==Capture::Closed&&workPurpose==WorkPurpose::None&&!updateBusy()&&!transferSession&&!onlineBusy();}
+     void ecToggleAutoChecks(){const bool old=lib.settings.autoUpdateChecks;lib.settings.autoUpdateChecks=!old;if(!lib.saveSettings()){lib.settings.autoUpdateChecks=old;notice(tr("save_failed"));return;}
+         // Turning off applies to future automatic runs; the current bounded
+@@ -20,17 +22,28 @@
+         else if(ecChecksRunning()||onlineBusy())vita2d_draw_fill_circle(675,22,2+int(frame/12%2),color(102,226,240));
+     }
+     void ecNoticeToast(){if(!ecNoticeEligible()||ecNoticeOpen||frame>=ecNoticeUntil||!ecNoticeMask()||screen!=Screen::EclipseHome)return;
+-        ecCard({638,69,310,49},true);ecAsset("alive-bell",648,77,28,30);text(685,89,el("New content available","Neue Inhalte verfügbar","Nuevo contenido disponible"),14,ink(),254);text(685,106,el("SELECT / bell: view","SELECT / Glocke: ansehen","SELECT / campana: ver"),11,ecFocus(),254);
++        ecCard({638,69,310,49},true);ecAsset("alive-bell",648,77,28,30);text(685,89,(ecNoticeNewMask&EcCosmeticsBit)?el("New customization pack","Neue Design-Kollektion","Nueva colección de diseño"):el("New content available","Neue Inhalte verfügbar","Nuevo contenido disponible"),14,ink(),254);text(685,106,el("SELECT / bell: view","SELECT / Glocke: ansehen","SELECT / campana: ver"),11,ecFocus(),254);
+     }
+     static constexpr eclipse::Rect ecNoticeTile(int i){return {190+(i%2)*382,114+(i/2)*93,374,85};}
+-    std::string ecNoticeTitle(int i)const{switch(i){case 0:return el("Announcements","Mitteilungen","Avisos");case 1:return el("App updates","App-Updates","Actualizaciones de app");case 2:return el("Game database","Spieldatenbank","Base de juegos");case 3:return el("Cover database","Cover-Datenbank","Base de portadas");case 4:return el("Translations","Übersetzungen","Traducciones");case 5:return el("Check now","Jetzt prüfen","Comprobar ahora");default:return el("Automatic checks","Automatische Prüfung","Comprobación automática");}}
+-    std::string ecNoticeState(int i){if(i==0){if(newsStarted)return el("Checking…","Prüfung läuft…","Comprobando…");if(newsPending.enabled||ecHubHasUnread())return el("New announcement","Neue Mitteilung","Nuevo aviso");if(ecLastNews.enabled)return el("Read announcement","Mitteilung lesen","Leer aviso");if(startupStage==StartupCheckStage::Offline)return el("Offline – not checked","Offline – nicht geprüft","Sin conexión – sin comprobar");if(newsLastRevision==0)return el("Not checked / unavailable","Nicht geprüft / nicht verfügbar","Sin comprobar / no disponible");return el("No unread announcement","Keine ungelesene Mitteilung","Sin avisos sin leer");}if(i==5)return ecChecksRunning()?el("Background checks running","Hintergrundprüfung läuft","Comprobación en curso"):el("Refresh availability","Verfügbarkeit prüfen","Actualizar disponibilidad");if(i==6)return tr(lib.settings.autoUpdateChecks?"on":"off");return updateCenterStatus(i==1?CheckUpdates:i==2?UpdateDatabase:i==3?UpdateCovers:UpdateTranslations);}
++    std::string ecNoticeTitle(int i)const{switch(i){case 0:return el("Announcements","Mitteilungen","Avisos");case 1:return el("App updates","App-Updates","Actualizaciones de app");case 2:return el("Game database","Spieldatenbank","Base de juegos");case 3:return el("Cover database","Cover-Datenbank","Base de portadas");case 4:return el("Translations","Übersetzungen","Traducciones");case 5:return el("Check now","Jetzt prüfen","Comprobar ahora");case EcCosmeticsTile:return el("Customization","Design-Kollektionen","Personalización");default:return el("Automatic checks","Automatische Prüfung","Comprobación automática");}}
++    std::string ecNoticeState(int i){if(i==0){if(newsStarted)return el("Checking…","Prüfung läuft…","Comprobando…");if(newsPending.enabled||ecHubHasUnread())return el("New announcement","Neue Mitteilung","Nuevo aviso");if(ecLastNews.enabled)return el("Read announcement","Mitteilung lesen","Leer aviso");if(startupStage==StartupCheckStage::Offline)return el("Offline – not checked","Offline – nicht geprüft","Sin conexión – sin comprobar");if(newsLastRevision==0)return el("Not checked / unavailable","Nicht geprüft / nicht verfügbar","Sin comprobar / no disponible");return el("No unread announcement","Keine ungelesene Mitteilung","Sin avisos sin leer");}if(i==5)return ecChecksRunning()?el("Background checks running","Hintergrundprüfung läuft","Comprobación en curso"):el("Refresh availability","Verfügbarkeit prüfen","Actualizar disponibilidad");if(i==6)return tr(lib.settings.autoUpdateChecks?"on":"off");if(i==EcCosmeticsTile)return updateCenterStatus(help::CustomizationAction);return updateCenterStatus(i==1?CheckUpdates:i==2?UpdateDatabase:i==3?UpdateCovers:UpdateTranslations);}
++    void ecCustomizationNoticeIcon(int x,int y){
++        // Original purple paintbrush emblem drawn with bounded native primitives.
++        const unsigned violet=color(185,124,249),bright=color(236,212,255),shadow=color(112,60,182);
++        for(int d=-4;d<=4;++d)vita2d_draw_line(x+22+d,y+31,x+44+d,y+5,violet);
++        vita2d_draw_fill_circle(x+44,y+5,4,violet);
++        for(int d=-4;d<=4;++d)vita2d_draw_line(x+15+d,y+38,x+24+d,y+27,bright);
++        vita2d_draw_fill_circle(x+13,y+40,8,violet);
++        for(int d=-3;d<=3;++d)vita2d_draw_line(x+6+d,y+49,x+15+d,y+40,shadow);
++        vita2d_draw_fill_circle(x+8,y+12,3,bright);
++        vita2d_draw_fill_circle(x+19,y+6,2,violet);
++    }
+     void ecDrawNotices(){
+         ecHeader(el("Notification Center","Mitteilungszentrale","Centro de avisos"));ecSidebar(4);
+         text(190,108,ecChecksRunning()?el("Checking quietly in the background…","Prüfung läuft im Hintergrund…","Comprobando en segundo plano…"):el("Announcements and available updates","Mitteilungen und verfügbare Updates","Avisos y actualizaciones disponibles"),12,ecFocus(),750);
+-        for(int i=0;i<7;++i){auto b=ecNoticeTile(i);ecCard(b,i==ecNoticeRow);ecAsset(i==0?"alive-bell":i==1?"setting0":i==2?"setting1":i==3?"setting6":i==4?"setting7":i==5?"setting4":"setting2",b.x+10,b.y+11,54,54);
++        for(int i=0;i<EcNoticeCount;++i){auto b=ecNoticeTile(i);ecCard(b,i==ecNoticeRow);if(i==EcCosmeticsTile)ecCustomizationNoticeIcon(b.x+10,b.y+11);else ecAsset(i==0?"alive-bell":i==1?"setting0":i==2?"setting1":i==3?"setting6":i==4?"setting7":i==5?"setting4":"setting2",b.x+10,b.y+11,54,54);
+             text(b.x+76,b.y+26,ecNoticeTitle(i),17,ink(),b.w-85);wrap(b.x+76,b.y+43,ecNoticeState(i),b.w-85,12,muted(),2);
+-            if(i<5&&(ecNoticeMask()&(1<<i)))text(b.x+76,b.y+74,el("New content","Neue Inhalte","Nuevo contenido"),11,color(247,205,105),b.w-85);
++            if((i<5||i==EcCosmeticsTile)&&(ecNoticeMask()&(1<<i)))text(b.x+76,b.y+74,el("New content","Neue Inhalte","Nuevo contenido"),11,color(247,205,105),b.w-85);
+         }
+         ecFooter(el("X Open    O Back    SELECT Close","X Öffnen    O Zurück    SELECT Schließen","X Abrir    O Atrás    SELECT Cerrar"));
+     }
+@@ -41,12 +54,12 @@
+         // Explicit click opens the existing validated update screen. Allow
+         // passive workers to finish first rather than race two HTTPS jobs.
+         if(ecChecksRunning()||!ecNoticeEligible())return;
+-        ecNoticeOpen=false;settingsCategory=help::OnlineFiles;settingRow=i==1?CheckUpdates:i==2?UpdateDatabase:i==3?UpdateCovers:UpdateTranslations;
+-        if(i==1)openUpdates();else if(i==2)openDatabaseUpdates();else if(i==3)openCoverUpdates();else openTranslationUpdates();
++        ecNoticeOpen=false;settingsCategory=help::OnlineFiles;settingRow=i==1?CheckUpdates:i==2?UpdateDatabase:i==3?UpdateCovers:i==EcCosmeticsTile?help::CustomizationAction:UpdateTranslations;
++        if(i==1)openUpdates();else if(i==2)openDatabaseUpdates();else if(i==3)openCoverUpdates();else if(i==EcCosmeticsTile)openCustomizationUpdates();else openTranslationUpdates();
+     }
+     bool ecNoticeInput(unsigned pressed,unsigned movement){
+         if(!ecNoticeOpen){if((screen==Screen::EclipseHome||screen==Screen::EclipseNews)&&(pressed&SCE_CTRL_SELECT)&&ecNoticeEligible()){ecNoticeOpen=true;ecNoticeRow=0;return true;}return false;}
+         if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_SELECT)){ecNoticeOpen=false;return true;}
+-        int delta=(movement&SCE_CTRL_RIGHT?1:0)-(movement&SCE_CTRL_LEFT?1:0)+2*((movement&SCE_CTRL_DOWN?1:0)-(movement&SCE_CTRL_UP?1:0));ecNoticeRow=std::clamp(ecNoticeRow+delta,0,6);if(pressed&SCE_CTRL_CROSS)ecNoticeAction(ecNoticeRow);return true;
++        int delta=(movement&SCE_CTRL_RIGHT?1:0)-(movement&SCE_CTRL_LEFT?1:0)+2*((movement&SCE_CTRL_DOWN?1:0)-(movement&SCE_CTRL_UP?1:0));ecNoticeRow=std::clamp(ecNoticeRow+delta,0,EcNoticeCount-1);if(pressed&SCE_CTRL_CROSS)ecNoticeAction(ecNoticeRow);return true;
+     }
+-    bool ecNoticeTouch(int x,int y){if(ecNoticeOpen){if(y>=497||x<180||eclipse::Rect{640,14,43,43}.contains(x,y)){ecNoticeOpen=false;return true;}for(int i=0;i<7;++i)if(ecNoticeTile(i).contains(x,y)){ecNoticeRow=i;ecNoticeAction(i);return true;}return true;}if(eclipse::Rect{640,14,43,43}.contains(x,y)&&ecNoticeEligible()){ecNoticeOpen=true;ecNoticeRow=0;return true;}return false;}
++    bool ecNoticeTouch(int x,int y){if(ecNoticeOpen){if(y>=497||x<180||eclipse::Rect{640,14,43,43}.contains(x,y)){ecNoticeOpen=false;return true;}for(int i=0;i<EcNoticeCount;++i)if(ecNoticeTile(i).contains(x,y)){ecNoticeRow=i;ecNoticeAction(i);return true;}return true;}if(eclipse::Rect{640,14,43,43}.contains(x,y)&&ecNoticeEligible()){ecNoticeOpen=true;ecNoticeRow=0;return true;}return false;}
+diff --git a/src/keyboard_ui.inc b/src/keyboard_ui.inc
+index 789dc3b..97edd21 100644
+--- a/src/keyboard_ui.inc
++++ b/src/keyboard_ui.inc
+@@ -162,7 +162,7 @@
+         }else if(screen==Screen::EclipseCommunity){
+             rounded(24,62,912,156,10,panel());
+             keyboardFit(42,104,880,keyboardLabel("Community Hub","Community-Hub","Centro de comunidad"),22,ink());
+-            keyboardFit(42,140,880,keyboardLabel("Closed community test","Geschlossener Community-Test","Prueba comunitaria cerrada"),15,muted());
++            keyboardFit(42,140,880,keyboardLabel("World Chat account","World-Chat-Konto","Cuenta del chat global"),15,muted());
+         }else if(screen==Screen::Profiles||screen==Screen::ProfileView){
+             keyboardFit(28,83,904,tr("profiles"),19,ink());
+             keyboardFit(28,115,904,tr("profiles_shared"),14,muted());
+diff --git a/src/online_ui.inc b/src/online_ui.inc
+index a998968..7fc5be4 100644
+--- a/src/online_ui.inc
++++ b/src/online_ui.inc
+@@ -40,7 +40,7 @@
+         if(lib.settings.autoSweep&&sweepBound&&size_t(lib.settings.autoSweepCursor)>=lib.games.size()&&autoCoverQueue.empty())return;
+         if(screen!=Screen::Grid||modal||touchDown||capture!=Capture::Closed||!lib.settings.legalNoticeAccepted||
+             transferSession||updateBusy()||workPurpose!=WorkPurpose::None||mediaWork.status().running||coverJob||
+-            newsStarted||startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning||
++            newsStarted||startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning||startupCosmeticRunning||
+             (startupStage!=StartupCheckStage::Idle&&startupStage!=StartupCheckStage::Complete&&startupStage!=StartupCheckStage::Offline)||
+             std::abs(scroll-targetScroll)>1.0f||wifiStatus.value().state!=wifi::State::Connected)return;
+         autoCoverNext=now+1000000;
+diff --git a/src/startup_news_ui.inc b/src/startup_news_ui.inc
+index fb10e00..5d3094c 100644
+--- a/src/startup_news_ui.inc
++++ b/src/startup_news_ui.inc
+@@ -92,7 +92,7 @@
+                   {localHelp({"X: Close","X: Schließen","X: Cerrar"})});
+     }
+     void manualNewsCheck(){
+-        if(newsStarted||startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning||onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None){notice(updateBusyNotice());return;}
++        if(newsStarted||startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning||startupCosmeticRunning||onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None){notice(updateBusyNotice());return;}
+         newsManual=true;if(eclipseNative()){ecNoticeOpen=true;ecNoticeRow=0;startNews();}else{screen=Screen::Grid;startNews();notice("Checking developer announcements...");}
+     }
+     int newsRows() const {return std::max(1,int(244/(size(17)+8)));}
+diff --git a/src/startup_updates_ui.inc b/src/startup_updates_ui.inc
+index c765c92..089856a 100644
+--- a/src/startup_updates_ui.inc
++++ b/src/startup_updates_ui.inc
+@@ -9,12 +9,16 @@
+     descriptions::Work startupDataWork;
+     covers::Work startupCoverWork;
+ #endif
+-    enum class StartupCheckStage { Idle, News, Data, App, Cover, Translation, Complete, Offline };
++    enum class StartupCheckStage { Idle, News, Data, App, Cover, Translation, Customization, Complete, Offline };
+ #if defined(RV_HOST_PREVIEW) && !defined(__vita__)
+     translation_updates::Work startupTranslationWork{previewTranslationFetch()};
+ #else
+     translation_updates::Work startupTranslationWork;
+ #endif
++    cosmetics::Work startupCosmeticWork;
++    cosmetics::Status startupCosmeticStatus;
++    startup_updates::Result startupCosmeticResult=startup_updates::Result::Unknown;
++    bool startupCosmeticRunning=false,startupCosmeticStarted=false,startupCosmeticPending=false;
+     translation_updates::Status startupTranslationStatus;
+     startup_updates::Result startupTranslationResult=startup_updates::Result::Unknown;
+     bool startupTranslationRunning=false,startupTranslationStarted=false,startupTranslationPending=false;
+@@ -40,6 +44,8 @@
+         if(startupAppRunning){startupAppWork.cancel();startupAppWork.finish();startupAppRunning=false;}
+         if(startupCoverRunning){startupCoverWork.cancel();startupCoverWork.finish();startupCoverRunning=false;}
+         if(startupTranslationRunning){startupTranslationWork.cancel();startupTranslationWork.finish();startupTranslationRunning=false;}
++        if(startupCosmeticRunning){startupCosmeticWork.cancel();startupCosmeticWork.finish();startupCosmeticRunning=false;}
++        startupCosmeticPending=false;startupCosmeticStarted=false;
+         startupTranslationPending=false;startupTranslationStarted=false;
+         startupCoverPending=false;startupCoverStarted=false;
+         startupStage=StartupCheckStage::Idle;startupAppPending=false;startupDataPending=false;startupResultUntil=0;
+@@ -63,11 +69,12 @@
+         using R=startup_updates::Result;
+         // A manual network task always has priority over the passive check.
+         if(startupStage==StartupCheckStage::Idle||startupStage==StartupCheckStage::Offline)return;
+-        if((startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning)&&(screen==Screen::EclipseCommunity||onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None)){
++        if((startupAppRunning||startupDataRunning||startupCoverRunning||startupTranslationRunning||startupCosmeticRunning)&&(screen==Screen::EclipseCommunity||onlineBusy()||updateBusy()||transferSession||workPurpose!=WorkPurpose::None)){
+             if(startupAppRunning)startupAppWork.cancel();
+             if(startupDataRunning)startupDataWork.cancel();
+             if(startupCoverRunning)startupCoverWork.cancel();
+             if(startupTranslationRunning)startupTranslationWork.cancel();
++            if(startupCosmeticRunning)startupCosmeticWork.cancel();
+         }
+         if(startupStage==StartupCheckStage::News&&!newsStarted&&!newsDeferred&&startupCanCheck()){
+             startupStage=StartupCheckStage::Data;
+@@ -109,6 +116,15 @@
+         }
+         if(startupTranslationRunning&&startupTranslationWork.status().done){startupTranslationWork.finish();startupTranslationRunning=false;startupTranslationStatus=startupTranslationWork.status();finishStartupTranslation();}
+         if(!eclipseNative()&&startupTranslationPending&&startupGridIdle()){if(startupTranslationStatus.manifest.pack.revision>translationRevision())showStartupTranslation();startupTranslationPending=false;}
++        if(startupStage==StartupCheckStage::Customization&&!startupCosmeticStarted&&startupCanCheck()&&!modal){
++            startupCosmeticStarted=true;
++            startupCosmeticRunning=startupCosmeticWork.check(cosmeticCollection.installed);
++            if(!startupCosmeticRunning){startupCosmeticStatus=startupCosmeticWork.status();finishStartupCosmetics();}
++        }
++        if(startupCosmeticRunning&&!startupCosmeticWork.status().running){
++            startupCosmeticWork.finish();startupCosmeticRunning=false;const auto status=startupCosmeticWork.status();if(status.phase!=cosmetics::Phase::Cancelled)startupCosmeticStatus=status;finishStartupCosmetics();
++        }
++        if(startupCosmeticPending&&startupCosmeticStatus.manifest.revision<=cosmeticCollection.installed)startupCosmeticPending=false;
+     }
+     void finishStartupCover(){
+         startupCoverResult=startup_updates::classify(startupCoverStatus);
+@@ -118,11 +134,22 @@
+     void finishStartupTranslation(){
+         startupTranslationResult=startup_updates::classify(startupTranslationStatus);
+         startupTranslationPending=startupTranslationResult==startup_updates::Result::Available;
++        startupStage=StartupCheckStage::Customization;startupCosmeticStarted=false;
++    }
++    void rememberCosmeticResult(const cosmetics::Status& status){
++        using P=cosmetics::Phase;using R=startup_updates::Result;
++        if(status.phase==P::Cancelled)return; // A cancelled passive check must not replace a completed manual result.
++        startupCosmeticStatus=status;
++        startupCosmeticPending=status.phase==P::Available&&status.manifest.revision>cosmeticCollection.installed;
++        startupCosmeticResult=startupCosmeticPending?R::Available:(status.phase==P::Current||status.phase==P::Installed||status.phase==P::Available)?R::Current:R::Unknown;
++    }
++    void finishStartupCosmetics(){
++        rememberCosmeticResult(startupCosmeticStatus);
+         startupStage=StartupCheckStage::Complete;startupResultUntil=frame+210;
+     }
+     void checkAllUpdates(){
+         if(startupStage!=StartupCheckStage::Idle&&startupStage!=StartupCheckStage::Complete&&startupStage!=StartupCheckStage::Offline){notice(updateLocal("Checks already running","Prüfungen laufen bereits","Comprobaciones en curso"));return;}
+-        stopStartupChecks();startupAppResult=startupDataResult=startupCoverResult=startupTranslationResult=startup_updates::Result::Unknown;
++        stopStartupChecks();startupAppResult=startupDataResult=startupCoverResult=startupTranslationResult=startupCosmeticResult=startup_updates::Result::Unknown;
+         startupStage=StartupCheckStage::News;startNews();
+         if(!eclipseNative())notice(updateLocal("Checking all updates...","Alle Updates werden geprüft...","Comprobando todas las actualizaciones..."));
+     }
+@@ -132,7 +159,11 @@
+         if(id==CheckUpdates)return std::string("v")+RV_VERSION+"  |  "+state(startupAppResult,startupAppRunning);
+         if(id==UpdateDatabase)return std::to_string(lib.activeDescriptionRevision)+"  |  "+(lib.activeDescriptionRecovery?updateLocal("Recovery mode","Wiederherstellung","Recuperación"):state(startupDataResult,startupDataRunning));
+         if(id==UpdateCovers)return std::to_string(coverReader?coverReader->info().revision:0)+"  |  "+state(startupCoverResult,startupCoverRunning);
+-        if(id==help::CustomizationAction)return cosmeticsStatus();
++        if(id==help::CustomizationAction){
++            auto r=startupCosmeticResult;
++            if(r==R::Available&&startupCosmeticStatus.manifest.revision<=cosmeticCollection.installed)r=R::Current;
++            return std::to_string(cosmeticCollection.installed)+"  |  "+state(r,startupCosmeticRunning||cosmeticRunning);
++        }
+         if(id==UpdateTranslations)return std::to_string(translationInstalled.revision)+"  |  "+state(startupTranslationResult,startupTranslationRunning);
+         if(id==CheckNews)return newsStarted?"Checking...":newsStatus;
+         if(id==help::AutoUpdateChecksAction)return tr(lib.settings.autoUpdateChecks?"on":"off");
+@@ -200,13 +231,14 @@
+         case StartupCheckStage::App:status=updateLocal("Checking for application updates...","Suche nach App-Updates...","Buscando actualizaciones de la app...");break;
+         case StartupCheckStage::Cover:status=updateLocal("Checking cover database updates...","Suche nach Cover-Datenbank-Updates...","Buscando actualizaciones de portadas...");break;
+         case StartupCheckStage::Translation:status=updateLocal("Checking translation updates...","Suche nach Übersetzungsupdates...","Buscando actualizaciones de traducciones...");break;
++        case StartupCheckStage::Customization:status=updateLocal("Checking customization updates...","Suche nach Design-Updates...","Buscando actualizaciones de personalización...");break;
+         case StartupCheckStage::Offline:
+             if(frame<startupResultUntil)status=updateLocal("Offline - update check skipped","Offline - Update-Prüfung übersprungen","Sin conexión - comprobación omitida");break;
+         case StartupCheckStage::Complete:
+             if(frame>=startupResultUntil)return;
+-            if(startup_updates::allCurrent(startupAppResult,startupDataResult)&&startupCoverResult==startup_updates::Result::Current&&startupTranslationResult==startup_updates::Result::Current)
++            if(startup_updates::allCurrent(startupAppResult,startupDataResult)&&startupCoverResult==startup_updates::Result::Current&&startupTranslationResult==startup_updates::Result::Current&&startupCosmeticResult==startup_updates::Result::Current)
+                 status=updateLocal("No newer app or database found","Keine neuere App oder Datenbank gefunden","No se encontró una app o base más reciente");
+-            else if(startup_updates::anyUnknown(startupAppResult,startupDataResult)||startupCoverResult==startup_updates::Result::Unknown||startupTranslationResult==startup_updates::Result::Unknown)
++            else if(startup_updates::anyUnknown(startupAppResult,startupDataResult)||startupCoverResult==startup_updates::Result::Unknown||startupTranslationResult==startup_updates::Result::Unknown||startupCosmeticResult==startup_updates::Result::Unknown)
+                 status=updateLocal("Some update checks unavailable - retry in Settings","Update-Prüfung unvollständig - Einstellungen","Comprobación incompleta - reintenta en Ajustes");
+             else status=updateLocal("Updates available - see Settings","Updates verfügbar - siehe Einstellungen","Actualizaciones disponibles - consulta Ajustes");break;
+         default:break;
+diff --git a/src/update.cpp b/src/update.cpp
+index d8915b2..07a24b0 100644
+--- a/src/update.cpp
++++ b/src/update.cpp
+@@ -622,6 +622,23 @@ bool parseReleases(const std::string& bytes,const std::string& current,Release&
+         newer=best.number()>installed.number(); out=std::move(r); return true;
+     } catch(...) { out={}; newer=false; return fail(error,"Release JSON allocation or parse failure"); }
+ }
++bool parseAppManifest(const std::string& bytes,const std::string& current,Release& out,bool& newer,std::string& error){
++    out={};newer=false;error.clear();
++    try{
++        Json j;Version installed,target;std::uint64_t schema=0;
++        if(!version(current,installed)||!decode(bytes,AppManifestByteLimit,j,error)||!j.is_object()||
++           !uint(j,"schema",schema)||schema!=1||j.size()!=8)return fail(error,"Invalid official app manifest schema");
++        Release r;std::string notes;
++        if(!str(j,"tag",r.tag,64)||!version(r.tag,target,true)||!str(j,"name",r.name,256)||
++           !str(j,"asset",r.assetName,128)||!uint(j,"bytes",r.size)||!str(j,"sha256",r.sha256,64)||
++           !str(j,"changelog",notes,12000)||!boolean(j,"prerelease",r.prerelease))return fail(error,"Invalid official app manifest fields");
++        r.version=r.tag[0]=='v'?r.tag.substr(1):r.tag;r.appVersion=appVersion(target);
++        r.changelog=plainChangelog(notes);r.pageUrl=Repo+"/releases/tag/"+r.tag;
++        r.assetUrl=Repo+"/releases/download/"+r.tag+"/"+r.assetName;
++        if(!releaseFields(r,error))return false;
++        newer=target.number()>installed.number();out=std::move(r);return true;
++    }catch(...){return fail(error,"Official app manifest parse failure");}
++}
+ bool parseJob(const std::string& bytes,Job& out,std::string& error) {
+     out={}; error.clear();
+     try {
+@@ -685,9 +702,19 @@ struct UpdateWork::Impl {
+     std::string checkedRoot, currentVersion;
+     Release checkedRelease;
+     bool hasCheck=false;
+-    std::chrono::steady_clock::time_point apiRetryUntil{};
+-    int apiRefusal=0;
+-    std::string apiRefusalDetail;
++    struct ApiBudget {
++        detail::WorkerMutex lock;
++        std::chrono::steady_clock::time_point until{};
++        int refusal=0;
++        std::string detail;
++    };
++    static ApiBudget& sharedBudget(){static ApiBudget b;return b;}
++    ApiBudget localBudget;
++    bool useOfficialManifest=true,shareApiBudget=true;
++    ApiBudget& budget(){return shareApiBudget?sharedBudget():localBudget;}
++    void markRateLimited(unsigned seconds){
++        detail::WorkerLock l(mutex);value.rateLimited=true;value.retrySeconds=seconds;
++    }
+     using Fetch = std::function<online::HttpResponse(const online::HttpRequest&,const std::function<bool()>&,const std::function<void(std::uint64_t,std::uint64_t)>&)>;
+     using Stream = std::function<online::HttpResponse(const online::StreamRequest&,const online::StreamSink&,const std::function<bool()>&,const std::function<void(std::uint64_t,std::uint64_t)>&)>;
+     Fetch fetch=online::fetch;
+@@ -704,7 +731,7 @@ struct UpdateWork::Impl {
+         try {
+             using Clock=std::chrono::steady_clock;
+             const auto deadline=Clock::now()+std::chrono::seconds(90);
+-            std::string original,error; Release r; bool newer=false,fromWeb=false;
++            std::string original,error; Release r; bool newer=false,fromWeb=false,fromManifest=false;
+             // All requests share the overall deadline and cancellation callback;
+             // each step additionally has its own positive transport timeout.
+             const auto request=[&](const std::string& url,const std::vector<std::string>& hosts,unsigned limit,bool head,online::HttpResponse& response) {
+@@ -713,6 +740,7 @@ struct UpdateWork::Impl {
+                 if(remaining<=0) { end(Phase::Error,"Update check failed",original+"; check deadline exceeded"); return false; }
+                 online::HttpRequest req; req.url=url; req.maxBytes=JsonLimit; req.allowedHosts=hosts; req.caBundlePath=ca;
+                 req.timeoutMs=static_cast<std::uint32_t>(std::min<std::int64_t>(limit,remaining)); req.headOnly=head; req.maxRedirects=head?3:0;
++                if(url==AppManifestUrl){req.maxBytes=AppManifestByteLimit;req.fresh=true;}
+                 response=fetch(req,[this,deadline]{return cancelled.load()||Clock::now()>=deadline;},{});
+                 if(cancelled) { end(Phase::Cancelled,"Update check cancelled"); return false; }
+                 if(Clock::now()>=deadline) { end(Phase::Error,"Update check failed",original+"; check deadline exceeded"); return false; }
+@@ -723,14 +751,32 @@ struct UpdateWork::Impl {
+                 // Parser diagnostics describe failed structure, not raw HTML.
+                 end(Phase::Error,"Update check failed",original+"; public web "+step+": "+detail);
+             };
++            if(useOfficialManifest){
++                online::HttpResponse manifest;
++                if(!request(AppManifestUrl,{"raw.githubusercontent.com"},15000,false,manifest))return;
++                if(manifest.ok&&manifest.httpStatus==200){
++                    if(manifest.finalUrl!=AppManifestUrl||manifest.headersOnly||
++                       !parseAppManifest(std::string(manifest.body.begin(),manifest.body.end()),current,r,newer,error)){
++                        end(Phase::Error,"Update check failed","Official app manifest could not be verified");return;
++                    }
++                    fromManifest=true;
++                }
++                // Independent verified API/feed discovery remains available if
++                // the optional official manifest has not been published yet.
++            }
++            if(!fromManifest){
+             const auto now=Clock::now();
++            std::chrono::steady_clock::time_point apiRetryUntil{};
++            int apiRefusal=0;std::string apiRefusalDetail;
++            {auto& b=budget();detail::WorkerLock lock(b.lock);apiRetryUntil=b.until;apiRefusal=b.refusal;apiRefusalDetail=b.detail;}
+             if(apiRefusal&&now<apiRetryUntil) {
+                 const auto seconds=std::chrono::duration_cast<std::chrono::seconds>(apiRetryUntil-now).count()+1;
+                 original=apiRefusalDetail+"; API cooldown active ("+std::to_string(seconds)+" seconds remaining; no API request sent)";
++                markRateLimited(static_cast<unsigned>(seconds));
+                 if(apiRefusal==429) { end(Phase::Error,"Update check deferred",original); return; }
+                 fromWeb=true;
+             } else {
+-                apiRefusal=0; apiRefusalDetail.clear();
++                {auto& b=budget();detail::WorkerLock lock(b.lock);if(Clock::now()>=b.until){b.refusal=0;b.detail.clear();}}
+                 online::HttpResponse response;
+                 if(!request(ReleasesUrl,MetadataHosts,30000,false,response)) return;
+                 if(!response.ok||response.httpStatus!=200) {
+@@ -739,8 +785,9 @@ struct UpdateWork::Impl {
+                     // Only a completed exact API entity authorizes fallback.
+                     const bool completed=response.finalUrl==ReleasesUrl;
+                     if(completed&&(response.httpStatus==403||response.httpStatus==429)) {
+-                        apiRefusal=response.httpStatus; apiRefusalDetail=original;
+-                        apiRetryUntil=Clock::now()+apiCooldown(response);
++                        const auto wait=apiCooldown(response);
++                        {auto& b=budget();detail::WorkerLock lock(b.lock);b.refusal=response.httpStatus;b.detail=original;b.until=Clock::now()+wait;}
++                        markRateLimited(static_cast<unsigned>(wait.count()));
+                     }
+                     if(!completed||response.httpStatus!=403) { end(Phase::Error,"Update check failed",original); return; }
+                     fromWeb=true;
+@@ -781,14 +828,16 @@ struct UpdateWork::Impl {
+                     if(!validateRelease(r,current,error)) { webError("release validation",error); return; }
+                 }
+             }
++            } // optional manifest satisfied discovery, otherwise strict API/feed
+             if(cancelled) { end(Phase::Cancelled,"Update check cancelled"); return; }
+             if(Clock::now()>=deadline) { end(Phase::Error,"Update check failed",original+"; check deadline exceeded"); return; }
+             {
+                 detail::WorkerLock lock(mutex);
+                 checkedRoot=root; currentVersion=current; checkedRelease=r; hasCheck=newer; value.release=r;
+-                value.publicFeed=fromWeb;
++                value.publicFeed=fromWeb;value.officialManifest=fromManifest;
+             }
+-            if(fromWeb) end(newer?Phase::Available:Phase::Current,newer?"New published release available via GitHub public release feed and asset metadata (API HTTP 403)":
++            if(fromManifest) end(newer?Phase::Available:Phase::Current,newer?"New official release available":"No newer official release available");
++            else if(fromWeb) end(newer?Phase::Available:Phase::Current,newer?"New published release available via GitHub public release feed and asset metadata (API HTTP 403)":
+                 "No newer version visible in GitHub recent public release feed; newest visible "+(r.version.empty()?std::string("none eligible"):r.version));
+             else end(newer?Phase::Available:Phase::Current,newer?"New published release available":(r.version.empty()?"No eligible published releases; nothing to install":"Current version is up to date; latest published version is "+r.version));
+         } catch(...) { end(Phase::Error,"Update check failed","Unexpected check allocation/backend failure"); }
+@@ -843,7 +892,7 @@ struct UpdateWork::Impl {
+ };
+ UpdateWork::UpdateWork():impl_(new Impl) {}
+ #if !defined(__vita__) && (defined(RV_HOST_PREVIEW) || defined(RV_UPDATE_TESTING))
+-UpdateWork::UpdateWork(FetchBackend fetch,StreamBackend stream):impl_(new Impl) { if(fetch) impl_->fetch=std::move(fetch); if(stream) impl_->stream=std::move(stream); }
++UpdateWork::UpdateWork(FetchBackend fetch,StreamBackend stream,bool preferOfficialManifest,bool shareBudget):impl_(new Impl) { impl_->useOfficialManifest=preferOfficialManifest;impl_->shareApiBudget=shareBudget;if(fetch) impl_->fetch=std::move(fetch); if(stream) impl_->stream=std::move(stream); }
+ #endif
+ UpdateWork::~UpdateWork() {
+     cancel();
+diff --git a/src/update_ui.inc b/src/update_ui.inc
+index 09bba02..a55b796 100644
+--- a/src/update_ui.inc
++++ b/src/update_ui.inc
+@@ -306,7 +306,7 @@
+         case P::Downloading:return updateLocal("Downloading...","Wird heruntergeladen...","Descargando...");
+         case P::Verifying:return updateLocal("Verifying SHA256 and package...","SHA256 und Paket werden geprüft...","Verificando SHA256 y paquete...");
+         case P::Cancelled:return updateLocal("Cancelled","Abgebrochen","Cancelado");
+-        case P::Error:return updateLocal("Update failed","Update fehlgeschlagen","Falló la actualización");
++        case P::Error:return updateState.rateLimited?updateLocal("Update check temporarily unavailable","Update-Prüfung vorübergehend nicht verfügbar","Comprobación temporalmente no disponible"):updateLocal("Update failed","Update fehlgeschlagen","Falló la actualización");
+         default:return localHelp(help::CheckUpdatesLabel);
+         }
+     }
+@@ -342,27 +342,40 @@
+         while(base>10&&textWidth(value,size(base))>width)--base;
+         text(x,y,value,base,tint,width);
+     }
++    std::string friendlyUpdateError() const {
++        if(updateError.empty())return {};
++        if(updateState.rateLimited&&updateState.phase==update::Phase::Error)
++            return updateLocal("GitHub is temporarily limiting requests. Please try again later. Your installed version is unchanged.","GitHub begrenzt derzeit Anfragen. Bitte später erneut versuchen. Deine installierte Version bleibt unverändert.","GitHub limita temporalmente las solicitudes. Inténtalo más tarde. Tu versión instalada no ha cambiado.");
++        if(updateRecovery)return updateLocal("An interrupted update needs recovery. Keep your backups and previous VPK.","Ein unterbrochenes Update muss wiederhergestellt werden. Sicherungen und vorherige VPK behalten.","Una actualización interrumpida requiere recuperación. Conserva tus copias y la VPK anterior.");
++        if(updateState.phase==update::Phase::Error&&updateState.message.find("Download")!=std::string::npos)
++            return updateLocal("The download could not be completed or verified. Check Wi-Fi and storage, then try again.","Download konnte nicht abgeschlossen oder geprüft werden. Prüfe WLAN und Speicher und versuche es erneut.","No se pudo completar o verificar la descarga. Comprueba Wi-Fi y almacenamiento e inténtalo de nuevo.");
++        if(updateState.phase==update::Phase::Error)
++            return updateLocal("Could not verify release information. Check Wi-Fi and try again later. No update was installed.","Versionsinformationen konnten nicht geprüft werden. Prüfe WLAN und versuche es später erneut. Kein Update installiert.","No se pudo verificar la información de la versión. Comprueba Wi-Fi e inténtalo más tarde. No se instaló ninguna actualización.");
++        return updateLocal("The update operation could not continue safely. Keep your backups and try again later.","Der Update-Vorgang konnte nicht sicher fortgesetzt werden. Sicherungen behalten und später erneut versuchen.","La actualización no pudo continuar de forma segura. Conserva tus copias e inténtalo más tarde.");
++    }
+     void updatesScreen() {
+         header(localHelp(help::CheckUpdatesLabel));
+         updateFitText(40,96,updateLocal("Installed: ","Installiert: ","Instalada: ")+RV_VERSION,16,cyan,400);
+-        updateFitText(450,96,(updateState.publicFeed?updateLocal("Newest in feed: ","Neueste im Feed: ","Última en el feed: "):
++        updateFitText(450,96,(updateState.officialManifest?updateLocal("Official release: ","Offizielle Version: ","Versión oficial: "):updateState.publicFeed?updateLocal("Newest in feed: ","Neueste im Feed: ","Última en el feed: "):
+             updateLocal("Latest published: ","Neueste Veröffentlichung: ","Última publicada: "))+
+             (!updateState.release.version.empty()?updateState.release.version:!updateTarget.empty()?updateTarget:"-"),14,cyan,470);
+         text(40,125,"Humpelfunftel/RetroVault-Vita / "+updateLocal("published betas included","veröffentlichte Betas eingeschlossen","incluye betas publicadas"),12,muted(),880);
+         updateFitText(40,159,updatesPhase(),18,ink(),880);
+-        uint64_t done=updateState.bytes,total=updateState.total;std::string activity=updateState.message;
+-        if(!preparationHandled){const auto status=updatePreparation.status();done=status.bytes;total=status.total;activity=status.stage;}
++        uint64_t done=updateState.bytes,total=updateState.total;std::string activity;
++        if(updateState.running)activity=updateLocal("Please wait; you can safely cancel.","Bitte warten; sicherer Abbruch möglich.","Espera; puedes cancelar con seguridad.");
++        if(!preparationHandled){const auto status=updatePreparation.status();done=status.bytes;total=status.total;activity=updateLocal("Preparing verified package...","Geprüftes Paket wird vorbereitet...","Preparando paquete verificado...");}
+         text(40,187,activity,13,muted(),880);
+         text(40,212,std::to_string(done)+" / "+(total?std::to_string(total):"?")+
+             (!preparationHandled?updateLocal(" stage units"," Stufeneinheiten"," unidades de etapa"):" bytes"),12,cyan,860);
+         ecUpdateProgress(done,total);
+         std::string body;
+-        if(!updateError.empty())body+=updateLocal("Error: ","Fehler: ","Error: ")+updateError+"\n\n";
+-        if(updateState.publicFeed&&!updateState.message.empty())body+=updateState.message+"\n\n";
++        if(!updateError.empty())body+=friendlyUpdateError()+"\n\n";
++        if(updateState.publicFeed)body+=updateLocal("Checked the recent public release feed.","Aktuellen öffentlichen Release-Feed geprüft.","Se comprobó el feed público de versiones recientes.")+"\n\n";
++        if(updateState.officialManifest)body+=updateLocal("Checked the official release manifest.","Offizielles Release-Manifest geprüft.","Se comprobó el manifiesto oficial.")+"\n\n";
+         if(updateRecovery)body+=updateLocal("Pending transaction: ","Offene Transaktion: ","Transacción pendiente: ")+updateJobState+"\n"+
+             updateLocal("No automatic overwrite, cleanup or restart. Keep journal/backups and previous VPK. Recovery may fail; manual VitaShell repair can be necessary.","Kein automatisches Überschreiben, Aufräumen oder Neustarten. Journal/Backups und alte VPK behalten. Wiederherstellung kann scheitern; eventuell VitaShell-Reparatur nötig.","Sin sobrescritura, limpieza ni reinicio automáticos. Conserva registro/copias y VPK anterior. Recuperación puede fallar; quizá necesites reparar con VitaShell.")+"\n\n";
+         if(!updateState.release.version.empty())body+=updateLocal("Changelog","Änderungen","Cambios")+" / "+updateState.release.version+"\n"+updateState.release.changelog;
+-        else body+=updateLocal("No release notes loaded. Checks are user-triggered only. Installation is unqualified on hardware; back up first.","Keine Versionshinweise geladen. Prüfung nur auf Benutzerwunsch. Installation ist nicht am Gerät qualifiziert; zuerst sichern.","Sin notas cargadas. Solo comprueba por petición. Instalación sin calificación física; haz copia primero.");
++        else body+=updateLocal("No release notes loaded. Check again later. Back up your data before installing.","Keine Versionshinweise geladen. Später erneut prüfen. Daten vor der Installation sichern.","Sin notas cargadas. Comprueba más tarde. Haz una copia antes de instalar.");
+         prepareUpdateText(body);
+         const float step=size(16)+8,maximum=help::maxScroll(updateLines.size(),step,UpdateTextBottom-UpdateTextTop-8);
+         updateScroll=std::clamp(updateScroll,0.0f,maximum);
+diff --git a/src/update_web.cpp b/src/update_web.cpp
+index 2967927..b4030d5 100644
+--- a/src/update_web.cpp
++++ b/src/update_web.cpp
+@@ -288,7 +288,11 @@ bool entry(const Document& d,std::size_t at,Candidate& c,std::string& id,std::st
+     if(!repositoryId.empty() && repositoryId!=repoId) return false;
+     repositoryId=repoId;
+     const auto& content=d.nodes[fields["content"]]; const auto type=attr(content,"type");
+-    if(!attrs(content,{"type"}) || (type!="html" && type!="text") || !leaf(d,fields["content"],body) || !changelog(body,type=="html",c.changelog)) return false;
++    if(!attrs(content,{"type"}) || (type!="html" && type!="text") || !leaf(d,fields["content"],body) || body.size()>65536) return false;
++    Version app;
++    // Cosmetic/data releases commonly contain rich GitHub HTML irrelevant to
++    // app discovery. Their exact identity and bounded XML are still validated.
++    if(version(c.tag,app,true)&&!changelog(body,type=="html",c.changelog)) return false;
+     if(fields.count("author")) {
+         const auto a=fields["author"]; std::map<std::string,std::size_t> author;
+         if(!d.nodes[a].attrs.empty() || !single(d,a,author,{"name","uri"}) || !author.count("name")) return false;
+diff --git a/tests/final_polish_source_test.py b/tests/final_polish_source_test.py
+new file mode 100644
+index 0000000..a54989c
+--- /dev/null
++++ b/tests/final_polish_source_test.py
+@@ -0,0 +1,26 @@
++from pathlib import Path
++r=Path(__file__).resolve().parents[1]
++def read(n):return (r/n).read_text()
++k=read('src/keyboard_ui.inc');n=read('src/eclipse_notices_ui.inc');s=read('src/startup_updates_ui.inc')
++u=read('src/update_ui.inc');c=read('src/customization_updates_ui.inc');w=read('src/update.cpp')
++assert 'Closed community test' not in k and all(x in k for x in ('World Chat account','World-Chat-Konto','Cuenta del chat global'))
++assert 'EcNoticeCount=8,EcCosmeticsTile=7,EcCosmeticsBit=1<<7' in n
++assert 'ecCustomizationNoticeIcon' in n and 'openCustomizationUpdates();' in n
++assert 'if(i==EcCosmeticsTile)return updateCenterStatus(help::CustomizationAction)' in n
++assert 'startupCosmeticPending&&startupCosmeticStatus.manifest.revision>cosmeticCollection.installed' in n
++assert 'New customization pack' in n and 'ecNoticeNewMask&EcCosmeticsBit' in n
++assert 'StartupCheckStage::Customization' in n and 'startupCosmeticWork.check(cosmeticCollection.installed)' in s
++assert 'startupCosmeticWork.cancel();' in s and 'startupCosmeticWork.finish();' in s
++assert 'rememberCosmeticResult(cosmeticState);' in c
++assert 'startupCosmeticResult=startup_updates::Result::Unknown' in s
++assert 'startupStage=StartupCheckStage::Customization' in s
++assert 'startDownload(' not in n and 'startDownload(' not in s
++assert 'friendlyUpdateError()' in u and 'body+=friendlyUpdateError()' in u
++assert 'body+=updateError' not in u and '+updateError+"\\n' not in u
++assert 'activity=updateState.message' not in u and 'body+=updateState.message' not in u
++assert 'markRateLimited' in w and 'sharedBudget()' in w
++assert 'req.maxBytes=AppManifestByteLimit;req.fresh=true' in w
++assert 'if(!releaseFields(r,error))return false;' in w
++assert 'validateRelease(r,current,error)' in w
++# These are source contracts; network and actual menu rendering require separate tests.
++print('PASS final polish source: localized account context; eight cards and cosmetics notification; passive check only; friendly status and exact release validation')
+diff --git a/tests/official_update_transport_test.cpp b/tests/official_update_transport_test.cpp
+index 7136172..f4ce88c 100644
+--- a/tests/official_update_transport_test.cpp
++++ b/tests/official_update_transport_test.cpp
+@@ -12,7 +12,7 @@ using namespace rv::online::official_updates;
+ int main(){
+     HttpRequest req;req.maxRedirects=0;req.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
+     req.allowedHosts={"raw.githubusercontent.com"};req.maxBytes=16*1024;req.fresh=true;
+-    for(auto url:{Database,Covers,Translations,Customization}){req.url=url;assert(allowed(req));}
++    for(auto url:{Database,Covers,Translations,Customization,AppManifest}){req.url=url;assert(allowed(req));}
+     auto deny=req;deny.url="https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/other.json";assert(!allowed(deny));
+     deny=req;deny.fresh=false;assert(!allowed(deny));
+     deny=req;deny.maxBytes++;assert(!allowed(deny));
+diff --git a/tests/update_web_test.cpp b/tests/update_web_test.cpp
+index 333730a..e3c949d 100644
+--- a/tests/update_web_test.cpp
++++ b/tests/update_web_test.cpp
+@@ -77,6 +77,8 @@ void atomTests() {
+     CHECK(expandedAssetsUrl("01.21")==Repo+"/releases/expanded_assets/01.21");
+     CHECK(parseAtomFeed(feed(item("v1.9")+item("v2.0")+item("v1.99")),"1.20",c,newer,error)); CHECK(c.tag=="v2.0"); CHECK(newer); CHECK(c.feedEntries==3);
+     CHECK(parseAtomFeed(feed(item("nightly")+item("v1.21")),"1.20",c,newer,error)); CHECK(c.tag=="v1.21");
++    CHECK(parseAtomFeed(feed(item("customization-1","<p>New &nbsp; cosmetics</p>")+item("v1.21")),"1.20",c,newer,error)); CHECK(c.tag=="v1.21");
++    badFeed(replace(feed(item("customization-1")+item("v1.21")),"/1480403266/customization-1","/999/customization-1"));
+     CHECK(parseAtomFeed(feed(item("nightly")),"1.20",c,newer,error)); CHECK(c.tag.empty()); CHECK(c.feedEntries==1); CHECK(!newer);
+     CHECK(parseAtomFeed(feed(""),"1.20",c,newer,error)); CHECK(c.tag.empty()); CHECK(c.feedEntries==0); CHECK(!newer);
+     CHECK(parseAtomFeed(feed(item("v01.21")),"1.20",c,newer,error)); CHECK(c.version=="01.21"); CHECK(c.tag=="v01.21");
+diff --git a/tests/update_web_work_test.cpp b/tests/update_web_work_test.cpp
+index 90d04f8..609b9b1 100644
+--- a/tests/update_web_work_test.cpp
++++ b/tests/update_web_work_test.cpp
+@@ -186,6 +186,28 @@ void diagnosticsAndCooldown() {
+     Route r({future}); UpdateWork work(r.backend()); UCHECK(work.startCheck(root.path,"1.20","fixture-ca")); UCHECK(done(work).phase==Phase::Error);
+     UCHECK(work.startCheck(root.path,"1.20","fixture-ca")); s=done(work); UCHECK(remainingSeconds(s)>3500&&remainingSeconds(s)<=3600); UCHECK(r.calls.size()==1);
+ }
++void officialManifest(){
++    using rv::update::AppManifestUrl;using rv::update::AppManifestByteLimit;
++    auto manifest=Json{{"schema",1},{"tag","v2.19"},{"name","Official final release"},{"asset","RetroVaultBeta-2.19.vpk"},{"bytes",98000000},{"sha256",knownHash},{"changelog","Release notes"},{"prerelease",false}};
++    Release release;bool newer=false;std::string error;
++    UCHECK(rv::update::parseAppManifest(manifest.dump(),"2.18",release,newer,error));UCHECK(newer);UCHECK(release.version=="2.19");UCHECK(release.appVersion=="02.19");UCHECK(release.sha256==knownHash);UCHECK(release.assetUrl=="https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v2.19/RetroVaultBeta-2.19.vpk");
++    UCHECK(rv::update::parseAppManifest(manifest.dump(),"2.19",release,newer,error)&&!newer);
++    for(const auto& bad:{"../RetroVault.vpk","RetroVaultBeta-2.18.vpk","https://evil.example/RetroVault.vpk","retro.vpk"}){auto m=manifest;m["asset"]=bad;UCHECK(!rv::update::parseAppManifest(m.dump(),"2.18",release,newer,error));}
++    {auto m=manifest;m["sha256"]="invalid";UCHECK(!rv::update::parseAppManifest(m.dump(),"2.18",release,newer,error));}
++    {auto m=manifest;m["bytes"]=ArchiveByteLimit+1;UCHECK(!rv::update::parseAppManifest(m.dump(),"2.18",release,newer,error));}
++    {auto m=manifest;m["url"]="https://evil.example/file";UCHECK(!rv::update::parseAppManifest(m.dump(),"2.18",release,newer,error));}
++    UCHECK(!rv::update::parseAppManifest("{\"schema\":1,\"schema\":1}","2.18",release,newer,error));
++    Root root;Route official({entity(AppManifestUrl,manifest.dump())});UpdateWork work(official.backend(),official.streamBackend(),true);
++    UCHECK(work.startCheck(root.path,"2.18","fixture-ca"));auto status=done(work);UCHECK(status.phase==Phase::Available&&status.officialManifest);UCHECK(official.calls.size()==1&&official.calls[0].url==AppManifestUrl&&official.calls[0].fresh&&official.calls[0].maxBytes==AppManifestByteLimit);UCHECK(official.streams==0);
++    auto malformed=entity(AppManifestUrl,"bad");Route invalid({malformed});UpdateWork reject(invalid.backend(),invalid.streamBackend(),true);
++    UCHECK(reject.startCheck(root.path,"2.18","fixture-ca"));UCHECK(done(reject).phase==Phase::Error);UCHECK(invalid.calls.size()==1);
++    auto missing=entity(AppManifestUrl,"");missing.ok=false;missing.httpStatus=404;
++    // Both independent startup and direct-update workers share rate-limit cooldown.
++    Route first({missing,refusal(),entity(rv::update::web::AtomUrl,feedBytes)});
++    UpdateWork startup(first.backend(),first.streamBackend(),true,true);UCHECK(startup.startCheck(root.path,"2.18","fixture-ca"));status=done(startup);UCHECK(status.phase==Phase::Current&&status.rateLimited);UCHECK(first.calls.size()==3);
++    Route second({missing,entity(rv::update::web::AtomUrl,feedBytes)});
++    UpdateWork manual(second.backend(),second.streamBackend(),true,true);UCHECK(manual.startCheck(root.path,"2.18","fixture-ca"));status=done(manual);UCHECK(status.phase==Phase::Current&&status.rateLimited);UCHECK(second.calls.size()==2);UCHECK(second.calls[1].url==rv::update::web::AtomUrl);
++}
+ void cancellation() {
+     for(unsigned stop=0;stop<4;++stop) {
+         Root root; auto replies=goodReplies(); std::vector<HttpRequest> calls; std::atomic<bool> entered{false};
+@@ -205,7 +227,7 @@ int main(int argc,char** argv) {
+     try {
+         const std::string directory=argc>1?argv[1]:"tests/fixtures/update_web";
+         feedBytes=readFile(directory+"/releases.atom"); assetBytes=readFile(directory+"/expanded_assets_v1.21.html");
+-        successAndCurrent(); refusalEligibility(); badMetadata(); diagnosticsAndCooldown(); cancellation();
++        successAndCurrent(); refusalEligibility(); badMetadata(); diagnosticsAndCooldown(); cancellation(); officialManifest();
+         std::cout<<"update_web_work_test: "<<checks<<" checks passed (offline actual-worker / public metadata fixture units)\n"; return 0;
+     } catch(const std::exception& e) { std::cerr<<e.what()<<"\n"; return 1; }
+ }
+diff --git a/tools/build_app_update_manifest.py b/tools/build_app_update_manifest.py
+new file mode 100644
+index 0000000..910f3c9
+--- /dev/null
++++ b/tools/build_app_update_manifest.py
+@@ -0,0 +1,49 @@
++#!/usr/bin/env python3
++"""Generate the raw GitHub app-update manifest from an already-verified VPK.
++
++Publish the VPK under its exact numeric release tag and filename FIRST.
++Then commit this JSON to app-updates/manifest.json. Never publish a private test.
++"""
++import argparse
++import hashlib
++import json
++import re
++from pathlib import Path
++
++def build(vpk, tag, title, notes, output, prerelease=False):
++    if not re.fullmatch(r"v?[0-9]{1,2}\.[0-9]{1,2}", tag):
++        raise ValueError("Expected an exact numeric release tag such as v2.18.")
++    version = tag.removeprefix("v")
++    if vpk.name not in ("RetroVault.vpk", f"RetroVaultBeta-{version}.vpk"):
++        raise ValueError("Filename must match the release version.")
++    size = vpk.stat().st_size
++    if not 0 < size <= 256 * 1024 * 1024:
++        raise ValueError("VPK byte length is outside updater limits.")
++    if not 0 < len(title.encode("utf-8")) <= 256 or len(notes.encode("utf-8")) > 12000:
++        raise ValueError("Title or notes exceed updater text bounds.")
++    if any(ord(c) < 32 and c not in "\t\r\n" or ord(c) == 127 for c in title + notes):
++        raise ValueError("Control characters in release text.")
++    digest = hashlib.sha256()
++    with vpk.open("rb") as f:
++        for chunk in iter(lambda: f.read(1024 * 1024), b""):
++            digest.update(chunk)
++    manifest = {"schema": 1, "tag": tag, "name": title, "asset": vpk.name,
++                "bytes": size, "sha256": digest.hexdigest(), "changelog": notes,
++                "prerelease": prerelease}
++    payload = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
++    if len(payload) > 16 * 1024:
++        raise ValueError("Manifest exceeds the exact 16 KiB HTTP bound.")
++    output.write_bytes(payload)
++    print(f"Manifest prepared: {vpk.name} / {size:,} bytes / {manifest['sha256']}")
++    return manifest
++
++if __name__ == "__main__":
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("vpk", type=Path)
++    p.add_argument("tag")
++    p.add_argument("output", type=Path)
++    p.add_argument("--title", default="RetroVault - Project Eclipse")
++    p.add_argument("--notes", default="See the official GitHub release for the complete changelog.")
++    p.add_argument("--prerelease", action="store_true")
++    a = p.parse_args()
++    build(a.vpk, a.tag, a.title, a.notes, a.output, a.prerelease)

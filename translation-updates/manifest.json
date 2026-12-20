@@ -1,11 +1,11 @@
 {
   "kind": "rv-translation-feed",
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "minimum_app": "1.25",
-  "entry_count": 19890,
-  "bytes": 44130304,
-  "sha256": "314838b2734fd99eedb166ceec3311d8f812e23a499e561fa6ca51eb4def57c9",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-1/RetroVault-translations-r1.sqlite",
-  "changelog": "Translation-1 (Editorial Pass 3): English, German and Spanish descriptions for 6,630 game records (19,890 entries). Includes editorial improvements; translation and factual review continues."
+  "entry_count": 20127,
+  "bytes": 44412928,
+  "sha256": "5091cbfec2f25c3b525743cac513e6f1d4892247c9838dc427dd051ac47a5248",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-2/RetroVault-translations-r2.sqlite",
+  "changelog": "Translation 2: adds complete EN/DE/ES coverage for 65 Database 9 titles and 14 older games, refreshes 2 stale sources, restores 58 earlier editorial improvements and reworks 10 selected classics. 6,709 catalogue identities and 20,127 entries. Existing Pocket translations remain bundled."
 }

@@ -1,0 +1,35 @@
+name: RetroVault Cover 3 - candidate review
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout inputs
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract review tools
+        run: |
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('cover-updates/RetroVault-Cover-3-Review.zip') as z:
+              target=Path('cover3-review-tools')
+              target.mkdir(exist_ok=True)
+              for n in ('refresh_cover_candidates.py','catalogue-index.json.gz'):
+                  (target/n).write_bytes(z.read(n))
+          PY
+      - name: Scan fresh public thumbnail inventories
+        run: python3 cover3-review-tools/refresh_cover_candidates.py --output cover3-review-results
+      - name: Preserve candidate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RetroVault-Cover-3-Review-Results
+          path: cover3-review-results/
+          if-no-files-found: warn
+          retention-days: 7

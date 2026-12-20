@@ -1,0 +1,571 @@
+diff --git a/include/community_game_handoff.hpp b/include/community_game_handoff.hpp
+new file mode 100644
+index 0000000..de1d699
+--- /dev/null
++++ b/include/community_game_handoff.hpp
+@@ -0,0 +1,90 @@
++#pragma once
++#include "rv_beta_wire.hpp"
++#include <cstdint>
++#include <cstring>
++#include <limits>
++#include <string>
++#include <string_view>
++
++namespace rv::community::game_handoff {
++// Same-title process replacement only. One short-lived access credential in
++// process arguments, never a password, refresh grant, or file. A modified Vita
++// or privileged debugger is not a trusted secret store. The server must
++// independently approve the access token again before any chat is displayed.
++inline constexpr std::string_view Prefix="--rv-chat-game-v1:";
++inline constexpr size_t MaxPacket=1800;
++inline constexpr uint64_t MaxSeconds=3600;
++struct Packet {
++ std::string profile,user,access;
++ uint64_t issued=0,deadline=0;
++ bool shareStats=false;
++ Packet()=default;
++ Packet(const Packet&)=delete;
++ Packet& operator=(const Packet&)=delete;
++ ~Packet(){clear();}
++ void clear(){beta::clearSecret(access);profile.clear();user.clear();issued=deadline=0;shareStats=false;}
++};
++inline bool hexId(std::string_view s,size_t n){
++ return s.size()==n&&std::all_of(s.begin(),s.end(),[](char c){return(c>='0'&&c<='9')||(c>='a'&&c<='f');});
++}
++inline bool userId(std::string_view s){
++ if(s.size()!=36)return false;
++ for(size_t i=0;i<s.size();++i){
++  if(i==8||i==13||i==18||i==23){if(s[i]!='-')return false;}
++  else if(!hexId(s.substr(i,1),1))return false;
++ }
++ return true;
++}
++inline bool number(std::string_view s,uint64_t& v){
++ if(s.empty()||s.size()>12)return false;
++ v=0;
++ for(char c:s){if(c<'0'||c>'9')return false;v=v*10+uint64_t(c-'0');}
++ return v>0;
++}
++inline bool live(const Packet& p,uint64_t now){
++ return hexId(p.profile,32)&&userId(p.user)&&p.issued>0&&p.deadline>p.issued&&
++     p.deadline-p.issued<=MaxSeconds&&now>=p.issued&&now<p.deadline&&
++     p.deadline-now>=60&&beta::safeToken(p.access);
++}
++inline std::string encode(const Packet& p,uint64_t now){
++ if(!live(p,now)||p.access.size()>MaxPacket)return {};
++ std::string s=std::string(Prefix)+p.profile+"|"+p.user+"|"+std::to_string(p.issued)+"|"+
++    std::to_string(p.deadline)+"|"+(p.shareStats?"1":"0")+"|"+p.access;
++ if(s.size()>MaxPacket)beta::clearSecret(s);
++ return s;
++}
++inline bool parse(std::string_view s,uint64_t now,Packet& out){
++ out.clear();
++ if(s.size()>MaxPacket||s.substr(0,Prefix.size())!=Prefix)return false;
++ s.remove_prefix(Prefix.size());
++ std::string_view f[6];
++ for(size_t i=0;i<5;++i){
++  auto sep=s.find('|');if(sep==std::string_view::npos)return false;
++  f[i]=s.substr(0,sep);s.remove_prefix(sep+1);
++ }
++ f[5]=s;
++ if(!hexId(f[0],32)||!userId(f[1])||!number(f[2],out.issued)||!number(f[3],out.deadline)||
++    (f[4]!="0"&&f[4]!="1")||f[5].empty()||f[5].find('|')!=std::string_view::npos){out.clear();return false;}
++ out.profile=std::string(f[0]);out.user=std::string(f[1]);out.shareStats=f[4]=="1";out.access=std::string(f[5]);
++ if(!live(out,now)){out.clear();return false;}
++ return true;
++}
++// argc is owned by the process. Do not retain a second unbounded copy.
++inline std::string takeArgument(char* arg,uint64_t now){
++ if(!arg)return {};
++ size_t n=0;while(n<=MaxPacket&&arg[n])++n;
++ if(n>MaxPacket)return {};
++ std::string result(arg,n);Packet parsed;
++ if(!parse(result,now,parsed))beta::clearSecret(result);
++ // Scrub the original argument after copying, even if malformed.
++ volatile char* bytes=arg;for(size_t i=0;i<n;++i)bytes[i]=0;
++ return result;
++}
++struct Argument {
++ std::string value;
++ Argument()=default;
++ Argument(const Argument&)=delete;
++ Argument& operator=(const Argument&)=delete;
++ ~Argument(){beta::clearSecret(value);}
++};
++}
+diff --git a/include/community_session_runtime.hpp b/include/community_session_runtime.hpp
+index ea24e1c..98a45d9 100644
+--- a/include/community_session_runtime.hpp
++++ b/include/community_session_runtime.hpp
+@@ -37,6 +37,7 @@ class ClosedSessionRuntime {
+  Session session_;
+  Snapshot published_;
+  bool statusOnly_=false;
++ bool gameplayResumeRequired_=false;
+  uint64_t modeEpoch_=0;
+  WorkerFetch fetch_;
+  const bool worldOnly_;
+@@ -53,7 +54,7 @@ class ClosedSessionRuntime {
+   ++session_.gen;
+  }
+  void clearLocked(){
+-  session_.active=false;statusOnly_=false;modeEpoch_=0;
++  session_.active=false;statusOnly_=false;gameplayResumeRequired_=false;modeEpoch_=0;
+   session_.key.clear();beta::clearSecret(session_.token);session_.profile.clear();
+   published_=Snapshot{};published_.generation=session_.gen;
+  }
+@@ -83,6 +84,30 @@ class ClosedSessionRuntime {
+   session_.profile=profile;session_.key=key;session_.token=token;session_.active=true;
+   published_.session=true;return true;
+  }
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++ // Export only an already parked, idle, matched session for our own bundled
++ // emulator. This is an access token, never a refresh token/password.
++ bool exportGameplayAccess(const std::string& profile,std::string& out){
++  beta::clearSecret(out);
++  std::unique_lock<update::detail::WorkerMutex> w(worker_,std::try_to_lock);
++  if(!w.owns_lock())return false;
++  std::lock_guard<update::detail::WorkerMutex> l(shared_);
++  if(!worldOnly_||!session_.active||!published_.session||!statusOnly_||
++     session_.profile!=profile||!beta::safeToken(session_.token))return false;
++  out=session_.token;return true;
++ }
++ // A return argument is NOT proof of community authorization. Only the
++ // ResumeWorld action may use this provisional access for server revalidation.
++ bool beginGameplayReturn(const std::string& profile,const std::string& key,const std::string& token){
++  std::lock_guard<update::detail::WorkerMutex> l(shared_);
++  advanceLocked();clearLocked();
++  if(!worldOnly_||session_.gen>=std::numeric_limits<uint64_t>::max()||
++     profile.empty()||profile.size()>128||!wire::publishable(key)||!beta::safeToken(token)||!fetch_)return false;
++  session_.profile=profile;session_.key=key;session_.token=token;session_.active=true;
++  statusOnly_=true;gameplayResumeRequired_=true;
++  published_.session=true;published_.generation=session_.gen;return true;
++ }
++#endif
+  bool endIfGeneration(uint64_t expectedGeneration){
+   std::lock_guard<update::detail::WorkerMutex> l(shared_);
+   if(session_.gen!=expectedGeneration)return false;
+@@ -96,7 +121,7 @@ class ClosedSessionRuntime {
+   std::unique_lock<update::detail::WorkerMutex> workerLock(worker_,std::try_to_lock);
+   if(!workerLock.owns_lock())return false;
+   std::lock_guard<update::detail::WorkerMutex> l(shared_);
+-  if(!session_.active||session_.gen!=expectedGeneration||!published_.session)return false;
++  if(!session_.active||session_.gen!=expectedGeneration||!published_.session||gameplayResumeRequired_)return false;
+   beta::clearSecret(session_.token);
+   session_.token=token;
+   return true;
+@@ -118,6 +143,7 @@ class ClosedSessionRuntime {
+  bool setStatusOnly(uint64_t expectedGeneration,bool enabled,bool forceFence=false){
+   std::lock_guard<update::detail::WorkerMutex> l(shared_);
+   if(!session_.active||session_.gen!=expectedGeneration||!published_.session)return false;
++  if(gameplayResumeRequired_&&!enabled)return false;
+   if(statusOnly_==enabled&&!forceFence)return true;
+   if(modeEpoch_==std::numeric_limits<uint64_t>::max())return false;
+   ++modeEpoch_;statusOnly_=enabled;
+@@ -143,6 +169,7 @@ class ClosedSessionRuntime {
+    if(worldOnly_&&(command.action==Action::Contacts||command.action==Action::OpenContact||!command.seen.empty()))return false;
+    // No feed, contacts, message mutations, presence sharing or read receipts
+    // may run in Home notification mode, even if a stale UI command arrives.
++   if(gameplayResumeRequired_&&command.action!=Action::ResumeWorld)return false;
+    if(command.action==Action::ResumeWorld){
+ #ifdef RV_R6_EXPERIMENTAL_LIVE
+     if(!worldOnly_||!statusOnly_||command.share||!command.value.empty()||command.message||!command.seen.empty())return false;
+@@ -214,7 +241,10 @@ class ClosedSessionRuntime {
+   // An unsuccessful operation is not evidence that access is still granted.
+   // Discard all cached server data before publishing a failed result.
+   if(!ok)state_->invalidate();
+-  if(ok&&command.action==Action::ResumeWorld)statusOnly_=false;
++  if(!ok&&gameplayResumeRequired_&&command.action==Action::ResumeWorld){
++   advanceLocked();clearLocked();state_.reset();client_.reset();workerGen_=0;return false;
++  }
++  if(ok&&command.action==Action::ResumeWorld){statusOnly_=false;gameplayResumeRequired_=false;}
+   Snapshot next;
+   next.generation=s.gen;next.modeEpoch=epoch;next.session=state_->ready();next.result=ok;
+   next.privateMode=state_->privateMode();next.feedAvailable=state_->feedAvailable();
+diff --git a/src/eclipse_community_closed_ui.inc b/src/eclipse_community_closed_ui.inc
+index 691cbdf..98fbd90 100644
+--- a/src/eclipse_community_closed_ui.inc
++++ b/src/eclipse_community_closed_ui.inc
+@@ -347,6 +347,55 @@
+             ecLiveStop();ecLiveNotice=el("Test worker unavailable","Test-Worker nicht verfügbar","Prueba no disponible");
+         }
+     }
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++    // Gameplay must never overlap a network worker. Retain the access lease
++    // in the same process, fence and cancel outstanding reads, hide feed rows.
++    bool ecLivePrepareGameplay(uint64_t now){
++        if(ecLiveStopping){if(ecLiveDone.load(std::memory_order_acquire))ecLiveStop(true,true);return !ecLiveStopping;}
++        if(ecLiveProfile.empty())return !ecLiveBusy;
++        if(ecLiveSigning||ecLiveRenewing||ecLiveRecovering||profileStore.activeId()!=ecLiveProfile||
++           !ecLiveLease.active(now)||!ecLive.hasSession()){
++            ecLiveStop(false);return !ecLiveStopping;
++        }
++        if(!ecLiveParked||ecLiveResuming){
++            if(!ecLive.setStatusOnly(ecLive.snapshot().generation,true,true)){ecLiveStop(false);return !ecLiveStopping;}
++            ecLiveParked=true;ecLiveResuming=false;ecLiveHomeMode=false;ecLiveOpenPending=false;
++            ecLiveClearLocalIntent();ecLiveCursor.reset();ecLiveCard.reset();ecLiveBotNotice.reset();ecLiveClearVisible();
++            ecLiveRow=0;ecLiveNotice.clear();
++        }
++        if(ecLiveBusy){
++            if(!ecLiveDone.load(std::memory_order_acquire))return false;
++            std::string err;if(!ecLiveWorker.join(err))return false;
++            ecLiveBusy=false;ecLiveDone.store(false);ecLiveViewLoading=false;
++            ecLiveRequestAction=CommunityAction::Count;ecLiveModeCancelled=false;
++        }
++        return true;
++    }
++    std::string ecLiveGameplayHandoff(){
++        const auto now=sceKernelGetProcessTimeWide();const auto wall=std::time(nullptr);
++        if(!ecLiveParked||ecLiveBusy||ecLiveProfile!=profileStore.activeId()||!ecLiveLease.active(now)||wall<=0)return {};
++        community::game_handoff::Packet packet;
++        packet.profile=ecLiveProfile;packet.user=ecLiveUser;packet.shareStats=ecShareCommunityStats;
++        const auto remaining=std::min<uint64_t>(community::game_handoff::MaxSeconds,(ecLiveLease.deadline()-now)/1000000ULL);
++        packet.issued=uint64_t(wall);packet.deadline=packet.issued+remaining;
++        if(remaining<60||!ecLive.exportGameplayAccess(ecLiveProfile,packet.access))return {};
++        return community::game_handoff::encode(packet,packet.issued);
++    }
++    void ecLiveRestoreGameplayHandoff(std::string& argument,bool validReturn){
++        community::game_handoff::Packet packet;
++        const auto wall=std::time(nullptr);const auto now=sceKernelGetProcessTimeWide();
++        const bool valid=validReturn&&wall>0&&community::game_handoff::parse(argument,uint64_t(wall),packet)&&
++            !profileStore.activeId().empty()&&profileStore.activeId()==packet.profile;
++        beta::clearSecret(argument);
++        if(!valid)return;
++        // The server checks actual token expiry on reentry; do not extend
++        // the conservative original lease across process replacement.
++        if(!ecLiveLease.accept(now,now,uint32_t(packet.deadline-uint64_t(wall))))return;
++        if(!ecLive.beginGameplayReturn(packet.profile,EcLiveKey,packet.access)){ecLiveClearLease();return;}
++        ecLiveProfile=packet.profile;ecLiveUser=packet.user;
++        ecShareCommunityStats=packet.shareStats;ecLiveParked=true;ecLiveOpenPending=false;
++    }
++#endif
+     void ecLivePoll(uint64_t now,bool completionOnly=false){
+         // Expire or discard a parked grant immediately on a profile change.
+         ecLiveReentry.available(profileStore.activeId(),now);
+diff --git a/src/main.cpp b/src/main.cpp
+index 0825599..ad47fe7 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -75,6 +75,7 @@
+ #include "community_session_runtime.hpp"
+ #ifdef RV_R6_EXPERIMENTAL_LIVE
+ #include "community_r6_auth.hpp"
++#include "community_game_handoff.hpp"
+ #else
+ #include "community_offline_fixture.hpp"
+ #endif
+@@ -1994,8 +1995,14 @@ class App {
+             onlineCancelling=true;onlineWork.cancel();screen=Screen::Online;return;
+         }
+ #ifdef RV_CLOSED_COMMUNITY_TEST
+-        // Never run a Home alert request alongside an emulator. Cancel first;
+-        // if HTTPS is still winding down, do not block the UI or start a game.
++        // Park approved live sessions but keep the access lease in RAM.
++        // On older synthetic builds keep the original stop-before-play rule.
++#ifdef RV_R6_EXPERIMENTAL_LIVE
++        if(!ecLivePrepareGameplay(sceKernelGetProcessTimeWide())){
++            notice(el("Pausing community connection. Try Play again.","Community-Verbindung wird pausiert. Erneut spielen.","Pausando conexión. Intenta jugar de nuevo."));
++            return;
++        }
++#else
+         if(ecLiveHomeMode||ecLiveStopping||!ecLiveProfile.empty()){
+             ecLiveStop(false);
+             if(ecLiveStopping){
+@@ -2003,6 +2010,7 @@ class App {
+                 return;
+             }
+         }
++#endif
+ #endif
+         stopTransfers();
+         stopNews();stopStartupChecks(); // Cancel pending read-only startup requests before gameplay/exec.
+@@ -2044,7 +2052,21 @@ class App {
+                 ecConfigureMusic();profileFailure("profile_session_failed");return;
+             }
+             std::vector<char> id(game.id.begin(),game.id.end());id.push_back(0);char resume[]={state_management::encodeLaunch(continueGame,exactSlot),0};char* args[]={id.data(),resume,nullptr};
+-            int code=sceAppMgrLoadExec(helper.c_str(),args,nullptr);
++            int code=0;
++#if defined(RV_CLOSED_COMMUNITY_TEST) && defined(RV_R6_EXPERIMENTAL_LIVE)
++            // Trusted bundled app0 helpers only. No disk credential files.
++            community::game_handoff::Argument chat;
++            chat.value=ecLiveGameplayHandoff();
++            if(!chat.value.empty()){
++                char* withChat[]={id.data(),resume,chat.value.data(),nullptr};
++                code=sceAppMgrLoadExec(helper.c_str(),withChat,nullptr);
++                beta::clearSecret(chat.value);
++                // Successful LoadExec never returns. If the platform rejects
++                // the optional argument, still launch the game normally.
++                if(code<0)code=sceAppMgrLoadExec(helper.c_str(),args,nullptr);
++            }else
++#endif
++                code=sceAppMgrLoadExec(helper.c_str(),args,nullptr);
+             if(attributed&&!profileStore.finishSession(game.id,started,0,false))profileStore.discardSession();
+             return_state::discard(lib.root);
+             if(game.console==Console::NDS)nds_launch::cancel(lib.root);
+@@ -2453,7 +2475,11 @@ public:
+     std::string updateDataRoot() const {return lib.root;}
+     int updateLanguage() const {return lib.settings.language;}
+     update::PreparedInstall takePreparedUpdate() {updatePreparation.finish();return std::move(updatePreparation.prepared);}
+-    void run(bool returned) {
++    void run(bool returned
++#if defined(RV_CLOSED_COMMUNITY_TEST) && defined(RV_R6_EXPERIMENTAL_LIVE)
++             ,std::string& chatHandoff
++#endif
++             ) {
+         cosmeticCollection.reload(lib.root);
+         const uint64_t startupBegin=sceKernelGetProcessTimeWide();
+         eclipseReturning=returned;
+@@ -2475,6 +2501,11 @@ public:
+         // No opt-in means Guest; a bad/missing sidecar must never block startup.
+         // A validated helper-return login takes precedence and is not overwritten.
+         if(profilesReady&&!profileStore.active())(void)profileStore.restoreRememberedLogin();
++#if defined(RV_CLOSED_COMMUNITY_TEST) && defined(RV_R6_EXPERIMENTAL_LIVE)
++        // Only a valid helper return for the same active local profile may
++        // carry a provisional session. The next World Chat entry revalidates.
++        ecLiveRestoreGameplayHandoff(chatHandoff,fastReturn&&attempt.result.okay);
++#endif
+         eclipseReturning=fastReturn;
+         // Begin the loading scene after the validated cache/profile gate.
+         // An exec-based player starts a fresh process. Show one neutral return
+@@ -2742,7 +2773,20 @@ int main(int argc,char* argv[]) {
+     {
+         rv::wifi::NetworkLifetime wifiNetwork;
+         {
+-            App app;app.run(return_state::exactReturnArgument(argc,argv));
++            App app;
++#if defined(RV_CLOSED_COMMUNITY_TEST) && defined(RV_R6_EXPERIMENTAL_LIVE)
++            rv::community::game_handoff::Argument chat;
++            bool returned=return_state::exactReturnArgument(argc,argv);
++            if(argc==3&&argv&&argv[1]&&argv[2]&&std::strcmp(argv[1],"--returned")==0&&
++               std::strncmp(argv[2],rv::community::game_handoff::Prefix.data(),rv::community::game_handoff::Prefix.size())==0){
++                returned=true; // expired/invalid chat data must not lose game return
++                const auto wall=std::time(nullptr);
++                chat.value=rv::community::game_handoff::takeArgument(argv[2],wall>0?uint64_t(wall):0);
++            }
++            app.run(returned,chat.value);
++#else
++            app.run(return_state::exactReturnArgument(argc,argv));
++#endif
+             handoff=app.hasUpdateHandoff();
+             if(handoff){updateRoot=app.updateDataRoot();recovery=app.wantsUpdateRecovery();updateLanguage=app.updateLanguage();prepared=app.takePreparedUpdate();}
+         } // App AND all members (music/fonts/textures/DB/workers) are gone.
+diff --git a/src/player_main.cpp b/src/player_main.cpp
+index bee9002..476d82a 100644
+--- a/src/player_main.cpp
++++ b/src/player_main.cpp
+@@ -4,6 +4,7 @@
+ #include "a7_personal.hpp"
+ #include "player.hpp"
+ #include "return_state.hpp"
++#include "community_game_handoff.hpp"
+ #include "state_management.hpp"
+ #include "json.hpp"
+ #include <vita2d.h>
+@@ -32,6 +33,11 @@ int main(int argc,char* argv[]) {
+     vita2d_set_vblank_wait(1);
+     std::string id=argc>1&&argv[1]?argv[1]:"";
+     const std::string mode=argc>2&&argv[2]?argv[2]:"0";
++    rv::community::game_handoff::Argument chat;
++    if(argc==4&&argv[3]){
++        const auto wall=std::time(nullptr);
++        chat.value=rv::community::game_handoff::takeArgument(argv[3],wall>0?uint64_t(wall):0);
++    }
+     const int exact=rv::state_management::decodeSlot(mode);bool resume=mode=="1"||exact>=0;
+     rv::Library lib("ux0:/data/RetroVault");
+     rv::return_state::initializeHelper(lib,id,std::time(nullptr));
+@@ -53,7 +59,18 @@ int main(int argc,char* argv[]) {
+     resultFile(lib.root,id,result);
+     vita2d_wait_rendering_done();vita2d_fini();sceAppUtilShutdown();
+     char ret[]="--returned";char* args[]={ret,nullptr};
+-    int code=sceAppMgrLoadExec("app0:/eboot.bin",args,nullptr);
++    int code=0;
++    rv::community::game_handoff::Packet checked;
++    const auto wall=std::time(nullptr);
++    if(wall>0&&rv::community::game_handoff::parse(chat.value,uint64_t(wall),checked)){
++        checked.clear();
++        char* withChat[]={ret,chat.value.data(),nullptr};
++        code=sceAppMgrLoadExec("app0:/eboot.bin",withChat,nullptr);
++        rv::beta::clearSecret(chat.value);
++        if(code<0)code=sceAppMgrLoadExec("app0:/eboot.bin",args,nullptr);
++    }else{
++        rv::beta::clearSecret(chat.value);code=sceAppMgrLoadExec("app0:/eboot.bin",args,nullptr);
++    }
+     // Only reached when the application's own return handoff fails.
+     sceKernelExitProcess(code<0?1:0);return code<0?1:0;
+ }
+diff --git a/tests/community_game_handoff_test.cpp b/tests/community_game_handoff_test.cpp
+new file mode 100644
+index 0000000..efe02ed
+--- /dev/null
++++ b/tests/community_game_handoff_test.cpp
+@@ -0,0 +1,80 @@
++#include "community_game_handoff.hpp"
++#include "community_session_runtime.hpp"
++#include <cassert>
++#include <iostream>
++using namespace rv::community;
++namespace rv::online {
++const std::vector<std::string>& defaultAllowedHosts(){static const std::vector<std::string> empty;return empty;}
++}
++int main(){
++    using namespace game_handoff;
++    const std::string profile="0123456789abcdef0123456789abcdef";
++    const std::string user="11111111-1111-4111-8111-111111111111";
++    const std::string key="sb_publishable_game_return_fixture";
++    const std::string token="fake.access.token";
++    Packet p;p.profile=profile;p.user=user;p.access=token;p.issued=1000;p.deadline=1600;p.shareStats=true;
++    const std::string encoded=encode(p,1100);assert(!encoded.empty());
++    Packet checked;
++    assert(parse(encoded,1100,checked)&&checked.profile==profile&&checked.user==user&&checked.access==token&&checked.shareStats);
++    assert(parse(encoded,1540,checked));assert(!parse(encoded,1541,checked)&&checked.access.empty());
++    assert(!parse(encoded,999,checked));assert(!parse(encoded+"|bad",1100,checked));
++    assert(!parse(encoded+" bad",1100,checked));assert(!parse(encoded+std::string(1800,'x'),1100,checked));
++    p.deadline=4601;assert(encode(p,1100).empty());p.deadline=1600;
++    p.profile="other";assert(encode(p,1100).empty());p.profile=profile;
++    std::string argv=encoded;assert(takeArgument(argv.data(),1100)==encoded);
++    assert(std::all_of(argv.begin(),argv.end(),[](char c){return c==0;}));
++    using R=ClosedSessionRuntime;using A=R::Action;
++    std::vector<std::string> calls;
++    std::string access="approved";bool approved=true,validStatus=true,feedOkay=true;
++    R runtime([&](const rv::online::HttpRequest& q,const R::Cancel&){
++        assert(q.communityBearer==token&&q.communityJson);
++        const auto method=q.url.substr(q.url.find_last_of('/')+1);calls.push_back(method);
++        const auto args=Json::parse(q.communityBody);
++        rv::online::HttpResponse r;r.ok=true;r.httpStatus=200;r.contentType="application/json";r.finalUrl=q.url;
++        Json val=nullptr;
++        if(method=="rv218_r6_access")val=access;
++        else if(method=="rv218_my_status")val=approved;
++        else if(method=="rv218_test_status"){
++            assert(args["share_in"]==false&&args["status_in"]=="offline"&&args["seen_in"].empty());
++            val={{"online",1},{"unread",validStatus?0:1}};
++        }else if(method=="rv218_test_feed"){
++            if(!feedOkay){r.ok=false;r.httpStatus=403;return r;}
++            val=Json::array({{{"message_id",1},{"sender_id",user},{"nickname","Player_One"},{"avatar",2},
++                {"presence","offline"},{"body","Synthetic fixture"},{"sent_at","2026-12-18T10:00:00Z"},{"is_bot",false}}});
++        }else assert(false);
++        const auto body=val.dump();r.body.assign(body.begin(),body.end());return r;
++    },true);
++    assert(runtime.beginAuthorized(profile,key,token,true,true));
++    auto gen=runtime.snapshot().generation;
++    std::string out;
++    assert(!runtime.exportGameplayAccess(profile,out)); // active room not parked
++    assert(runtime.setStatusOnly(gen,true,true));assert(runtime.exportGameplayAccess(profile,out)&&out==token);
++    assert(!runtime.exportGameplayAccess("wrong-profile",out)&&out.empty());
++    runtime.end();assert(!runtime.exportGameplayAccess(profile,out));
++    for(int mode=0;mode<7;++mode){
++        access=mode==1?"pending":mode==2?"suspended":mode==3?"disabled":"approved";
++        approved=mode!=4;validStatus=mode!=5;feedOkay=mode!=6;
++        assert(runtime.beginGameplayReturn(profile,key,token));
++        gen=runtime.snapshot().generation;calls.clear();
++        // Another game may forward the same still-parked lease, but cannot use it.
++        assert(runtime.exportGameplayAccess(profile,out)&&out==token);
++        assert(!runtime.setStatusOnly(gen,false));
++        assert(!runtime.renewAuthorized(gen,token,true,true));
++        assert(!runtime.execute(gen,{A::Status,"offline"})&&!runtime.execute(gen,{A::Count}));
++        assert(!runtime.execute(gen,{A::World})&&!runtime.execute(gen,{A::Feed})&&!runtime.execute(gen,{A::Submit,"Test"}));
++        assert(!runtime.execute(gen,{A::Report,"spam",false,1})&&!runtime.execute(gen,{A::Block,user}));
++        assert(calls.empty()&&runtime.snapshot().messages.empty());
++        const bool ok=runtime.execute(gen,{A::ResumeWorld});
++        assert(ok==(mode==0));
++        if(ok){
++            assert((calls==std::vector<std::string>{"rv218_r6_access","rv218_my_status","rv218_test_status","rv218_test_feed"}));
++            assert(runtime.snapshot().feedAvailable&&runtime.snapshot().messages.size()==1);
++        }else{
++            assert(!runtime.hasSession()&&!runtime.snapshot().feedAvailable&&runtime.snapshot().messages.empty());
++            if(mode!=6)assert(std::find(calls.begin(),calls.end(),"rv218_test_feed")==calls.end());
++            assert(!runtime.exportGameplayAccess(profile,out)&&out.empty());
++        }
++        runtime.end();
++    }
++    std::cout<<"PASS gameplay session packet, expiry, park, profile binding, revalidation, denial and explicit end\n";
++}
+diff --git a/third_party/dsvita/src/retro_launch.rs b/third_party/dsvita/src/retro_launch.rs
+index a9f4149..b5475c6 100644
+--- a/third_party/dsvita/src/retro_launch.rs
++++ b/third_party/dsvita/src/retro_launch.rs
+@@ -312,6 +312,47 @@ pub fn write_result() -> io::Result<()> {
+     write_atomic(&PathBuf::from(ROOT).join("player-result.json"), json.as_bytes())
+ }
+ 
++// Optional same-title chat access handoff. Never file-backed. Keep it
++// opaque, bounded, and short-lived; the frontend rechecks server approval.
++#[cfg(any(target_os = "vita", test))]
++fn valid_chat_argument(arg: &str, now: u64) -> bool {
++    if arg.len() > 1800 { return false; }
++    let Some(body) = arg.strip_prefix("--rv-chat-game-v1:") else { return false; };
++    let mut fields = body.split('|');
++    let (Some(profile), Some(user), Some(issued), Some(deadline), Some(share), Some(access)) =
++        (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
++    else { return false; };
++    let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
++    let time = |s: &str| if !s.is_empty() && s.len() <= 12 && s.bytes().all(|b| b.is_ascii_digit()) {
++        s.parse::<u64>().ok()
++    } else { None };
++    let (Some(issued), Some(deadline)) = (time(issued), time(deadline)) else { return false; };
++    fields.next().is_none()
++        && profile.len() == 32 && profile.bytes().all(hex)
++        && user.len() == 36 && user.bytes().enumerate().all(|(i, b)| {
++            if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { hex(b) }
++        })
++        && issued > 0 && deadline > issued && deadline - issued <= 3600
++        && now >= issued && now < deadline && deadline - now >= 60
++        && matches!(share, "0" | "1")
++        && !access.is_empty()
++        && access.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
++}
++
++#[cfg(target_os = "vita")]
++fn return_chat_argument() -> Option<std::ffi::CString> {
++    use std::time::{SystemTime, UNIX_EPOCH};
++    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
++    let mut args = std::env::args_os();
++    let candidate = args.nth(3)?.into_string().ok()?;
++    if args.next().is_none() && valid_chat_argument(&candidate, now) {
++        return std::ffi::CString::new(candidate).ok();
++    }
++    let mut bytes = candidate.into_bytes();
++    for byte in &mut bytes { unsafe { std::ptr::write_volatile(byte, 0) }; }
++    None
++}
++
+ /// Never unwind across the Vita C API. LoadExec replaces this process on success.
+ #[cfg(target_os = "vita")]
+ pub fn return_to_library() {
+@@ -330,6 +371,15 @@ pub fn return_to_library() {
+         log_detail("panic while finalizing player result");
+     }
+     unsafe {
++        if let Some(chat) = return_chat_argument() {
++            let args = [c"--returned".as_ptr() as *mut std::ffi::c_char,
++                chat.as_ptr() as *mut std::ffi::c_char, std::ptr::null_mut()];
++            let result = vitasdk_sys::sceAppMgrLoadExec(c"app0:/eboot.bin".as_ptr(), args.as_ptr(), std::ptr::null());
++            // Only reached on failed process replacement. Do not log the argument.
++            let mut bytes = chat.into_bytes_with_nul();
++            for byte in &mut bytes { std::ptr::write_volatile(byte, 0); }
++            log_detail(&format!("optional chat return failed: {result:#x}"));
++        }
+         let args = [c"--returned".as_ptr() as *mut std::ffi::c_char, std::ptr::null_mut()];
+         let result = vitasdk_sys::sceAppMgrLoadExec(c"app0:/eboot.bin".as_ptr(), args.as_ptr(), std::ptr::null());
+         log_detail(&format!("sceAppMgrLoadExec returned {result:#x}"));
+@@ -341,6 +391,20 @@ pub fn return_to_library() {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn chat_argument_bounds_and_expiry() {
++        let good = "--rv-chat-game-v1:0123456789abcdef0123456789abcdef|01234567-89ab-cdef-0123-456789abcdef|1000|1600|0|test.jwt-value";
++        assert!(valid_chat_argument(good, 1100));
++        assert!(valid_chat_argument(good, 1540));
++        assert!(!valid_chat_argument(good, 1541));
++        assert!(!valid_chat_argument(good, 999));
++        assert!(!valid_chat_argument(&good.replace("|1600|", "|4601|"), 1100));
++        assert!(!valid_chat_argument(&good.replace("|0|", "|2|"), 1100));
++        assert!(!valid_chat_argument(&good.replace("test.jwt-value", &"x".repeat(1800)), 1100));
++        assert!(!valid_chat_argument(&good.replace("test.jwt-value", "invalid|token"), 1100));
++        assert!(!valid_chat_argument(&good.replace("test.jwt-value", "bad token"), 1100));
++        assert!(!valid_chat_argument(&good.replace("0123456789abcdef0123456789abcdef", "other"), 1100));
++    }
+     fn hex(text: &str) -> String {
+         text.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
+     }

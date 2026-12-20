@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "revision": 21,
+  "articles": [
+    {
+      "id": "eclipse-content-update-1",
+      "title": "Thank You, RetroVault Community!",
+      "body": "Project Eclipse is officially live!\n\nThank you to everyone who has downloaded RetroVault, shared feedback and supported the project.\n\nThree new content updates are already available!\n\nDATABASE 9\n65 new detailed game descriptions across nine retro systems, each containing at least 70 words.\n\nCOVER DATABASE 3\n200 additional cover references: 161 NES, 12 SNES, 15 Game Boy Advance and 12 Mega Drive / Genesis.\n\nTRANSLATION PACK 2\n149 games added or improved. A total of 20,127 entries covering 6,709 game titles in English, German and Spanish.\n\nAll three updates are available through Settings > Update Center. No new VPK required!\n\nI'm constantly working to make RetroVault better, faster, smoother and more complete.\n\nProject Eclipse is only the beginning!\n\nThank you for keeping RetroVault alive!\n\n- Humpelfunftel",
+      "date": "2026-12-20",
+      "art": "release-news-features",
+      "tab": 1,
+      "revision": 21,
+      "featured": true
+    }
+  ]
+}

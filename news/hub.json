@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 21,
+  "revision": 22,
   "articles": [
     {
       "id": "eclipse-content-update-1",
@@ -10,6 +10,16 @@
       "art": "release-news-features",
       "tab": 1,
       "revision": 21,
+      "featured": true
+    },
+    {
+      "id": "eclipse-world-chat-invitation",
+      "title": "Come Say Hello in World Chat!",
+      "body": "Thank you for supporting RetroVault and Project Eclipse!\n\nDid you know that RetroVault has its own World Chat? Discuss your favorite retro games and share gaming experiences directly from your PS Vita.\n\nGETTING STARTED\n\n1. Open Community > World Chat.\n2. Create an account with a nickname and password.\n3. Accept the community rules.\n4. Sign in and write your first message. If account approval is required, please wait for approval.\n\nYour game library, saves and local progress remain independent of your chat account.\n\nPlease respect other players, keep conversations friendly and never share personal information. Reporting and blocking are available.\n\nEnjoy exploring World Chat!\n\n- Humpelfunftel",
+      "date": "2026-12-20",
+      "art": "release-news-chat",
+      "tab": 1,
+      "revision": 22,
       "featured": true
     }
   ]

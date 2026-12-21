@@ -1,7 +1,7 @@
 # RetroVault 2.19 hardware-test build. This does not publish a release or change the backend.
 # Based on the exact successful 2.18 source artifact from run 50605120909.
 # The seven source patches are embedded below; they are applied in order and checked.
-name: RetroVault 2.19 - PS1 hardware candidate Fix 3 - compact diagnostic
+name: RetroVault 2.19 - PS1 hardware candidate Fix 4 - performance and startup
 on:
   workflow_dispatch:
     inputs:
@@ -163,29 +163,82 @@ jobs:
           printf '%s\n' "$commit" | tee source-review/pcsx-revision.txt
           echo "PCSX_SOURCE=$core" >> "$GITHUB_ENV"
           echo "PCSX_COMMIT=$commit" >> "$GITHUB_ENV"
-      - name: Configure PS1 interpreter-only diagnostic (Fix 3)
+      - name: Restore ARI64 dynarec with exact core-declared Vita VM allocation
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
+          cat > src/ps1_vita_vm.cpp <<'CPP'
+          #include <psp2/kernel/sysmem.h>
+          #include <cstdio>
+          // Exported by the pinned PCSX ReARMed Vita core, as in its libretro
+          // contract. Do NOT allocate a guessed 32 MiB block.
+          extern "C" int _newlib_vm_size_user;
+          namespace {
+          SceUID allocateVMBlock() {
+              const int bytes = _newlib_vm_size_user;
+              SceUID block = -1;
+              int baseResult = -1;
+              // Vita VM allocations must fit the supported 16 MiB budget.
+              if (bytes > 0 && bytes <= 16 * 1024 * 1024 && (bytes % 4096) == 0) {
+                  block = sceKernelAllocMemBlockForVM("rv_ps1_dynarec", static_cast<SceSize>(bytes));
+                  if (block >= 0) {
+                      void* base = nullptr;
+                      baseResult = sceKernelGetMemBlockBase(block, &base);
+                      if (baseResult < 0 || !base) {
+                          sceKernelFreeMemBlock(block);
+                          block = baseResult < 0 ? baseResult : -1;
+                      }
+                  }
+              }
+              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix4.log", "w")) {
+                  std::fprintf(f, "Fix4 VM required bytes: %d; allocation result: 0x%08x; base result: 0x%08x\n",
+                               bytes, static_cast<unsigned>(block), static_cast<unsigned>(baseResult));
+                  std::fputs(block >= 0 ? "VM ready\n" : "VM unavailable; PS1 launch declined safely\n", f);
+                  std::fclose(f);
+              }
+              return block;
+          }
+          }
+          extern "C" int getVMBlock(void) {
+              // This process owns one block from launch until process exit.
+              static const SceUID block = allocateVMBlock();
+              return block;
+          }
+          CPP
           python3 - <<'PY'
           from pathlib import Path
+          def exactly(s, old, new):
+              assert s.count(old) == 1, old
+              return s.replace(old, new)
+          p = Path("CMakeLists.txt")
+          s = p.read_text()
+          s = exactly(s, 'add_executable(player_ps1 src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_ps1.cpp)',
+                         'add_executable(player_ps1 src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_ps1.cpp src/ps1_vita_vm.cpp)')
+          s = exactly(s, 'target_link_libraries(player_ps1 PRIVATE rv_catalog "${RV_PS1_ARCHIVE}" ${RV_NATIVE_LIBS})',
+                         'target_link_libraries(player_ps1 PRIVATE rv_catalog "${RV_PS1_ARCHIVE}" ${RV_NATIVE_LIBS} SceSysmem_stub)')
+          p.write_text(s)
           p = Path("tools/build_ps1_vita.sh")
           s = p.read_text()
-          old = 'platform=vita "GIT_VERSION= $commit"'
-          assert s.count(old) == 1
-          s = s.replace(old, 'platform=vita DYNAREC=0 "GIT_VERSION= $commit"')
+          s = exactly(s, 'platform=vita "GIT_VERSION= $commit"',
+                         'platform=vita DYNAREC=ari64 NDRC_THREAD=0 "GIT_VERSION= $commit"')
           old = 'arm-vita-eabi-nm --defined-only -g "$archive" > "$work/symbols"'
-          assert s.count(old) == 1
-          s = s.replace(old, old + '\narm-vita-eabi-nm --defined-only "$archive" > "$work/all-symbols"\nif grep -Eq " [Tt] (new_dynarec_init|lightrec_init)(\\.|$)" "$work/all-symbols"; then echo "ERROR: interpreter-only build still contains dynarec" >&2; exit 1; fi\necho "PASS: no new_dynarec_init or lightrec_init in core archive (including local symbols)"')
+          s = exactly(s, old, old + r'''
+          arm-vita-eabi-nm --defined-only "$archive" > "$work/all-symbols"
+          grep -Eq ' [Tt] new_dynarec_init(\.|$)' "$work/all-symbols" || { echo "ERROR: ARI64 dynarec missing" >&2; exit 1; }
+          grep -Eq ' [Dd] _newlib_vm_size_user$' "$work/symbols" || { echo "ERROR: Vita core VM-size contract missing" >&2; exit 1; }
+          # The verified previous linker map records this exact object and data
+          # section. Extract the constant rather than trusting a guessed size.
+          arm-vita-eabi-ar p "$archive" pcsx_rearmed_libretro_vita.o > "$work/pcsx-core.o"
+          arm-vita-eabi-objcopy --dump-section .data._newlib_vm_size_user="$work/vm-size.bin" "$work/pcsx-core.o" "$work/pcsx-core-copy.o"
+          python3 -c 'from pathlib import Path; import sys,struct; raw=Path(sys.argv[1]).read_bytes(); assert len(raw)==4, "unexpected VM-size field"; n=struct.unpack("<I",raw)[0]; print("Core-declared VM bytes:", n); assert 0<n<=16*1024*1024 and n%4096==0, "core VM size outside supported budget"' "$work/vm-size.bin"
+          echo "PASS: ARI64 present, VM-size contract verified"
+          ''')
           p.write_text(s)
           p = Path("src/player.cpp")
           s = p.read_text()
           old = 'if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_memcard2") == 0)'
-          assert s.count(old) == 1
-          s = s.replace(old, 'if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_drc") == 0) { v->value = "disabled"; return true; }\n            ' + old)
-          old = 'identity += "\\nps1-card0-v1";'
-          assert s.count(old) == 1
-          s = s.replace(old, 'identity += "\\nps1-card0-v1\\nps1-interpreter-fix3";')
+          s = exactly(s, old, 'if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_drc") == 0) { v->value = "enabled"; return true; }\n            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_drc_thread") == 0) { v->value = "disabled"; return true; }\n            ' + old)
+          s = exactly(s, 'identity += "\\nps1-card0-v1";', 'identity += "\\nps1-card0-v1\\nps1-ari64-fix4";')
           p.write_text(s)
           PY
       - name: Add local-only startup and PS1 stage traces
@@ -204,15 +257,19 @@ jobs:
           assert len(matches) == 1, "Expected one model warning function; inspect exact source"
           m = matches[0]
           trace = r''' 
-              // Fix 3 local diagnostic; bounded append, no network or other data changes.
-              if (auto* log = std::fopen("ux0:/data/RetroVault/startup-read-fix3.log", "a+")) {
+              // Fix 4 local diagnostic; bounded append, no network or other data changes.
+              if (auto* log = std::fopen("ux0:/data/RetroVault/startup-read-fix4.log", "a+")) {
                   if (std::fseek(log, 0, SEEK_END) == 0) {
                       const long pos = std::ftell(log);
                       if (pos >= 0 && pos < 65536)
-                          std::fprintf(log, "Fix3 warning: %.512s\n", MESSAGE.c_str());
+                          std::fprintf(log, "Fix4 catalogue/read detail: %.512s\n", MESSAGE.c_str());
                   }
                   std::fclose(log);
               }
+              // These are normal catalogue outcomes, not broken files.
+              // All actual read/permission/JSON/identity errors remain warnings.
+              if (MESSAGE == "Some ROMs have ambiguous catalogue matches; keeping filenames and local metadata." ||
+                  MESSAGE == "Some ROMs are not in the offline catalogue; keeping filenames and local metadata.") return;
           '''.replace("MESSAGE", m.group(1))
           s = '#include <cstdio>\n' + s[:m.end()] + trace + s[m.end():]
           p.write_text(s)
@@ -226,13 +283,13 @@ jobs:
           namespace {
           bool traceFirstFrame = true;
           void tracePS1(const char* stage, const char* mode = "a") {
-              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix3.log", mode)) {
-                  std::fprintf(f, "%s\n", stage);
+              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix4.log", mode)) {
+                  std::fprintf(f, "[%llu us] %s\n", static_cast<unsigned long long>(sceKernelGetProcessTimeWide()), stage);
                   std::fclose(f);
               }
           }
           void tracedEnvironment(retro_environment_t cb) {
-              tracePS1("Fix3 interpreter: set_environment begin", "w");
+              tracePS1("Fix4 ARI64: set_environment begin");
               retro_set_environment(cb);
               tracePS1("set_environment end");
           }
@@ -265,8 +322,9 @@ jobs:
           }
           } // namespace
           ''')
-          s = '#include <cstdio>\n' + s
+          s = '#include <cstdio>\n#include <psp2/kernel/processmgr.h>\nextern "C" int getVMBlock(void);\n' + s
           for old, new in [
+              ('if (!isPs1(console)) return nullptr;', 'if (!isPs1(console)) return nullptr;\n    if (getVMBlock() < 0) return nullptr; // decline cleanly, before core init'),
               ('retro_api_version, retro_set_environment,', 'retro_api_version, tracedEnvironment,'),
               ('retro_set_input_state, retro_init, retro_deinit,', 'retro_set_input_state, tracedInit, retro_deinit,'),
               ('retro_get_system_info, retro_get_system_av_info,', 'retro_get_system_info, tracedAvInfo,'),
@@ -276,6 +334,54 @@ jobs:
               s = s.replace(old, new)
           p.write_text(s)
           PY
+      - name: Fix PS1 online cache allowlist and test directory safeguards
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("include/native_online_io.hpp")
+          s = p.read_text()
+          old = 'inline bool consoleName(const std::string& s) {'
+          assert s.count(old) == 1
+          s = s.replace(old, old + '\n#ifdef RV_WITH_PS1\n    if (s == "ps1") return true;\n#endif')
+          # Every other ownedParts, root, traversal, link and repair rule
+          # remains byte-for-byte unchanged.
+          p.write_text(s)
+          PY
+          cat > tests/ps1_cache_allowlist_test.cpp <<'CPP'
+          #include "support/native_online_runtime.hpp"
+          #include "native_online_io.hpp"
+          int main() {
+              using namespace contract;
+              using namespace rv::online::nativeio;
+              reset();
+              std::string error;
+              const auto path = root + "/online/cache/ps1";
+          #ifdef RV_WITH_PS1
+              CHECK(!ensureDirectory(root, path, false, error));
+              CHECK(error.empty()); // absent cache is a normal lookup
+              CHECK(ensureDirectory(root, path, true, error));
+              CHECK(nodes.at(path).mode == (SCE_S_IFDIR | DirectoryMode));
+              nodes[path].mode = SCE_S_IFLNK | 0700;
+              CHECK(!ensureDirectory(root, path, true, error)); // links still refused
+          #else
+              CHECK(!ensureDirectory(root, path, true, error));
+              CHECK(!error.empty()); // feature-off build unchanged
+          #endif
+              CHECK(!ensureDirectory(root, root + "/online/cache/ps1/../nes", true, error));
+              CHECK(!ensureDirectory(root, root + "/online/cache/unknown", true, error));
+              CHECK(!ensureDirectory(root, root + "/saves", true, error));
+              CHECK(nodes.at(root + "/saves").bytes == "SAVE sentinel");
+              CHECK(nodes.at(root + "/roms").bytes == "ROM sentinel");
+              CHECK(nodes.at(root + "/covers").bytes == "COVER sentinel");
+              std::cout << "PASS PS1 cache allowlist and unchanged protected paths\n";
+          }
+          CPP
+          for flags in "" "-DRV_WITH_PS1=1"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -D__vita__ $flags -Itests/support/native_online_stubs -Iinclude tests/ps1_cache_allowlist_test.cpp -o "$RUNNER_TEMP/rv-ps1-cache-test"
+            "$RUNNER_TEMP/rv-ps1-cache-test"
+          done
       - name: Preserve exact pre-build source and patches
         run: |
           set -euo pipefail
@@ -373,15 +479,16 @@ jobs:
           cp build-ps1/player_ps1 ../evidence/player_ps1.elf
           "$VITASDK/bin/arm-vita-eabi-readelf" -lW build-ps1/player_ps1 > ../evidence/player_ps1-segments.txt
           "$VITASDK/bin/arm-vita-eabi-nm" --defined-only build-ps1/libpcsx_rearmed_vita.a > ../evidence/ps1-core-all-symbols.txt
-          if grep -Eq ' [Tt] (new_dynarec_init|lightrec_init)(\.|$)' ../evidence/ps1-core-all-symbols.txt; then
-            echo "ERROR: dynarec code present" >&2; exit 1
-          fi
+          grep -Eq ' [Tt] new_dynarec_init(\.|$)' ../evidence/ps1-core-all-symbols.txt
+          grep -Eq ' [Dd] _newlib_vm_size_user$' ../evidence/ps1-core-all-symbols.txt
+          grep -Eq ' [Tt] getVMBlock$' ../evidence/player_ps1-symbols.txt
+          "$VITASDK/bin/arm-vita-eabi-objdump" -s -j .data._newlib_vm_size_user build-ps1/libpcsx_rearmed_vita.a > ../evidence/ps1-vm-size-section.txt
           wc -c ../output/RetroVault.vpk | tee ../output/VPK-SIZE.txt
-          printf '%s\n' 'Fix 3 interpreter-only diagnostic with local traces. Native build/package verification does not establish physical Vita operation. Live chat disabled; no server changes. Check ux0:/data/RetroVault/ps1-fix3.log and startup-read-fix3.log after testing.' > ../output/TEST-STATUS.txt
+          printf '%s\n' 'Fix 4 ARI64 performance and startup candidate with exact Vita VM allocation. Native build/package verification does not establish physical Vita operation. Live chat disabled; no server changes. Keep Fix 3 VPK as fallback. Check ux0:/data/RetroVault/ps1-fix4.log and startup-read-fix4.log after testing.' > ../output/TEST-STATUS.txt
       - name: Upload VPK candidate (not a release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.19-PS1-Fix3-diagnostic-candidate
+          name: RetroVault-2.19-PS1-Fix4-performance-candidate
           path: output/
           retention-days: 7
           if-no-files-found: error

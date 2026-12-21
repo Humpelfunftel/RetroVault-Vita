@@ -1,0 +1,67 @@
+# Read-only diagnostic. No VPK compilation, sign-in, signup, writes or secrets in logs.
+name: RetroVault 2.19 - Community connection check
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - rv219-ps1-test
+    paths:
+      - ".github/workflows/retrovault-219-community-check.yml"
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      RV_COMMUNITY_KEY: ${{ vars.RV_R6_PUBLISHABLE_KEY || secrets.RV_R6_PUBLISHABLE_KEY }}
+    steps:
+      - name: Verify the existing project and configured public key (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, ssl, sys, urllib.error, urllib.request
+          key = os.environ.get("RV_COMMUNITY_KEY", "")
+          if not re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]+", key) or not 24 <= len(key) <= 256:
+              print("RESULT: Missing or invalid-format RV_R6_PUBLISHABLE_KEY; the Vita rejects this before network access.")
+              sys.exit(1)
+          origin = "https://sspeduetewkozmrgxmqh.supabase.co"
+          url = origin + "/auth/v1/settings"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          client = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+          try:
+              with client.open(urllib.request.Request(url, headers={"apikey":key,"Accept":"application/json","User-Agent":"RetroVault-2.19-key-check"}), timeout=12) as res:
+                  if res.geturl() != url or res.status != 200:
+                      print("RESULT: Unexpected response; no redirects allowed.")
+                      sys.exit(1)
+                  raw = res.read(65537)
+              if len(raw) > 65536:
+                  raise ValueError("response size")
+              data = json.loads(raw)
+              if not isinstance(data, dict):
+                  raise ValueError("response shape")
+              print("RESULT: HTTP 200. The configured publishable key reached the expected project's Auth service.")
+              providers = data.get("external")
+              email = providers.get("email") if isinstance(providers, dict) else None
+              if email is True:
+                  print("Email/password sign-in provider: enabled.")
+              elif email is False:
+                  print("Email/password sign-in provider: disabled.")
+                  sys.exit(1)
+              else:
+                  print("Email/password provider state: not returned; check Authentication settings.")
+              print("This verifies the runner-to-Supabase connection only. No account login, membership change or Vita connection was tested.")
+          except urllib.error.HTTPError as e:
+              print("RESULT: HTTP", e.code)
+              if e.code in (401,403):
+                  print("The project rejected the request. Check the publishable key and project access configuration.")
+              else:
+                  print("Check project status and Auth/API Gateway logs.")
+              sys.exit(1)
+          except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+              print("RESULT: HTTPS request or response validation failed; check the project endpoint/status.")
+              sys.exit(1)
+          PY

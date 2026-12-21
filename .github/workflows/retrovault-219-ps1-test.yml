@@ -1,7 +1,7 @@
 # RetroVault 2.19 hardware-test build. This does not publish a release or change the backend.
 # Based on the exact successful 2.18 source artifact from run 50605120909.
 # The seven source patches are embedded below; they are applied in order and checked.
-name: RetroVault 2.19 - PS1 hardware candidate Fix 1
+name: RetroVault 2.19 - PS1 hardware candidate Fix 2
 on:
   workflow_dispatch:
     inputs:
@@ -1837,6 +1837,13 @@ jobs:
               data = data.replace(old, new)
           assert '#define RV_TITLE_ID "RETROVLT1"' in data
           p.write_text(data)
+          # Align the offline candidate assertion with the verified original title.
+          main = Path("src/main.cpp")
+          code = main.read_text()
+          old = 'static_assert(std::string_view(RV_TITLE_ID)=="RVOF00001","R6/R4 isolated title required");'
+          new = 'static_assert(std::string_view(RV_TITLE_ID)=="RETROVLT1","2.19 offline candidate original title required");'
+          assert code.count(old) == 1, "Unexpected title guard; inspect baseline"
+          main.write_text(code.replace(old, new))
           PY
           test -s assets/eclipse/hardware11.png
           cp "$RUNNER_TEMP/rv219-patches.tar.gz" ../source-review/

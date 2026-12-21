@@ -1,4 +1,4 @@
-name: RetroVault 2.19 - Community session flags test VPK
+name: RetroVault 2.19 - Community session Vita mode fix VPK
 on:
   workflow_dispatch:
     inputs:
@@ -57,12 +57,14 @@ jobs:
           from pathlib import Path
           p = Path("include/community_rv219_session.hpp")
           s = p.read_text()
-          # Test whether Vita rejects exclusive creation.
-          # Keep the existing regular-file and absence checks.
-          old = 'SCE_O_WRONLY|SCE_O_CREAT|SCE_O_EXCL'
-          assert s.count(old) == 2, "Unexpected native open calls"
-          s = s.replace(old, 'SCE_O_WRONLY|SCE_O_CREAT')
-          s = s.replace('Retain exclusive creation.', 'Use Vita-compatible creation after absence check.')
+          # Match the established Vita profile storage mode; retain exclusive creation.
+          start = s.index('    int fd=sceIoOpen(temp.c_str(),')
+          end = s.index('    if(fd<0)return nativeFail("OPEN",fd);', start)
+          old = s[start:end]
+          assert old.count('sceIoOpen(') == 2
+          assert '0600' in old and 'invalidArgument' in old
+          s = s[:start] + '    // Match profiles.cpp: Vita system read/write bits are required.\n    const int fd=sceIoOpen(temp.c_str(),SCE_O_WRONLY|SCE_O_CREAT|SCE_O_EXCL,0606);\n' + s[end:]
+          s = s.replace('    constexpr unsigned invalidArgument=0x80010016u;\n', '')
           p.write_text(s)
           PYCODE
           grep -F 'RV_TITLE_ID "RETROVLT1"' include/version.hpp
@@ -133,6 +135,6 @@ jobs:
       - name: Upload VPK (test only)
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.19-Session-Flags-Test-VPK
+          name: RetroVault-2.19-Session-Vita-Mode-Fix-VPK
           path: output/
           if-no-files-found: error

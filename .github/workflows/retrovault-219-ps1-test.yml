@@ -1,7 +1,7 @@
 # RetroVault 2.19 hardware-test build. This does not publish a release or change the backend.
 # Based on the exact successful 2.18 source artifact from run 50605120909.
 # The seven source patches are embedded below; they are applied in order and checked.
-name: RetroVault 2.19 - PS1 hardware candidate Fix 5 - PS1 abort diagnostic
+name: RetroVault 2.19 - PS1 hardware candidate Fix 6 - PS1 far-branch correction
 on:
   workflow_dispatch:
     inputs:
@@ -190,8 +190,8 @@ jobs:
                       }
                   }
               }
-              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix5.log", "w")) {
-                  std::fprintf(f, "Fix5 VM required bytes: %d; allocation result: 0x%08x; base result: 0x%08x\n",
+              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix6.log", "w")) {
+                  std::fprintf(f, "Fix6 VM required bytes: %d; allocation result: 0x%08x; base result: 0x%08x\n",
                                bytes, static_cast<unsigned>(block), static_cast<unsigned>(baseResult));
                   std::fputs(block >= 0 ? "VM ready\n" : "VM unavailable; PS1 launch declined safely\n", f);
                   std::fclose(f);
@@ -262,7 +262,7 @@ jobs:
                   if (std::fseek(log, 0, SEEK_END) == 0) {
                       const long pos = std::ftell(log);
                       if (pos >= 0 && pos < 65536)
-                          std::fprintf(log, "Fix5 catalogue/read detail: %.512s\n", MESSAGE.c_str());
+                          std::fprintf(log, "Fix6 catalogue/read detail: %.512s\n", MESSAGE.c_str());
                   }
                   std::fclose(log);
               }
@@ -283,13 +283,13 @@ jobs:
           namespace {
           bool traceFirstFrame = true;
           void tracePS1(const char* stage, const char* mode = "a") {
-              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix5.log", mode)) {
+              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix6.log", mode)) {
                   std::fprintf(f, "[%llu us] %s\n", static_cast<unsigned long long>(sceKernelGetProcessTimeWide()), stage);
                   std::fclose(f);
               }
           }
           void tracedEnvironment(retro_environment_t cb) {
-              tracePS1("Fix5 ARI64: set_environment begin");
+              tracePS1("Fix6 ARI64: set_environment begin");
               retro_set_environment(cb);
               tracePS1("set_environment end");
           }
@@ -345,7 +345,7 @@ jobs:
           #include <cstdio>
           #include <cstring>
           namespace {
-          constexpr const char* logPath = "ux0:/data/RetroVault/ps1-fix5-abort.log";
+          constexpr const char* logPath = "ux0:/data/RetroVault/ps1-fix6-abort.log";
           constexpr unsigned slots = 6;
           std::atomic_flag busy = ATOMIC_FLAG_INIT;
           std::atomic<bool> capturing{false};
@@ -360,7 +360,7 @@ jobs:
                   busy.clear();
               }
               if (auto* f = std::fopen(logPath, "w")) {
-                  std::fputs("Fix5: no intercepted abort yet\n", f);
+                  std::fputs("Fix6: no intercepted abort yet\n", f);
                   std::fclose(f);
               }
               capturing.store(true);
@@ -383,7 +383,7 @@ jobs:
               const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_extract_return_addr(__builtin_return_address(0))) & ~std::uintptr_t(1);
               const auto anchor = reinterpret_cast<std::uintptr_t>(&__wrap_abort) & ~std::uintptr_t(1);
               if (auto* f = std::fopen(logPath, "w")) {
-                  std::fputs("Fix5: explicit abort intercepted\n", f);
+                  std::fputs("Fix6: explicit abort intercepted\n", f);
                   std::fprintf(f, "caller: 0x%08lx\nanchor: 0x%08lx\n", static_cast<unsigned long>(caller), static_cast<unsigned long>(anchor));
                   if (!busy.test_and_set()) {
                       std::fputs("Recent core messages:\n", f);
@@ -411,7 +411,7 @@ jobs:
           ])
           edit('src/core_registry_ps1.cpp', [
               ('extern "C" int getVMBlock(void);', 'extern "C" int getVMBlock(void);\nextern "C" void rv_ps1_diag_begin();\nextern "C" void rv_ps1_diag_end();'),
-              ('    tracePS1("Fix5 ARI64: set_environment begin");', '    rv_ps1_diag_begin();\n    tracePS1("Fix5 ARI64: set_environment begin");'),
+              ('    tracePS1("Fix6 ARI64: set_environment begin");', '    rv_ps1_diag_begin();\n    tracePS1("Fix6 ARI64: set_environment begin");'),
               ('    return ok;\n}', '    if (!ok) rv_ps1_diag_end();\n    return ok;\n}'),
               ('        tracePS1("first retro_run end");', '        tracePS1("first retro_run end");\n        rv_ps1_diag_end();'),
           ])
@@ -473,12 +473,141 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Werror -D__vita__ $flags -Itests/support/native_online_stubs -Iinclude tests/ps1_cache_allowlist_test.cpp -o "$RUNNER_TEMP/rv-ps1-cache-test"
             "$RUNNER_TEMP/rv-ps1-cache-test"
           done
+      - name: Patch the four confirmed Vita ARM conditional far-branch sites
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test "$PCSX_COMMIT" = e18c57469424764a191275868fa292da5899cb42
+          cat > tools/rv_ps1_fix6_patch.py <<'PY'
+          from pathlib import Path
+          import difflib, sys
+          # Generate an exact, pinned-source patch, rather than modifying the original checkout.
+          upstream=Path(sys.argv[1])/'libpcsxcore/new_dynarec/new_dynarec.c'
+          original=upstream.read_text()
+          s=original
+          helper='''// RetroVault Vita: VM code can be outside ARM B/BL's signed 24-bit
+          // word-displacement range. Reuse the core's own cache-local trampoline.
+          // This keeps the original condition and link bit and does not clobber registers.
+          #if defined(VITA) && defined(__arm__)
+          static unsigned rv_vita_far_count;
+          #endif
+          static const void *rv_vita_cond_target(const void *f)
+          {
+          #if defined(VITA) && defined(__arm__)
+            if (!can_jump_or_call(f)) {
+              const void *nearby = get_trampoline(f);
+              if (rv_vita_far_count++ == 0)
+                SysPrintf("Fix6: far conditional branch redirected\\n");
+              return nearby;
+            }
+          #endif
+            return f;
+          }
+
+          '''
+          key='static void emit_far_jump(const void *f)\n{'
+          assert s.count(key)==1, 'Expected exactly one upstream far-jump definition'
+          s=s.replace(key,helper+key)
+          for old,new in [
+              ('emit_callne(invalidate_addr_reg[addr_hr]);','emit_callne(rv_vita_cond_target(invalidate_addr_reg[addr_hr]));'),
+              ('emit_jne(new_dyna_leave);','emit_jne(rv_vita_cond_target(new_dyna_leave));'),
+              ('emit_jge(new_dyna_leave);','emit_jge(rv_vita_cond_target(new_dyna_leave));'),
+              ('emit_jne(jump_to_new_pc);','emit_jne(rv_vita_cond_target(jump_to_new_pc));'),
+          ]:
+              assert s.count(old)==1, ('Unexpected upstream conditional branch',old)
+              s=s.replace(old,new)
+          rel='libpcsxcore/new_dynarec/new_dynarec.c'
+          patch=''.join(difflib.unified_diff(original.splitlines(keepends=True),s.splitlines(keepends=True),fromfile='a/'+rel,tofile='b/'+rel,n=3))
+          assert patch and s.count('rv_vita_cond_target(')==5
+          Path(sys.argv[2]).write_text(patch)
+          Path(sys.argv[3]).write_text(helper)
+          print('PASS: exact four Vita conditional branch targets patched; upstream untouched')
+          PY
+          python3 tools/rv_ps1_fix6_patch.py "$PCSX_SOURCE" tools/pcsx-vita-fix6.patch "$RUNNER_TEMP/rv_vita_cond_target.inc"
+          git -C "$PCSX_SOURCE" apply --check "$PWD/tools/pcsx-vita-fix6.patch"
+          test -z "$(git -C "$PCSX_SOURCE" status --porcelain --untracked-files=normal)"
+          cp tools/pcsx-vita-fix6.patch ../source-review/
+          printf '%s\n' 'PCSX ReARMed source tar contains pristine pinned checkout. Apply pcsx-vita-fix6.patch with git apply, as done in the throwaway core build. RetroVault source tar includes the same patch, generator and exact build script.' > ../source-review/PCSX-Fix6-PATCH-NOTICE.txt
+          cat > "$RUNNER_TEMP/rv_vita_branch_test.c" <<'C'
+          /* Host regression test of the actual inserted target-selection helper.
+             Numeric synthetic addresses only: no memory execution or kernel changes. */
+          #include <assert.h>
+          #include <stdint.h>
+          #include <stdio.h>
+          static uintptr_t out_address, trampoline;
+          static unsigned tramp_calls;
+          static const void *last_target;
+          static unsigned core_messages;
+          static void SysPrintf(const char *msg) { (void)msg; ++core_messages; }
+          static int can_jump_or_call(const void *p) {
+              int64_t d=(int64_t)(uintptr_t)p-(int64_t)out_address-8;
+              return d >= -33554432 && d < 33554432;
+          }
+          static void *get_trampoline(const void *p) {
+              ++tramp_calls; last_target=p; return (void *)trampoline;
+          }
+          #define VITA 1
+          #define __arm__ 1
+          #include "rv_vita_cond_target.inc"
+          #undef __arm__
+          static uint32_t encode(uint32_t condition_and_link, uintptr_t target) {
+              int64_t d=(int64_t)target-(int64_t)out_address-8;
+              assert(d >= -33554432 && d < 33554432 && !(d&3));
+              return condition_and_link|((uint32_t)(d/4)&0xffffff);
+          }
+          static uintptr_t decode(uint32_t insn) {
+              int32_t d=(int32_t)((insn&0xffffff)<<8)>>6;
+              return (uintptr_t)((int64_t)out_address+8+d);
+          }
+          int main(void) {
+              out_address=0x8a000000u; trampoline=out_address+0xffff00u;
+              uintptr_t near[]={out_address-33554432u+8u,out_address+8u,out_address+33554428u+8u};
+              uintptr_t far[]={out_address-33554436u+8u,out_address+33554432u+8u,0x81100000u};
+              uint32_t kinds[]={0x1a000000u,0xaa000000u,0x1b000000u};
+              for (unsigned i=0;i<3;i++) {
+                  assert((uintptr_t)rv_vita_cond_target((void*)near[i])==near[i]);
+                  uint32_t insn=encode(kinds[i],near[i]);
+                  assert(decode(insn)==near[i] && (insn&0xff000000)==kinds[i]);
+              }
+              assert(tramp_calls==0 && rv_vita_far_count==0 && core_messages==0);
+              for (unsigned i=0;i<3;i++) {
+                  uintptr_t target=(uintptr_t)rv_vita_cond_target((void*)far[i]);
+                  assert(target==trampoline && last_target==(void*)far[i]);
+                  uint32_t insn=encode(kinds[i],target);
+                  assert(decode(insn)==trampoline && (insn&0xff000000)==kinds[i]);
+              }
+              assert(tramp_calls==3 && rv_vita_far_count==3 && core_messages==1);
+              puts("PASS: near and far ARM branch boundaries; condition and link bit preserved");
+              return 0;
+          }
+          C
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I"$RUNNER_TEMP" "$RUNNER_TEMP/rv_vita_branch_test.c" -o "$RUNNER_TEMP/rv_vita_branch_test"
+          "$RUNNER_TEMP/rv_vita_branch_test" | tee ../evidence/ps1-vita-branch-test.log
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('tools/build_ps1_vita.sh')
+          s = p.read_text()
+          old = 'make -C "$work/core" -f Makefile.libretro platform=vita DYNAREC=ari64 NDRC_THREAD=0'
+          assert s.count(old) == 1
+          pre = r'''
+          # Apply our reviewed Vita-only source patch in the same disposable,
+          # exact pinned clone used for compiling the archive, not in input.
+          patch_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pcsx-vita-fix6.patch"
+          git -C "$work/core" apply --check "$patch_file"
+          git -C "$work/core" apply "$patch_file"
+          git -C "$work/core" diff --check
+          test "$(git -C "$work/core" diff --name-only)" = 'libpcsxcore/new_dynarec/new_dynarec.c'
+          grep -q 'Fix6: far conditional branch redirected' "$work/core/libpcsxcore/new_dynarec/new_dynarec.c"
+          '''
+          s = s.replace(old, pre + old)
+          p.write_text(s)
+          PY
       - name: Preserve exact pre-build source and patches
         run: |
           set -euo pipefail
           tar -czf source-review/RetroVault-2.19-source.tar.gz RetroVaultVita
           tar --exclude=.git -czf source-review/PCSX-ReARMed-source.tar.gz -C "$(dirname "$PCSX_SOURCE")" "$(basename "$PCSX_SOURCE")"
-          (cd source-review && sha256sum *.tar.gz > SHA256SUMS.txt)
+          (cd source-review && sha256sum *.tar.gz pcsx-vita-fix6.patch > SHA256SUMS.txt)
       - name: Install host and native build dependencies
         run: |
           set -euo pipefail
@@ -574,6 +703,10 @@ jobs:
           grep -Eq ' [Dd] _newlib_vm_size_user$' ../evidence/ps1-core-all-symbols.txt
           grep -Eq ' [Tt] getVMBlock$' ../evidence/player_ps1-symbols.txt
           grep -Eq ' [Tt] __wrap_abort$' ../evidence/player_ps1-symbols.txt
+          # Verify the patched code survived native compilation and linkage.
+          strings build-ps1/player_ps1 > "$RUNNER_TEMP/rv-ps1-strings"
+          grep -F 'Fix6: far conditional branch redirected' "$RUNNER_TEMP/rv-ps1-strings"
+          grep -F 'genjmp: out of range' "$RUNNER_TEMP/rv-ps1-strings"
           # Confirm real callsites were redirected, and preserve the matching addresses.
           "$VITASDK/bin/arm-vita-eabi-objdump" -d build-ps1/player_ps1 > "$RUNNER_TEMP/rv-ps1.disasm"
           python3 - "$RUNNER_TEMP/rv-ps1.disasm" <<'PY' | tee ../evidence/ps1-abort-callsites.txt
@@ -591,11 +724,11 @@ jobs:
           PY
           "$VITASDK/bin/arm-vita-eabi-objdump" -s -j .data._newlib_vm_size_user build-ps1/libpcsx_rearmed_vita.a > ../evidence/ps1-vm-size-section.txt
           wc -c ../output/RetroVault.vpk | tee ../output/VPK-SIZE.txt
-          printf '%s\n' 'Fix 5 diagnostic only: same ARI64 core and VM allocation as Fix4. Records explicit abort caller and last six core messages without suppressing abort. Native verification is not physical Vita testing. Offline-only candidate; no server changes. Keep Fix3 as fallback. Photograph ux0:/data/RetroVault/ps1-fix5-abort.log after testing.' > ../output/TEST-STATUS.txt
+          printf '%s\n' 'Fix 6 targeted correction: ARM Vita conditional branches use existing nearby trampolines when needed. Retains the 16 MiB VM contract, original range guard and bounded Fix5 abort diagnostic. Host/native checks are not physical Vita testing. Offline-only hardware candidate; no server changes. Keep Fix3 as fallback. If PS1 aborts, photograph ux0:/data/RetroVault/ps1-fix6-abort.log. If it boots, measure FPS and loading time.' > ../output/TEST-STATUS.txt
       - name: Upload VPK candidate (not a release)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: RetroVault-2.19-PS1-Fix5-abort-diagnostic-candidate
+          name: RetroVault-2.19-PS1-Fix6-far-branch-candidate
           path: output/
           retention-days: 7
           if-no-files-found: error

@@ -1,4 +1,4 @@
-name: RetroVault 2.19 - Community session Vita mode fix VPK
+name: RetroVault 2.19 - PS1 performance candidate
 on:
   workflow_dispatch:
     inputs:
@@ -6,6 +6,11 @@ on:
         description: "Optional run ID containing RetroVault-2.19-Community-Diagnostic-source; blank searches artifacts"
         required: false
         type: string
+      ps1_frameskip:
+        description: "PS1 rendering test: disabled = baseline; fixed_interval = skip one rendered frame"
+        type: choice
+        options: [disabled, fixed_interval]
+        default: disabled
       publishable_key:
         description: "Optional Supabase sb_publishable_ key (not service role); blank uses repository configuration"
         required: false
@@ -69,6 +74,32 @@ jobs:
           PYCODE
           grep -F 'RV_TITLE_ID "RETROVLT1"' include/version.hpp
           grep -F 'RV_VERSION "2.19"' include/version.hpp
+      - name: Apply PS1 performance instrumentation and optional frameskip
+        working-directory: RetroVaultVita
+        env:
+          PS1_FRAMESKIP: ${{ inputs.ps1_frameskip }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p = Path("src/player.cpp")
+          s = p.read_text()
+          def replace(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          mode = os.environ.get("PS1_FRAMESKIP", "disabled") or "disabled"
+          assert mode in ("disabled", "fixed_interval")
+          key = '            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_memcard2") == 0)'
+          replace(key, '            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_frameskip_type") == 0) { v->value = "' + mode + '"; return true; }\n            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_frameskip_interval") == 0) { v->value = "1"; return true; }\n' + key)
+          replace('        double target = static_cast<double>(clockUs());', '        uint64_t perfCore = 0, perfRender = 0, perfOnline = 0, perfCount = 0;\n        double target = static_cast<double>(clockUs());')
+          replace('            tickEmbeddedOnline();\n            uint64_t begin = clockUs();', '            const auto onlineStart = clockUs();\n            tickEmbeddedOnline();\n            uint64_t begin = clockUs();\n            if (isPs1(game.console)) perfOnline += begin - onlineStart;')
+          replace('            core.run();', '            const auto coreStart = clockUs();\n            core.run();\n            if (isPs1(game.console)) { perfCore += clockUs() - coreStart; ++perfCount; }')
+          replace('            if (!upload()) { fatal = "player_load_failed_rom"; break; }\n            present();', '            const auto renderStart = clockUs();\n            if (!upload()) { fatal = "player_load_failed_rom"; break; }\n            present();\n            if (isPs1(game.console)) perfRender += clockUs() - renderStart;')
+          replace('            std::fclose(f);\n        }\n        result.elapsedSeconds', '            if (isPs1(game.console) && perfCount) std::fprintf(f, "ps1_target_fps=%.2f\\nps1_core_avg_us=%llu\\nps1_render_avg_us=%llu\\nps1_online_avg_us=%llu\\n", av.timing.fps, (unsigned long long)(perfCore/perfCount), (unsigned long long)(perfRender/perfCount), (unsigned long long)(perfOnline/perfCount));\n            std::fclose(f);\n        }\n        result.elapsedSeconds')
+          p.write_text(s)
+          PY
       - name: Fetch pinned PS1 core
         run: |
           set -euo pipefail
@@ -135,6 +166,6 @@ jobs:
       - name: Upload VPK (test only)
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.19-Session-Vita-Mode-Fix-VPK
+          name: RetroVault-2.19-PS1-Performance-VPK
           path: output/
           if-no-files-found: error

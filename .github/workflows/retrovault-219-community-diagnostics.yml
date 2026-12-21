@@ -1,0 +1,1422 @@
+# RetroVault 2.19 hardware-test build. This does not publish a release or change the backend.
+# Based on the exact successful 2.18 source artifact from run 50605120909.
+# Retains the exact hardware-tested Fix6 engine and all seven validated source checkpoints.
+# Adds the startup counter correction, console thumbnail warm-up and PS1 imports in the phone File Manager.
+# Adds profile-bound background auto-login using the existing community auth API. No backend migration.
+name: RetroVault 2.19 - Complete Community diagnostics
+on:
+  workflow_dispatch:
+    inputs:
+      pcsx_commit:
+        description: "Optional full PCSX ReARMed commit SHA; blank resolves upstream master once."
+        type: string
+        required: false
+        default: "e18c57469424764a191275868fa292da5899cb42"
+      community_publishable_key:
+        description: "Existing public Supabase sb_publishable_ key (or set repo variable RV_R6_PUBLISHABLE_KEY). Never use a secret/service-role key."
+        type: string
+        required: false
+        default: ""
+  push:
+    branches:
+      - rv219-ps1-test
+    paths:
+      - ".github/workflows/retrovault-219-community-diagnostics.yml"
+
+permissions:
+  contents: read
+  actions: read
+jobs:
+  hardware-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Verify the existing public Community key is configured
+        shell: bash
+        env:
+          RV_COMMUNITY_KEY: ${{ inputs.community_publishable_key || vars.RV_R6_PUBLISHABLE_KEY || secrets.RV_R6_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RV_COMMUNITY_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]]; then
+            echo 'Configure RV_R6_PUBLISHABLE_KEY as your existing Supabase publishable key (sb_publishable_...), not a service-role key.' >&2
+            exit 1
+          fi
+      - name: Download exact successful 2.18 source artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: RetroVault-2.18-Eclipse-game-chat-return-source
+          run-id: 50605120909
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Verify and apply cumulative 2.19 source changes
+        shell: bash
+        env:
+          RV_HISTORY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence source-review output
+          source_zip=baseline/RetroVault-Vita-2.18-Eclipse-game-chat-return.source.code.zip
+          echo "de6264fc5d87a5af1290a60563604804e892c0cec9e8127e5a1cf5488e0c424d  $source_zip" | sha256sum --check
+          grep -Fx 146d4aec42e8e1fe58d1b5478c705a5cf1df4fd2 baseline/BUILD-COMMIT.txt
+          unzip -tq "$source_zip"
+          unzip -oq "$source_zip" -d .
+          # Recover the exact previously committed patch archive with the GitHub API.
+          # The mobile editor no longer needs to carry the large Base64 payload.
+          python3 - <<'PY'
+          import base64, hashlib, json, os, re, urllib.error, urllib.parse, urllib.request
+          from pathlib import Path
+          digest = "d95079f8f7619037c8cdd9cffbbc845bdaf905328a6d65fec68d494e0322fd42"
+          repo = os.environ["GITHUB_REPOSITORY"]
+          current = os.environ["GITHUB_SHA"]
+          token = os.environ["RV_HISTORY_TOKEN"]
+          workflow = ".github/workflows/retrovault-219-ps1-test.yml"
+          api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+          def get(path, params=None):
+              url = api + "/repos/" + repo + "/" + path
+              if params:
+                  url += "?" + urllib.parse.urlencode(params)
+              headers = {"Authorization": "Bearer " + token,
+                         "Accept": "application/vnd.github+json",
+                         "User-Agent": "RetroVault-Fix3-recovery",
+                         "X-GitHub-Api-Version": "2022-11-28"}
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
+                  return json.load(r)
+          def extract(text):
+              # Only accept a complete, correctly delimited archive matching
+              # the exact SHA-256 from the reviewed full-size workflow.
+              marker = re.search(r"<<'RV219_PATCH_PAYLOAD'[^\n]*\n(.*?)^\s*RV219_PATCH_PAYLOAD\s*$",
+                                 text, re.S | re.M)
+              if not marker:
+                  return None
+              try:
+                  payload = base64.b64decode(re.sub(r"\s+", "", marker.group(1)), validate=True)
+              except (ValueError, TypeError):
+                  return None
+              return payload if hashlib.sha256(payload).hexdigest() == digest else None
+          found = None
+          visited = set()
+          # Current branch ancestry first, then default branch if different.
+          for ref in (current, None):
+              params = {"path": workflow, "per_page": 50}
+              if ref:
+                  params["sha"] = ref
+              for item in get("commits", params):
+                  sha = item["sha"]
+                  if sha in visited:
+                      continue
+                  visited.add(sha)
+                  try:
+                      obj = get("contents/" + workflow, {"ref": sha})
+                  except urllib.error.HTTPError as e:
+                      if e.code == 404:
+                          continue
+                      raise
+                  if obj.get("encoding") != "base64":
+                      continue
+                  previous = base64.b64decode(obj["content"]).decode("utf-8")
+                  found = extract(previous)
+                  if found is not None:
+                      dest = Path(os.environ["RUNNER_TEMP"]) / "rv219-patches.tar.gz"
+                      dest.write_bytes(found)
+                      print("Recovered exact patch archive from workflow commit", sha)
+                      break
+              if found is not None:
+                  break
+          if found is None:
+              raise SystemExit("No complete matching patch archive in the workflow history. Stop: supply the original full workflow as a file, not a paste.")
+          PY
+          echo "d95079f8f7619037c8cdd9cffbbc845bdaf905328a6d65fec68d494e0322fd42  $RUNNER_TEMP/rv219-patches.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/rv219-patches"
+          tar -xzf "$RUNNER_TEMP/rv219-patches.tar.gz" -C "$RUNNER_TEMP/rv219-patches"
+          cd RetroVaultVita
+          for i in {1..7}; do
+            patch="$RUNNER_TEMP/rv219-patches/RetroVault-2.19-Checkpoint-$i.patch"
+            git apply --check "$patch"
+            git apply "$patch"
+            echo "Applied checkpoint $i"
+          done
+          # Stamp the actual test version, retaining the original title and data paths.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("include/version.hpp")
+          data = p.read_text()
+          for old, new in (('RV_VERSION "2.18"', 'RV_VERSION "2.19"'),
+                           ('RV_BUILD_LABEL "2.18"', 'RV_BUILD_LABEL "2.19"'),
+                           ('RV_APP_VERSION "02.18"', 'RV_APP_VERSION "02.19"')):
+              assert data.count(old) == 1, old
+              data = data.replace(old, new)
+          assert '#define RV_TITLE_ID "RETROVLT1"' in data
+          p.write_text(data)
+          # Align the offline candidate assertion with the verified original title.
+          main = Path("src/main.cpp")
+          code = main.read_text()
+          old = 'static_assert(std::string_view(RV_TITLE_ID)=="RVOF00001","R6/R4 isolated title required");'
+          new = 'static_assert(std::string_view(RV_TITLE_ID)=="RETROVLT1","2.19 offline candidate original title required");'
+          assert code.count(old) == 1, "Unexpected title guard; inspect baseline"
+          main.write_text(code.replace(old, new))
+          PY
+          test -s assets/eclipse/hardware11.png
+          cp "$RUNNER_TEMP/rv219-patches.tar.gz" ../source-review/
+          printf '%s\n' 'Exact baseline run: 50605120909; commit 146d4aec42e8e1fe58d1b5478c705a5cf1df4fd2' > ../source-review/baseline.txt
+      - name: Fetch exact PCSX ReARMed upstream revision
+        shell: bash
+        env:
+          REQUESTED_COMMIT: ${{ inputs.pcsx_commit }}
+        run: |
+          set -euo pipefail
+          commit="${REQUESTED_COMMIT:-e18c57469424764a191275868fa292da5899cb42}"
+          if [[ -z "$commit" ]]; then
+            commit="$(git ls-remote --exit-code https://github.com/libretro/pcsx_rearmed.git refs/heads/master | awk 'NR==1 {print $1}')"
+          fi
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          core="$RUNNER_TEMP/pcsx_rearmed"
+          git init "$core"
+          git -C "$core" remote add origin https://github.com/libretro/pcsx_rearmed.git
+          git -C "$core" fetch --no-tags --depth=1 origin "$commit"
+          git -C "$core" checkout --detach FETCH_HEAD
+          test "$(git -C "$core" rev-parse HEAD)" = "$commit"
+          git -C "$core" submodule update --init --recursive
+          git -C "$core" submodule status --recursive > source-review/pcsx-submodules.txt
+          printf '%s\n' "$commit" | tee source-review/pcsx-revision.txt
+          echo "PCSX_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCSX_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Restore ARI64 dynarec with exact core-declared Vita VM allocation
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > src/ps1_vita_vm.cpp <<'CPP'
+          #include <psp2/kernel/sysmem.h>
+          #include <cstdio>
+          // Exported by the pinned PCSX ReARMed Vita core, as in its libretro
+          // contract. Do NOT allocate a guessed 32 MiB block.
+          extern "C" int _newlib_vm_size_user;
+          namespace {
+          SceUID allocateVMBlock() {
+              const int bytes = _newlib_vm_size_user;
+              SceUID block = -1;
+              int baseResult = -1;
+              // Vita VM allocations must fit the supported 16 MiB budget.
+              if (bytes > 0 && bytes <= 16 * 1024 * 1024 && (bytes % 4096) == 0) {
+                  block = sceKernelAllocMemBlockForVM("rv_ps1_dynarec", static_cast<SceSize>(bytes));
+                  if (block >= 0) {
+                      void* base = nullptr;
+                      baseResult = sceKernelGetMemBlockBase(block, &base);
+                      if (baseResult < 0 || !base) {
+                          sceKernelFreeMemBlock(block);
+                          block = baseResult < 0 ? baseResult : -1;
+                      }
+                  }
+              }
+              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix6.log", "w")) {
+                  std::fprintf(f, "Fix6 VM required bytes: %d; allocation result: 0x%08x; base result: 0x%08x\n",
+                               bytes, static_cast<unsigned>(block), static_cast<unsigned>(baseResult));
+                  std::fputs(block >= 0 ? "VM ready\n" : "VM unavailable; PS1 launch declined safely\n", f);
+                  std::fclose(f);
+              }
+              return block;
+          }
+          }
+          extern "C" int getVMBlock(void) {
+              // This process owns one block from launch until process exit.
+              static const SceUID block = allocateVMBlock();
+              return block;
+          }
+          CPP
+          python3 - <<'PY'
+          from pathlib import Path
+          def exactly(s, old, new):
+              assert s.count(old) == 1, old
+              return s.replace(old, new)
+          p = Path("CMakeLists.txt")
+          s = p.read_text()
+          s = exactly(s, 'add_executable(player_ps1 src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_ps1.cpp)',
+                         'add_executable(player_ps1 src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_ps1.cpp src/ps1_vita_vm.cpp)')
+          s = exactly(s, 'target_link_libraries(player_ps1 PRIVATE rv_catalog "${RV_PS1_ARCHIVE}" ${RV_NATIVE_LIBS})',
+                         'target_link_libraries(player_ps1 PRIVATE rv_catalog "${RV_PS1_ARCHIVE}" ${RV_NATIVE_LIBS} SceSysmem_stub)')
+          p.write_text(s)
+          p = Path("tools/build_ps1_vita.sh")
+          s = p.read_text()
+          s = exactly(s, 'platform=vita "GIT_VERSION= $commit"',
+                         'platform=vita DYNAREC=ari64 NDRC_THREAD=0 "GIT_VERSION= $commit"')
+          old = 'arm-vita-eabi-nm --defined-only -g "$archive" > "$work/symbols"'
+          s = exactly(s, old, old + r'''
+          arm-vita-eabi-nm --defined-only "$archive" > "$work/all-symbols"
+          grep -Eq ' [Tt] new_dynarec_init(\.|$)' "$work/all-symbols" || { echo "ERROR: ARI64 dynarec missing" >&2; exit 1; }
+          grep -Eq ' [Dd] _newlib_vm_size_user$' "$work/symbols" || { echo "ERROR: Vita core VM-size contract missing" >&2; exit 1; }
+          # The verified previous linker map records this exact object and data
+          # section. Extract the constant rather than trusting a guessed size.
+          arm-vita-eabi-ar p "$archive" pcsx_rearmed_libretro_vita.o > "$work/pcsx-core.o"
+          arm-vita-eabi-objcopy --dump-section .data._newlib_vm_size_user="$work/vm-size.bin" "$work/pcsx-core.o" "$work/pcsx-core-copy.o"
+          python3 -c 'from pathlib import Path; import sys,struct; raw=Path(sys.argv[1]).read_bytes(); assert len(raw)==4, "unexpected VM-size field"; n=struct.unpack("<I",raw)[0]; print("Core-declared VM bytes:", n); assert 0<n<=16*1024*1024 and n%4096==0, "core VM size outside supported budget"' "$work/vm-size.bin"
+          echo "PASS: ARI64 present, VM-size contract verified"
+          ''')
+          p.write_text(s)
+          p = Path("src/player.cpp")
+          s = p.read_text()
+          old = 'if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_memcard2") == 0)'
+          s = exactly(s, old, 'if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_drc") == 0) { v->value = "enabled"; return true; }\n            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_drc_thread") == 0) { v->value = "disabled"; return true; }\n            ' + old)
+          s = exactly(s, 'identity += "\\nps1-card0-v1";', 'identity += "\\nps1-card0-v1\\nps1-ari64-fix4";')
+          p.write_text(s)
+          PY
+      - name: Add local-only startup and PS1 stage traces
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          # The verified prior map lists warn(std::string&, const std::string&).
+          # Preserve the warning UI, but record its details locally.
+          p = Path("src/model.cpp")
+          s = p.read_text()
+          pattern = r'\bvoid\s+warn\s*\(\s*std::string\s*&\s*\w+\s*,\s*(?:const\s+std::string|std::string\s+const)\s*&\s*(\w+)\s*\)\s*\{'
+          matches = list(re.finditer(pattern, s))
+          assert len(matches) == 1, "Expected one model warning function; inspect exact source"
+          m = matches[0]
+          trace = r''' 
+              // Fix 5 local diagnostic; bounded append, no network or other data changes.
+              if (auto* log = std::fopen("ux0:/data/RetroVault/startup-read-fix5.log", "a+")) {
+                  if (std::fseek(log, 0, SEEK_END) == 0) {
+                      const long pos = std::ftell(log);
+                      if (pos >= 0 && pos < 65536)
+                          std::fprintf(log, "Fix6 catalogue/read detail: %.512s\n", MESSAGE.c_str());
+                  }
+                  std::fclose(log);
+              }
+              // These are normal catalogue outcomes, not broken files.
+              // All actual read/permission/JSON/identity errors remain warnings.
+              if (MESSAGE == "Some ROMs have ambiguous catalogue matches; keeping filenames and local metadata." ||
+                  MESSAGE == "Some ROMs are not in the offline catalogue; keeping filenames and local metadata.") return;
+          '''.replace("MESSAGE", m.group(1))
+          s = '#include <cstdio>\n' + s[:m.end()] + trace + s[m.end():]
+          p.write_text(s)
+          # Only player_ps1 links this registry. Core callbacks for all other
+          # consoles are untouched. First-frame logging is once per load.
+          p = Path("src/core_registry_ps1.cpp")
+          s = p.read_text()
+          old = '#include "core_registry.hpp"\n#ifdef RV_WITH_PS1\nnamespace rv {\n'
+          assert s.count(old) == 1
+          s = s.replace(old, old + r'''
+          namespace {
+          bool traceFirstFrame = true;
+          void tracePS1(const char* stage, const char* mode = "a") {
+              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix6.log", mode)) {
+                  std::fprintf(f, "[%llu us] %s\n", static_cast<unsigned long long>(sceKernelGetProcessTimeWide()), stage);
+                  std::fclose(f);
+              }
+          }
+          void tracedEnvironment(retro_environment_t cb) {
+              tracePS1("Fix6 ARI64: set_environment begin");
+              retro_set_environment(cb);
+              tracePS1("set_environment end");
+          }
+          void tracedInit() {
+              tracePS1("retro_init begin");
+              retro_init();
+              tracePS1("retro_init end");
+          }
+          bool tracedLoad(const retro_game_info* info) {
+              traceFirstFrame = true;
+              tracePS1("retro_load_game begin");
+              const bool ok = retro_load_game(info);
+              tracePS1(ok ? "retro_load_game success" : "retro_load_game returned false");
+              return ok;
+          }
+          void tracedAvInfo(retro_system_av_info* info) {
+              tracePS1("retro_get_system_av_info begin");
+              retro_get_system_av_info(info);
+              tracePS1("retro_get_system_av_info end");
+          }
+          void tracedRun() {
+              if (traceFirstFrame) {
+                  traceFirstFrame = false;
+                  tracePS1("first retro_run begin");
+                  retro_run();
+                  tracePS1("first retro_run end");
+              } else {
+                  retro_run();
+              }
+          }
+          } // namespace
+          ''')
+          s = '#include <cstdio>\n#include <psp2/kernel/processmgr.h>\nextern "C" int getVMBlock(void);\n' + s
+          for old, new in [
+              ('if (!isPs1(console)) return nullptr;', 'if (!isPs1(console)) return nullptr;\n    if (getVMBlock() < 0) return nullptr; // decline cleanly, before core init'),
+              ('retro_api_version, retro_set_environment,', 'retro_api_version, tracedEnvironment,'),
+              ('retro_set_input_state, retro_init, retro_deinit,', 'retro_set_input_state, tracedInit, retro_deinit,'),
+              ('retro_get_system_info, retro_get_system_av_info,', 'retro_get_system_info, tracedAvInfo,'),
+              ('retro_run, retro_reset, retro_load_game,', 'tracedRun, retro_reset, tracedLoad,'),
+          ]:
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          p.write_text(s)
+          PY
+      - name: Capture the real abort caller without suppressing the crash
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > src/ps1_abort_diag.cpp <<'CPP'
+          #include <atomic>
+          #include <cstdarg>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstring>
+          namespace {
+          constexpr const char* logPath = "ux0:/data/RetroVault/ps1-fix6-abort.log";
+          constexpr unsigned slots = 6;
+          std::atomic_flag busy = ATOMIC_FLAG_INIT;
+          std::atomic<bool> capturing{false};
+          char last[slots][121]{};
+          unsigned count = 0;
+          }
+          extern "C" void rv_ps1_diag_begin() {
+              capturing.store(false);
+              if (!busy.test_and_set()) {
+                  count = 0;
+                  std::memset(last, 0, sizeof(last));
+                  busy.clear();
+              }
+              if (auto* f = std::fopen(logPath, "w")) {
+                  std::fputs("Fix6: no intercepted abort yet\n", f);
+                  std::fclose(f);
+              }
+              capturing.store(true);
+          }
+          extern "C" void rv_ps1_diag_end() { capturing.store(false); }
+          extern "C" void rv_ps1_diag_message(const char* fmt, va_list args) {
+              if (!fmt || !capturing.load() || busy.test_and_set()) return;
+              if (capturing.load()) {
+                  char* msg = last[count++ % slots];
+                  std::vsnprintf(msg, sizeof(last[0]), fmt, args);
+                  // Keep each captured diagnostic to one short, photographable line.
+                  for (char* p = msg; *p; ++p) if (*p == '\r' || *p == '\n' || *p == '\t') *p = ' ';
+              }
+              busy.clear();
+          }
+          extern "C" [[noreturn]] void __real_abort();
+          extern "C" [[noreturn]] __attribute__((noinline, used)) void __wrap_abort() {
+              // Observe the caller without suppressing a real abort. Thumb bit cleared
+              // for comparison with the same build's ELF symbol/disassembly.
+              const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_extract_return_addr(__builtin_return_address(0))) & ~std::uintptr_t(1);
+              const auto anchor = reinterpret_cast<std::uintptr_t>(&__wrap_abort) & ~std::uintptr_t(1);
+              if (auto* f = std::fopen(logPath, "w")) {
+                  std::fputs("Fix6: explicit abort intercepted\n", f);
+                  std::fprintf(f, "caller: 0x%08lx\nanchor: 0x%08lx\n", static_cast<unsigned long>(caller), static_cast<unsigned long>(anchor));
+                  if (!busy.test_and_set()) {
+                      std::fputs("Recent core messages:\n", f);
+                      const unsigned start = count > slots ? count - slots : 0;
+                      for (unsigned i = start; i < count; ++i) std::fprintf(f, "%.120s\n", last[i % slots]);
+                      busy.clear();
+                  }
+                  std::fclose(f);
+              }
+              __real_abort();
+          }
+          CPP
+          python3 - <<'PY'
+          from pathlib import Path
+          def edit(path, pairs):
+              p = Path(path)
+              s = p.read_text()
+              for old, new in pairs:
+                  assert s.count(old) == 1, (path, old)
+                  s = s.replace(old, new)
+              p.write_text(s)
+          edit('CMakeLists.txt', [
+              ('src/core_registry_ps1.cpp src/ps1_vita_vm.cpp)', 'src/core_registry_ps1.cpp src/ps1_vita_vm.cpp src/ps1_abort_diag.cpp)'),
+              ('  add_dependencies(player_ps1 rv-ps1-core)', '  add_dependencies(player_ps1 rv-ps1-core)\n  target_compile_definitions(player_ps1 PRIVATE RV_PS1_FIX5_DIAG=1)\n  target_link_options(player_ps1 PRIVATE -Wl,--wrap=abort)'),
+          ])
+          edit('src/core_registry_ps1.cpp', [
+              ('extern "C" int getVMBlock(void);', 'extern "C" int getVMBlock(void);\nextern "C" void rv_ps1_diag_begin();\nextern "C" void rv_ps1_diag_end();'),
+              ('    tracePS1("Fix6 ARI64: set_environment begin");', '    rv_ps1_diag_begin();\n    tracePS1("Fix6 ARI64: set_environment begin");'),
+              ('    return ok;\n}', '    if (!ok) rv_ps1_diag_end();\n    return ok;\n}'),
+              ('        tracePS1("first retro_run end");', '        tracePS1("first retro_run end");\n        rv_ps1_diag_end();'),
+          ])
+          edit('src/player.cpp', [
+              ('void coreLog(enum retro_log_level level, const char* format, ...) {\n    if (!format || level < RETRO_LOG_WARN) return;', '''void coreLog(enum retro_log_level level, const char* format, ...) {
+              if (!format) return;
+          #ifdef RV_PS1_FIX5_DIAG
+              va_list traceArgs; va_start(traceArgs, format); rv_ps1_diag_message(format, traceArgs); va_end(traceArgs);
+          #endif
+              if (level < RETRO_LOG_WARN) return;'''),
+              ('namespace rv { namespace player_detail {', '#ifdef RV_PS1_FIX5_DIAG\nextern "C" void rv_ps1_diag_message(const char*, va_list);\n#endif\nnamespace rv { namespace player_detail {'),
+          ])
+          PY
+      - name: Fix PS1 online cache allowlist and test directory safeguards
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("include/native_online_io.hpp")
+          s = p.read_text()
+          old = 'inline bool consoleName(const std::string& s) {'
+          assert s.count(old) == 1
+          s = s.replace(old, old + '\n#ifdef RV_WITH_PS1\n    if (s == "ps1") return true;\n#endif')
+          # Every other ownedParts, root, traversal, link and repair rule
+          # remains byte-for-byte unchanged.
+          p.write_text(s)
+          PY
+          cat > tests/ps1_cache_allowlist_test.cpp <<'CPP'
+          #include "support/native_online_runtime.hpp"
+          #include "native_online_io.hpp"
+          int main() {
+              using namespace contract;
+              using namespace rv::online::nativeio;
+              reset();
+              std::string error;
+              const auto path = root + "/online/cache/ps1";
+          #ifdef RV_WITH_PS1
+              CHECK(!ensureDirectory(root, path, false, error));
+              CHECK(error.empty()); // absent cache is a normal lookup
+              CHECK(ensureDirectory(root, path, true, error));
+              CHECK(nodes.at(path).mode == (SCE_S_IFDIR | DirectoryMode));
+              nodes[path].mode = SCE_S_IFLNK | 0700;
+              CHECK(!ensureDirectory(root, path, true, error)); // links still refused
+          #else
+              CHECK(!ensureDirectory(root, path, true, error));
+              CHECK(!error.empty()); // feature-off build unchanged
+          #endif
+              CHECK(!ensureDirectory(root, root + "/online/cache/ps1/../nes", true, error));
+              CHECK(!ensureDirectory(root, root + "/online/cache/unknown", true, error));
+              CHECK(!ensureDirectory(root, root + "/saves", true, error));
+              CHECK(nodes.at(root + "/saves").bytes == "SAVE sentinel");
+              CHECK(nodes.at(root + "/roms").bytes == "ROM sentinel");
+              CHECK(nodes.at(root + "/covers").bytes == "COVER sentinel");
+              std::cout << "PASS PS1 cache allowlist and unchanged protected paths\n";
+          }
+          CPP
+          for flags in "" "-DRV_WITH_PS1=1"; do
+            g++ -std=c++17 -Wall -Wextra -Werror -D__vita__ $flags -Itests/support/native_online_stubs -Iinclude tests/ps1_cache_allowlist_test.cpp -o "$RUNNER_TEMP/rv-ps1-cache-test"
+            "$RUNNER_TEMP/rv-ps1-cache-test"
+          done
+      - name: Patch the four confirmed Vita ARM conditional far-branch sites
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test "$PCSX_COMMIT" = e18c57469424764a191275868fa292da5899cb42
+          cat > tools/rv_ps1_fix6_patch.py <<'PY'
+          from pathlib import Path
+          import difflib, sys
+          # Generate an exact, pinned-source patch, rather than modifying the original checkout.
+          upstream=Path(sys.argv[1])/'libpcsxcore/new_dynarec/new_dynarec.c'
+          original=upstream.read_text()
+          s=original
+          helper='''// RetroVault Vita: VM code can be outside ARM B/BL's signed 24-bit
+          // word-displacement range. Reuse the core's own cache-local trampoline.
+          // This keeps the original condition and link bit and does not clobber registers.
+          #if defined(VITA) && defined(__arm__)
+          static unsigned rv_vita_far_count;
+          #endif
+          static const void *rv_vita_cond_target(const void *f)
+          {
+          #if defined(VITA) && defined(__arm__)
+            if (!can_jump_or_call(f)) {
+              const void *nearby = get_trampoline(f);
+              if (rv_vita_far_count++ == 0)
+                SysPrintf("Fix6: far conditional branch redirected\\n");
+              return nearby;
+            }
+          #endif
+            return f;
+          }
+
+          '''
+          key='static void emit_far_jump(const void *f)\n{'
+          assert s.count(key)==1, 'Expected exactly one upstream far-jump definition'
+          s=s.replace(key,helper+key)
+          for old,new in [
+              ('emit_callne(invalidate_addr_reg[addr_hr]);','emit_callne(rv_vita_cond_target(invalidate_addr_reg[addr_hr]));'),
+              ('emit_jne(new_dyna_leave);','emit_jne(rv_vita_cond_target(new_dyna_leave));'),
+              ('emit_jge(new_dyna_leave);','emit_jge(rv_vita_cond_target(new_dyna_leave));'),
+              ('emit_jne(jump_to_new_pc);','emit_jne(rv_vita_cond_target(jump_to_new_pc));'),
+          ]:
+              assert s.count(old)==1, ('Unexpected upstream conditional branch',old)
+              s=s.replace(old,new)
+          rel='libpcsxcore/new_dynarec/new_dynarec.c'
+          patch=''.join(difflib.unified_diff(original.splitlines(keepends=True),s.splitlines(keepends=True),fromfile='a/'+rel,tofile='b/'+rel,n=3))
+          assert patch and s.count('rv_vita_cond_target(')==5
+          Path(sys.argv[2]).write_text(patch)
+          Path(sys.argv[3]).write_text(helper)
+          print('PASS: exact four Vita conditional branch targets patched; upstream untouched')
+          PY
+          python3 tools/rv_ps1_fix6_patch.py "$PCSX_SOURCE" tools/pcsx-vita-fix6.patch "$RUNNER_TEMP/rv_vita_cond_target.inc"
+          git -C "$PCSX_SOURCE" apply --check "$PWD/tools/pcsx-vita-fix6.patch"
+          test -z "$(git -C "$PCSX_SOURCE" status --porcelain --untracked-files=normal)"
+          cp tools/pcsx-vita-fix6.patch ../source-review/
+          printf '%s\n' 'PCSX ReARMed source tar contains pristine pinned checkout. Apply pcsx-vita-fix6.patch with git apply, as done in the throwaway core build. RetroVault source tar includes the same patch, generator and exact build script.' > ../source-review/PCSX-Fix6-PATCH-NOTICE.txt
+          cat > "$RUNNER_TEMP/rv_vita_branch_test.c" <<'C'
+          /* Host regression test of the actual inserted target-selection helper.
+             Numeric synthetic addresses only: no memory execution or kernel changes. */
+          #include <assert.h>
+          #include <stdint.h>
+          #include <stdio.h>
+          static uintptr_t out_address, trampoline;
+          static unsigned tramp_calls;
+          static const void *last_target;
+          static unsigned core_messages;
+          static void SysPrintf(const char *msg) { (void)msg; ++core_messages; }
+          static int can_jump_or_call(const void *p) {
+              int64_t d=(int64_t)(uintptr_t)p-(int64_t)out_address-8;
+              return d >= -33554432 && d < 33554432;
+          }
+          static void *get_trampoline(const void *p) {
+              ++tramp_calls; last_target=p; return (void *)trampoline;
+          }
+          #define VITA 1
+          #define __arm__ 1
+          #include "rv_vita_cond_target.inc"
+          #undef __arm__
+          static uint32_t encode(uint32_t condition_and_link, uintptr_t target) {
+              int64_t d=(int64_t)target-(int64_t)out_address-8;
+              assert(d >= -33554432 && d < 33554432 && !(d&3));
+              return condition_and_link|((uint32_t)(d/4)&0xffffff);
+          }
+          static uintptr_t decode(uint32_t insn) {
+              int32_t d=(int32_t)((insn&0xffffff)<<8)>>6;
+              return (uintptr_t)((int64_t)out_address+8+d);
+          }
+          int main(void) {
+              out_address=0x8a000000u; trampoline=out_address+0xffff00u;
+              uintptr_t near[]={out_address-33554432u+8u,out_address+8u,out_address+33554428u+8u};
+              uintptr_t far[]={out_address-33554436u+8u,out_address+33554432u+8u,0x81100000u};
+              uint32_t kinds[]={0x1a000000u,0xaa000000u,0x1b000000u};
+              for (unsigned i=0;i<3;i++) {
+                  assert((uintptr_t)rv_vita_cond_target((void*)near[i])==near[i]);
+                  uint32_t insn=encode(kinds[i],near[i]);
+                  assert(decode(insn)==near[i] && (insn&0xff000000)==kinds[i]);
+              }
+              assert(tramp_calls==0 && rv_vita_far_count==0 && core_messages==0);
+              for (unsigned i=0;i<3;i++) {
+                  uintptr_t target=(uintptr_t)rv_vita_cond_target((void*)far[i]);
+                  assert(target==trampoline && last_target==(void*)far[i]);
+                  uint32_t insn=encode(kinds[i],target);
+                  assert(decode(insn)==trampoline && (insn&0xff000000)==kinds[i]);
+              }
+              assert(tramp_calls==3 && rv_vita_far_count==3 && core_messages==1);
+              puts("PASS: near and far ARM branch boundaries; condition and link bit preserved");
+              return 0;
+          }
+          C
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I"$RUNNER_TEMP" "$RUNNER_TEMP/rv_vita_branch_test.c" -o "$RUNNER_TEMP/rv_vita_branch_test"
+          "$RUNNER_TEMP/rv_vita_branch_test" | tee ../evidence/ps1-vita-branch-test.log
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('tools/build_ps1_vita.sh')
+          s = p.read_text()
+          old = 'make -C "$work/core" -f Makefile.libretro platform=vita DYNAREC=ari64 NDRC_THREAD=0'
+          assert s.count(old) == 1
+          pre = r'''
+          # Apply our reviewed Vita-only source patch in the same disposable,
+          # exact pinned clone used for compiling the archive, not in input.
+          patch_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pcsx-vita-fix6.patch"
+          git -C "$work/core" apply --check "$patch_file"
+          git -C "$work/core" apply "$patch_file"
+          git -C "$work/core" diff --check
+          test "$(git -C "$work/core" diff --name-only)" = 'libpcsxcore/new_dynarec/new_dynarec.c'
+          grep -q 'Fix6: far conditional branch redirected' "$work/core/libpcsxcore/new_dynarec/new_dynarec.c"
+          '''
+          s = s.replace(old, pre + old)
+          p.write_text(s)
+          PY
+      - name: Install host and native build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config git curl bzip2 unzip gnupg ca-certificates python3-pil python3-msgpack python3-requests python3-numpy libpng-dev libjpeg-dev zlib1g-dev libcairo2-dev libfreetype6-dev
+          # The successful 2.18 build uses the LLVM 21 tools for the DS helper.
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/rv-llvm.gpg > /dev/null
+          echo "deb [signed-by=/usr/share/keyrings/rv-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/rv-llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          sudo ln -sf /usr/bin/clang-format-21 /usr/local/bin/clang-format
+          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
+      - name: Apply combined 2.19 loading, library and BIOS improvements
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > tools/apply_rv219_combined.py <<'RV219_COMBINED_PY'
+          from pathlib import Path
+          import json
+          
+          def edit(path, old, new):
+              p=Path(path); s=p.read_text()
+              n=s.count(old)
+              if n!=1: raise RuntimeError(f'{path}: needed exactly one match, got {n}: {old[:150]}')
+              p.write_text(s.replace(old,new,1))
+          
+          # 1. User-facing progress is loaded/target only. The examined/missing/failed
+          # counters remain in local diagnostics.
+          edit('src/main.cpp','+(preloadExamined>preloadedCovers?" ("+std::to_string(preloadExamined)+")":"")','')
+          
+          # 2. First console menu: warm small, build-generated thumbnails before loading
+          # covers (budget accounts for them); no multi-image decode in the first picker draw.
+          edit('src/main.cpp','if(!fastReturn){splashLabel(.56f,localHelp({','''if(!fastReturn&&eclipseNative()){
+                      splashLabel(.53f,localHelp({"Preparing console library...","Konsolenbibliothek wird vorbereitet...","Preparando biblioteca de consolas..."}));
+                      for(int i=0;i<ConsoleCount;++i)image("app0:/assets/eclipse/consolethumb"+std::to_string(i)+".png");
+                  }
+                  if(!fastReturn){splashLabel(.56f,localHelp({''')
+          edit('src/main.cpp','return p.rfind("app0:/assets/placeholders/",0)==0;','return p.rfind("app0:/assets/placeholders/",0)==0||p.rfind("app0:/assets/eclipse/consolethumb",0)==0;')
+          edit('src/eclipse_alpha_ui.inc','ecAsset("hardware"+std::to_string(i),r.x+5,r.y+4,108,66);','ecAsset("consolethumb"+std::to_string(i),r.x+5,r.y+4,108,66);')
+          # Avoid starting nonvisible automatic metadata/cover work while choosing a console.
+          edit('src/main.cpp','            pumpAutomaticCovers(now);','            if(!ecConsolePicker&&ecConsoleOverview<0)pumpAutomaticCovers(now);')
+          edit('src/main.cpp','if(coverJob||(screen!=Screen::Grid&&screen!=Screen::EclipseHome))return;','if(coverJob||(screen!=Screen::Grid&&screen!=Screen::EclipseHome)||ecConsolePicker||ecConsoleOverview>=0)return;')
+          
+          # 3. Safe import using the existing media path and atomic no-overwrite contract.
+          edit('include/media.hpp','Result importRom(const std::string& root,','''// User-supplied 512 KiB PS1 BIOS only; no downloads and no replacements.
+          constexpr uint64_t Ps1BiosBytes=512ull*1024;
+          bool ps1BiosName(const std::string& name);
+          bool ensurePs1System(const std::string& root, std::string& error);
+          Result importPs1Bios(const std::string& root, const std::string& source);
+          Result importRom(const std::string& root,''')
+          edit('src/media.cpp','Result importRom(const std::string& root,','''bool ps1BiosName(const std::string& name) {
+              const auto n=lower(name);
+              return n=="scph1001.bin"||n=="scph5500.bin"||n=="scph5501.bin"||
+                     n=="scph5502.bin"||n=="psxonpsp660.bin";
+          }
+          bool ensurePs1System(const std::string& root, std::string& error) {
+              std::string canonical;
+              return rootPath(root,canonical,error)&&inspectPath(join(canonical,"system"),true,false,error);
+          }
+          Result importPs1Bios(const std::string& root,const std::string& source) {
+              try {
+                  std::string canonical,input,error;struct stat st{};
+                  if(!filePath(source,input,st,error,Ps1BiosBytes)||uint64_t(st.st_size)!=Ps1BiosBytes)
+                      return failure("Choose a regular 512 KiB PS1 BIOS file");
+                  const auto name=lower(leaf(input));
+                  if(!ps1BiosName(name))return failure("Unsupported PS1 BIOS filename");
+                  if(!rootPath(root,canonical,error)||!ensurePs1System(root,error))return failure(error);
+                  const auto target=join(join(canonical,"system"),name);
+                  if(!inspectPath(target,false,true,error))return failure(error);
+                  struct stat existing{};
+                  if(lstat(target.c_str(),&existing)==0)return failure("BIOS already exists (not replaced)");
+                  FILE* file=fopen(input.c_str(),"rb");if(!file)return failure("Cannot open BIOS");
+                  AtomicFile output;
+                  if(!output.open(target,error)){fclose(file);return failure(error);}
+                  char buffer[8192];uint64_t total=0;size_t count;bool okay=true;
+                  while((count=fread(buffer,1,sizeof(buffer),file))!=0){
+                      total+=count;
+                      if(total>Ps1BiosBytes||fwrite(buffer,1,count,output.file)!=count){okay=false;break;}
+                  }
+                  okay=okay&&!ferror(file)&&total==Ps1BiosBytes;fclose(file);
+                  if(!okay)return failure("BIOS copy failed or changed; original retained");
+                  if(!output.commit(false,error))return failure(error);
+                  return success(target);
+              }catch(const std::bad_alloc&){return failure("Not enough memory");}
+          }
+          Result importRom(const std::string& root,''')
+          edit('src/model.cpp','    makeDirectories(join(root, "music"), warning);','''    makeDirectories(join(root, "music"), warning);
+          #ifdef RV_WITH_PS1
+              std::string biosError;
+              if(!media::ensurePs1System(root,biosError))warn(warning,"Cannot prepare PS1 BIOS directory: "+biosError);
+          #endif''')
+          edit('src/main.cpp','enum class ImportKind {Rom,Cover,Screenshot,Description};','enum class ImportKind {Rom,Cover,Screenshot,Description,Ps1Bios};')
+          edit('src/main.cpp','            if(importKind==ImportKind::Description)pickerEntries.erase','''            if(importKind==ImportKind::Ps1Bios)pickerEntries.erase(std::remove_if(pickerEntries.begin(),pickerEntries.end(),[](const media::FileEntry& e){
+                          return !e.directory&&(!media::ps1BiosName(e.name)||e.bytes!=media::Ps1BiosBytes);
+                      }),pickerEntries.end());
+                      if(importKind==ImportKind::Description)pickerEntries.erase''')
+          edit('src/main.cpp','        if(importKind==ImportKind::Rom){importResult(media::importRom','''        if(importKind==ImportKind::Ps1Bios){
+                      const auto result=media::importPs1Bios(lib.root,pendingImport);
+                      if(!result.ok){openModal(Action::Notice,tr("import_failed"),result.error,{tr("okay")});return;}
+                      restoreView(pickerReturn);notice(tr("import_done"));return;
+                  }
+                  if(importKind==ImportKind::Rom){importResult(media::importRom''')
+          edit('src/main.cpp','const char* key=importKind==ImportKind::Rom?','const char* key=importKind==ImportKind::Ps1Bios?"import_ps1_bios":importKind==ImportKind::Rom?')
+          edit('src/main.cpp','(importKind==ImportKind::Rom?tr(TAB_KEYS[int(importConsole)+1]):g?g->title:tr("media_game_missing"))','(importKind==ImportKind::Ps1Bios?lib.root+"/system":importKind==ImportKind::Rom?tr(TAB_KEYS[int(importConsole)+1]):g?g->title:tr("media_game_missing"))')
+          edit('src/main.cpp','        if(kind==ImportKind::Rom){\n            if(filter.tab','        if(kind==ImportKind::Ps1Bios){openPicker(kind);return;}\n        if(kind==ImportKind::Rom){\n            if(filter.tab')
+          edit('src/main.cpp','int filesCount() const {return filesMode==FilesMode::Actions?4:','''int filesCount() const {
+          #ifdef RV_WITH_PS1
+                  constexpr int actions=5;
+          #else
+                  constexpr int actions=4;
+          #endif
+                  return filesMode==FilesMode::Actions?actions:''')
+          edit('src/main.cpp','if(filesRow==0)openTransfers();else beginFileAction(filesRow==1?ImportKind::Rom:filesRow==2?ImportKind::Cover:ImportKind::Description);','if(filesRow==0)openTransfers();else beginFileAction(filesRow==1?ImportKind::Rom:filesRow==2?ImportKind::Cover:filesRow==3?ImportKind::Description:ImportKind::Ps1Bios);')
+          edit('src/main.cpp','const char* keys[]={"wifi_transfers","import_rom","assign_cover","import_description"};','const char* keys[]={"wifi_transfers","import_rom","assign_cover","import_description","import_ps1_bios"};')
+          for lang, label in [('en','Import PS1 BIOS'),('de','PS1-BIOS importieren'),('es','Importar BIOS de PS1')]:
+              p=Path('lang')/(lang+'.json');s=p.read_text();json.loads(s)
+              edit(str(p),'  "import_rom":',f'  "import_ps1_bios": {json.dumps(label,ensure_ascii=False)},\n  "import_rom":')
+              json.loads(p.read_text())
+          
+          # 4. Local Wi-Fi file transfer: the new BIOS kind requires the existing explicit
+          # session code, PS1 only, no game association and no replacement.
+          edit('src/transfer.cpp','const auto kind=q["kind"];','const auto kind=q["kind"];')
+          edit('src/transfer.cpp','kind=="description"?uint64_t(media::MaxCustomDescription+3):','kind=="bios"?media::Ps1BiosBytes:kind=="description"?uint64_t(media::MaxCustomDescription+3):')
+          edit('src/transfer.cpp','kind!="cover"&&kind!="screenshot"&&kind!="description"','kind!="cover"&&kind!="screenshot"&&kind!="description"&&kind!="bios"')
+          edit('src/transfer.cpp','  if(ci<0){error(s,400,"Choose a console");return;}','''  if(ci<0){error(s,400,"Choose a console");return;}
+            if(kind=="bios"&&(!isPs1(Console(ci))||!media::ps1BiosName(q["name"])||length!=media::Ps1BiosBytes||q.count("game")||q.count("replace"))){error(s,400,"Choose a supported 512 KiB PS1 BIOS; existing BIOS files are never replaced");return;}''')
+          edit('src/transfer.cpp','if(kind!="rom"&&!game)','if(kind!="rom"&&kind!="bios"&&!game)')
+          edit('src/transfer.cpp','media::Result result=kind=="rom"?','media::Result result=kind=="bios"?media::importPs1Bios(root,temporary):kind=="rom"?')
+          edit('src/transfer.cpp','respond(s,200,Json({{"games",list}}).dump','''#ifdef RV_WITH_PS1
+             constexpr bool ps1Available=true;
+          #else
+             constexpr bool ps1Available=false;
+          #endif
+             respond(s,200,Json({{"games",list},{"ps1",ps1Available}}).dump''')
+          edit('src/transfer.cpp',"const image=$('kind').value!=='rom';","const bios=$('kind').value==='bios';if(bios)$('console').value='ps1';$('console').disabled=bios;const image=!['rom','bios'].includes($('kind').value);")
+          edit('src/transfer.cpp',"games=j.games;$('form').hidden=false;","games=j.games;if(j.ps1&&!Array.from($('kind').options).some(o=>o.value==='bios')){const b=document.createElement('option');b.value='bios';b.textContent='PS1 BIOS (512 KiB)';$('kind').append(b);const c=document.createElement('option');c.value='ps1';c.textContent='ps1';$('console').append(c);}$('form').hidden=false;")
+          edit('src/transfer.cpp',"if($('kind').value!=='rom'){if(!$('game').value)","if(!['rom','bios'].includes($('kind').value)){if(!$('game').value)")
+          edit('src/transfer.cpp',"const limit=desc?16387:$('kind').value==='rom'?1073741824:33554432;","const limit=desc?16387:$('kind').value==='bios'?524288:$('kind').value==='rom'?1073741824:33554432;")
+          edit('src/transfer.cpp','No ROMs or BIOS are provided.','PS1 BIOS imports copy your own supported 512 KiB BIOS to the system folder without replacing existing files. No ROMs or BIOS are provided.')
+          # Note: PS1 ROM transfer stays explicitly disabled, since multi-track disc
+          # import isn't supported as an independent single-file upload.
+          
+          # Build-time thumbnail generation: preserve full-size console overview assets.
+          # The build calls this script after installing python3-pil.
+          p=Path('tools/generate_console_thumbnails.py');p.parent.mkdir(exist_ok=True)
+          p.write_text('''from pathlib import Path
+          from PIL import Image
+          root=Path(__file__).resolve().parents[1]/"assets/eclipse"
+          for i in range(12):
+              source=root/f"hardware{i}.png"
+              with Image.open(source) as image:
+                  thumb=image.convert("RGBA")
+                  thumb.thumbnail((108,66), Image.Resampling.LANCZOS)
+                  assert 0<thumb.width<=108 and 0<thumb.height<=66
+                  thumb.save(root/f"consolethumb{i}.png",optimize=True)
+          ''')
+          RV219_COMBINED_PY
+          /usr/bin/python3 tools/apply_rv219_combined.py
+          cat > tests/ps1_bios_import_test.cpp <<'RV219_BIOS_TEST'
+          #include "media.hpp"
+          #include <cassert>
+          #include <filesystem>
+          #include <fstream>
+          #include <iostream>
+          #include <vector>
+          #include <iterator>
+          #include <cstdlib>
+          namespace fs=std::filesystem;
+          int main(){
+              using namespace rv::media;
+              char pattern[]="/tmp/rv-bios-test-XXXXXX";
+              const char* folder=mkdtemp(pattern);assert(folder);fs::path t(folder);
+              auto write=[](const fs::path& path,size_t size,char byte){
+                  std::ofstream out(path,std::ios::binary);
+                  std::vector<char> data(size,byte);out.write(data.data(),data.size());assert(out.good());
+              };
+              const auto root=t/"data",source=t/"ScPh5502.BIN";
+              std::string err;assert(ensurePs1System(root.string(),err));assert(fs::is_directory(root/"system"));
+              write(source,Ps1BiosBytes,'A');assert(ps1BiosName("SCPH5502.BIN"));
+              assert(importPs1Bios(root.string(),source.string()).ok);
+              auto target=root/"system"/"scph5502.bin";assert(fs::file_size(target)==Ps1BiosBytes);assert(fs::is_regular_file(source));
+              write(source,Ps1BiosBytes,'B');assert(!importPs1Bios(root.string(),source.string()).ok);
+              std::ifstream original(target,std::ios::binary);assert(original.get()=='A');
+              write(t/"scph5501.bin",10,'C');assert(!importPs1Bios(root.string(),(t/"scph5501.bin").string()).ok);
+              write(t/"unknown.bin",Ps1BiosBytes,'D');assert(!importPs1Bios(root.string(),(t/"unknown.bin").string()).ok);
+              write(t/"PSXONPSP660.bin",Ps1BiosBytes,'E');assert(importPs1Bios(root.string(),(t/"PSXONPSP660.bin").string()).ok);
+              fs::create_symlink(source,t/"scph1001.bin");assert(!importPs1Bios(root.string(),(t/"scph1001.bin").string()).ok);
+              fs::create_directory(t/"unsafe");fs::create_directory(t/"outside");fs::create_directory_symlink(t/"outside",t/"unsafe"/"system");assert(!ensurePs1System((t/"unsafe").string(),err));assert(!importPs1Bios((t/"unsafe").string(),source.string()).ok);assert(fs::is_empty(t/"outside"));
+              fs::remove_all(t); std::cout<<"PS1 BIOS safe-copy, no-overwrite, invalid size/name and symlink checks PASS\n";
+          }
+          RV219_BIOS_TEST
+          /usr/bin/python3 tools/generate_console_thumbnails.py
+          test -s assets/eclipse/consolethumb11.png
+          echo "Combined 2.19: source checkpoints 1-7 + exact Fix6 + new startup/library/BIOS changes" | tee ../evidence/combined-scope.txt
+      - name: Apply exact reviewed 2.19 auto-login patch
+        working-directory: RetroVaultVita
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d <<'RV219_AUTOLOGIN_PATCH' | gzip -d > "$RUNNER_TEMP/rv219-autologin.patch"
+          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
+          RV219_AUTOLOGIN_PATCH
+          echo "955087114204c196f3e60411adef7fe761b1e34b222ed93bd10b1caec9855e8b  $RUNNER_TEMP/rv219-autologin.patch" | sha256sum --check
+          git apply --check "$RUNNER_TEMP/rv219-autologin.patch"
+          git apply "$RUNNER_TEMP/rv219-autologin.patch"
+          cp "$RUNNER_TEMP/rv219-autologin.patch" ../source-review/
+          for test in community_r6_auth community_rv219_session; do
+            g++ -DRV_R6_EXPERIMENTAL_LIVE=1 -std=c++17 -O2 -pthread -Iinclude tests/${test}_test.cpp -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done 2>&1 | tee ../evidence/autologin-tests.log
+      - name: Apply exact PS1 File Manager and phone transfer patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          base64 -d <<'RV219_FILEMANAGER_PATCH' | gzip -dc > "$RUNNER_TEMP/rv219-filemanager.patch"
+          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
+          Sgd3VfHsjWgtjJoy1x5SIznz/i+uue7pqOAAAA==
+          RV219_FILEMANAGER_PATCH
+          echo "fb23e66a1165e8ca3ed1de34ab3c47086428b76c9b775612c0782818cd5ddf0c  $RUNNER_TEMP/rv219-filemanager.patch" | sha256sum --check
+          git apply --check "$RUNNER_TEMP/rv219-filemanager.patch"
+          git apply "$RUNNER_TEMP/rv219-filemanager.patch"
+          cp "$RUNNER_TEMP/rv219-filemanager.patch" ../source-review/
+          g++ -DRV_WITH_PS1=1 -std=c++17 -O2 -ffunction-sections -fdata-sections -Iinclude src/media.cpp src/media_work.cpp src/transfer.cpp src/model.cpp tests/ps1_import_test.cpp -Wl,--gc-sections -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/rv-ps1-import"
+          "$RUNNER_TEMP/rv-ps1-import" 2>&1 | tee ../evidence/ps1-import-tests.log
+          python3 -c 'from pathlib import Path; s=Path("src/transfer.cpp").read_text(); Path("phone-transfer-test.js").write_text(s.split("<script>",1)[1].split("</script>",1)[0])'
+          node --check phone-transfer-test.js
+          rm phone-transfer-test.js
+      - name: Apply safe Vita Community connection diagnostics
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          base64 -d <<'RV219_DIAG_PATCH' | gzip -dc > "$RUNNER_TEMP/rv219-community-diagnostics.patch"
+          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
+          RV219_DIAG_PATCH
+          echo "91c5466ff179062e712bce0d2c5c7205bf487df62cfff9c8d714c27bc53953f3  $RUNNER_TEMP/rv219-community-diagnostics.patch" | sha256sum --check
+          git apply --check "$RUNNER_TEMP/rv219-community-diagnostics.patch"
+          git apply "$RUNNER_TEMP/rv219-community-diagnostics.patch"
+          cp "$RUNNER_TEMP/rv219-community-diagnostics.patch" ../source-review/
+          for test in community_connection_diag community_r6_auth community_rv219_session; do
+            g++ -DRV_R6_EXPERIMENTAL_LIVE=1 -std=c++17 -O2 -pthread -Iinclude tests/${test}_test.cpp -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done 2>&1 | tee ../evidence/community-diagnostic-tests.log
+      - name: Preserve exact pre-build source and patches
+        run: |
+          set -euo pipefail
+          tar -czf source-review/RetroVault-2.19-source.tar.gz RetroVaultVita
+          tar --exclude=.git -czf source-review/PCSX-ReARMed-source.tar.gz -C "$(dirname "$PCSX_SOURCE")" "$(basename "$PCSX_SOURCE")"
+          (cd source-review && sha256sum *.tar.gz pcsx-vita-fix6.patch > SHA256SUMS.txt)
+      - name: Verify PS1 media, disc protocol, UI layout and legacy player behavior
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          for flags in "" "-DRV_WITH_PS1=1"; do
+            for test in ps1_media ps1_disk library_layout player_helpers player_display a8_progress; do
+              g++ -std=c++17 -O2 $flags -Iinclude tests/${test}_test.cpp -lz -o "$RUNNER_TEMP/$test"
+              "$RUNNER_TEMP/$test"
+            done
+          done 2>&1 | tee ../evidence/portable-tests.log
+          g++ -DRV_WITH_PS1=1 -std=c++17 -O2 -ffunction-sections -fdata-sections -Iinclude src/media.cpp tests/ps1_bios_import_test.cpp -Wl,--gc-sections -lpng -ljpeg -lz -pthread -o "$RUNNER_TEMP/rv-ps1-bios-import"
+          "$RUNNER_TEMP/rv-ps1-bios-import" | tee ../evidence/ps1-bios-import-tests.log
+          g++ -std=c++17 -O2 -Iinclude tests/eclipse_clock_layout_test.cpp -o "$RUNNER_TEMP/rv-clock-layout"
+          "$RUNNER_TEMP/rv-clock-layout" | tee ../evidence/clock-layout-tests.log
+          g++ -DRV_R6_EXPERIMENTAL_LIVE=1 -std=c++17 -O2 -pthread -Iinclude tests/community_presence_test.cpp -o "$RUNNER_TEMP/rv-presence-fixture"
+          "$RUNNER_TEMP/rv-presence-fixture" | tee ../evidence/presence-fixture-tests.log
+      - name: Install the proven VitaSDK channel and libraries
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
+          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
+      - name: Install native Vita dependencies
+        run: |
+          set -euo pipefail
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
+          vdpm status | tee evidence/sdk-status.txt
+          vdpm pacman -- -Q > evidence/sdk-packages.txt
+      - name: Install pinned DS compiler and cargo-vita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
+          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
+      - name: Rebuild the DS helper to retain all 11 existing consoles
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          rustc +nightly-2025-09-28 --edition=2021 --test third_party/dsvita/src/retro_launch.rs -o "$RUNNER_TEMP/rv-ds-handoff-test"
+          "$RUNNER_TEMP/rv-ds-handoff-test" | tee ../evidence/game-return-ds-tests.log
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          test -s build-ds/player_nds.self
+      - name: Compile isolated PS1 player and original-title 2.19 VPK
+        working-directory: RetroVaultVita
+        env:
+          RV_COMMUNITY_KEY: ${{ inputs.community_publishable_key || vars.RV_R6_PUBLISHABLE_KEY || secrets.RV_R6_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          # Existing public project key only; no service-role key or schema changes.
+          cmake -S . -B build-ps1 -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_CLOSED_COMMUNITY_TEST=ON -DRV_CLOSED_DURABLE_FIXTURE_TEST=OFF \
+            -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_PUBLIC_COMPATIBILITY_CANDIDATE=ON \
+            -DRV_R6_PUBLISHABLE_KEY="$RV_COMMUNITY_KEY" \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" \
+            -DRV_WITH_PS1=ON -DRV_PCSX_REARMED_SOURCE="$PCSX_SOURCE" \
+            -DRV_PCSX_REARMED_COMMIT="$PCSX_COMMIT" 2>&1 | tee ../evidence/native-configure.log
+          cmake --build build-ps1 --parallel 2 2>&1 | tee ../evidence/native-build.log
+      - name: Verify package identity, all helpers, PS1 source notice and assets
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 tools/verify_release.py build-ps1/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys, zipfile, os
+          sys.path.insert(0, "tools")
+          from verify_release import validate_self, sfo
+          with zipfile.ZipFile("build-ps1/RetroVault.vpk") as v:
+              assert v.testzip() is None
+              validate_self(v, "player_ps1.self")
+              assert v.read("docs/ps1-licenses/COPYING") == (Path(os.environ["PCSX_SOURCE"]) / "COPYING").read_bytes()
+              assert v.read("assets/eclipse/hardware11.png") == Path("assets/eclipse/hardware11.png").read_bytes()
+              for i in range(12):
+                  name=f"assets/eclipse/consolethumb{i}.png"
+                  assert v.read(name)==Path(name).read_bytes()
+              meta = sfo(v.read("sce_sys/param.sfo"))
+              assert meta["TITLE_ID"] == "RETROVLT1" and meta["APP_VER"] == "02.19" and meta["TITLE"] == "RetroVault"
+              assert all(Path(n).suffix.lower() not in {".pbp", ".m3u"} for n in v.namelist())
+          print("PASS: verified PS1 SELF, exact core notice, console overview, original title, version 2.19")
+          PY
+          cp build-ps1/RetroVault.vpk ../output/RetroVault.vpk
+          (cd ../output && sha256sum RetroVault.vpk > SHA256SUMS.txt)
+          "$VITASDK/bin/arm-vita-eabi-nm" -C build-ps1/player_ps1 > ../evidence/player_ps1-symbols.txt
+          cp build-ps1/player_ps1.map ../evidence/player_ps1.map
+          cp build-ps1/player_ps1 ../evidence/player_ps1.elf
+          "$VITASDK/bin/arm-vita-eabi-readelf" -lW build-ps1/player_ps1 > ../evidence/player_ps1-segments.txt
+          "$VITASDK/bin/arm-vita-eabi-nm" --defined-only build-ps1/libpcsx_rearmed_vita.a > ../evidence/ps1-core-all-symbols.txt
+          grep -Eq ' [Tt] new_dynarec_init(\.|$)' ../evidence/ps1-core-all-symbols.txt
+          grep -Eq ' [Dd] _newlib_vm_size_user$' ../evidence/ps1-core-all-symbols.txt
+          grep -Eq ' [Tt] getVMBlock$' ../evidence/player_ps1-symbols.txt
+          grep -Eq ' [Tt] __wrap_abort$' ../evidence/player_ps1-symbols.txt
+          # Verify the patched code survived native compilation and linkage.
+          strings build-ps1/player_ps1 > "$RUNNER_TEMP/rv-ps1-strings"
+          grep -F 'Fix6: far conditional branch redirected' "$RUNNER_TEMP/rv-ps1-strings"
+          grep -F 'genjmp: out of range' "$RUNNER_TEMP/rv-ps1-strings"
+          # Confirm real callsites were redirected, and preserve the matching addresses.
+          "$VITASDK/bin/arm-vita-eabi-objdump" -d build-ps1/player_ps1 > "$RUNNER_TEMP/rv-ps1.disasm"
+          python3 - "$RUNNER_TEMP/rv-ps1.disasm" <<'PY' | tee ../evidence/ps1-abort-callsites.txt
+          import re, sys
+          func = ''
+          matches = []
+          with open(sys.argv[1]) as f:
+              for line in f:
+                  m = re.match(r'^\s*[0-9a-f]+ <(.*)>:', line)
+                  if m: func = m.group(1)
+                  if re.search(r'\b(?:blx?|b(?:\.w)?)\s+.*<[^>]*__wrap_abort[^>]*>', line):
+                      matches.append(func + ' : ' + line.strip())
+          print('\n'.join(matches))
+          assert matches, 'No redirected abort callsites found'
+          PY
+          "$VITASDK/bin/arm-vita-eabi-objdump" -s -j .data._newlib_vm_size_user build-ps1/libpcsx_rearmed_vita.a > ../evidence/ps1-vm-size-section.txt
+          wc -c ../output/RetroVault.vpk | tee ../output/VPK-SIZE.txt
+          printf '%s\n' '2.19 combined candidate: retains the Fix6 PS1 patch and combined improvements; includes background refresh-token restoration, local session logout and server-authorized Community access. No backend changes. Native build and real Vita tests still required. Test login, restart, offline startup, logout, suspended accounts, phone BIOS and ISO / CUE+BIN / CHD / M3U imports, disc switching and PS1 regression.' > ../output/TEST-STATUS.txt
+      - name: Upload VPK candidate (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-2.19-Community-Diagnostic-candidate
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload corresponding code and exact upstream revision
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-2.19-Community-Diagnostic-source
+          path: source-review/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload logs even if the build fails
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-2.19-Community-Diagnostic-build-evidence
+          path: |
+            evidence/
+            RetroVaultVita/build-logs/
+          retention-days: 7
+          if-no-files-found: warn

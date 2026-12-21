@@ -1,4 +1,4 @@
-name: RetroVault 2.19 - Community session open fix VPK
+name: RetroVault 2.19 - Community session flags test VPK
 on:
   workflow_dispatch:
     inputs:
@@ -53,6 +53,18 @@ jobs:
           echo 'LS0tIGEvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKKysrIGIvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKQEAgLTksNiArOSw3IEBACiAjaW5jbHVkZSA8dW5pc3RkLmg+CiAjaWZkZWYgX192aXRhX18KICNpbmNsdWRlIDxwc3AyL2lvL2ZjbnRsLmg+CisjaW5jbHVkZSA8cHNwMi9pby9zdGF0Lmg+CiAjZW5kaWYKIG5hbWVzcGFjZSBydjo6Y29tbXVuaXR5OjpyNiB7CiAvLyBBIHNpbmdsZSBzYXZlZCBzZXNzaW9uIGlzIGJvdW5kIHRvIHRoZSBsb2NhbCBwcm9maWxlIGFuZCBTdXBhYmFzZSB1c2VyLgpAQCAtNTQsMTMgKzU1LDQxIEBACiAgICAgc3RydWN0IEd1YXJke3N0ZDo6c3RyaW5nJiBzO35HdWFyZCgpe2JldGE6OmNsZWFyU2VjcmV0KHMpO319IGd1YXJke3Jhd307CiAgICAgY29uc3QgYXV0byB0ZW1wPXBhdGgrIi50bXAiLG9sZD1wYXRoKyIub2xkIjsKICAgICAvLyBOZXZlciBmb2xsb3cgYSBwcmUtZXhpc3RpbmcgdGVtcCBmaWxlLCBhbmQgbmV2ZXIgd3JpdGUgdGhlIHBhc3N3b3JkLgorI2lmZGVmIF9fdml0YV9fCisgICAgLy8gTmF0aXZlIGZpbGVzeXN0ZW0gY2FsbHMgYXZvaWQgbWl4aW5nIGxpYmMgZXJybm8gd2l0aCBWaXRhIGVycm9yIGNvZGVzLgorICAgIHN0YXRpYyB0aHJlYWRfbG9jYWwgY2hhciBkZXRhaWxbNjRdOworICAgIGF1dG8gbmF0aXZlRmFpbD1bJl0oY29uc3QgY2hhciogc3RhZ2UsaW50IHJjKXsKKyAgICAgICAgc3RkOjpzbnByaW50ZihkZXRhaWwsc2l6ZW9mKGRldGFpbCksIiVzIDB4JTA4WCIsc3RhZ2Usc3RhdGljX2Nhc3Q8dW5zaWduZWQ+KHJjKSk7CisgICAgICAgIHJldHVybiBmYWlsKGRldGFpbCk7CisgICAgfTsKKyAgICBjb25zdGV4cHIgdW5zaWduZWQgbm9FbnRyeT0weDgwMDEwMDAydTsKKyAgICBjb25zdGV4cHIgdW5zaWduZWQgaW52YWxpZEFyZ3VtZW50PTB4ODAwMTAwMTZ1OworICAgIGNvbnN0IGF1dG8gc2xhc2g9cGF0aC5maW5kX2xhc3Rfb2YoJy8nKTsKKyAgICBpZihzbGFzaD09c3RkOjpzdHJpbmc6Om5wb3MpcmV0dXJuIGZhaWwoIlBBUkVOVCBQQVRIIik7CisgICAgU2NlSW9TdGF0IHN0e307CisgICAgaW50IHJjPXNjZUlvR2V0c3RhdChwYXRoLnN1YnN0cigwLHNsYXNoKS5jX3N0cigpLCZzdCk7CisgICAgaWYocmM8MClyZXR1cm4gbmF0aXZlRmFpbCgiUEFSRU5UIixyYyk7CisgICAgaWYoIVNDRV9TX0lTRElSKHN0LnN0X21vZGUpKXJldHVybiBmYWlsKCJQQVJFTlQgTk9UIERJUkVDVE9SWSIpOworICAgIHJjPXNjZUlvR2V0c3RhdCh0ZW1wLmNfc3RyKCksJnN0KTsKKyAgICBpZihyYz49MCl7CisgICAgICAgIGlmKCFTQ0VfU19JU1JFRyhzdC5zdF9tb2RlKSlyZXR1cm4gZmFpbCgiVEVNUCBOT1QgUkVHVUxBUiIpOworICAgICAgICByYz1zY2VJb1JlbW92ZSh0ZW1wLmNfc3RyKCkpOworICAgICAgICBpZihyYzwwKXJldHVybiBuYXRpdmVGYWlsKCJURU1QIFJFTU9WRSIscmMpOworICAgIH1lbHNlIGlmKHN0YXRpY19jYXN0PHVuc2lnbmVkPihyYykhPW5vRW50cnkpcmV0dXJuIG5hdGl2ZUZhaWwoIlRFTVAgU1RBVCIscmMpOworICAgIGludCBmZD1zY2VJb09wZW4odGVtcC5jX3N0cigpLFNDRV9PX1dST05MWXxTQ0VfT19DUkVBVHxTQ0VfT19FWENMLDA2MDApOworICAgIC8vIFJldHJ5IGFuIGludmFsaWQtYXJndW1lbnQgcmVzdWx0IHdpdGggbW9kZSB6ZXJvIChWaXRhIEZBVCBkcml2ZXJzCisgICAgLy8gbWF5IGlnbm9yZSBVbml4IHBlcm1pc3Npb24gYml0cykuIFJldGFpbiBleGNsdXNpdmUgY3JlYXRpb24uCisgICAgaWYoc3RhdGljX2Nhc3Q8dW5zaWduZWQ+KGZkKT09aW52YWxpZEFyZ3VtZW50KXsKKyAgICAgICAgcmM9c2NlSW9HZXRzdGF0KHRlbXAuY19zdHIoKSwmc3QpOworICAgICAgICBpZihzdGF0aWNfY2FzdDx1bnNpZ25lZD4ocmMpIT1ub0VudHJ5KXJldHVybiBuYXRpdmVGYWlsKCJURU1QIFJFQ0hFQ0siLHJjKTsKKyAgICAgICAgZmQ9c2NlSW9PcGVuKHRlbXAuY19zdHIoKSxTQ0VfT19XUk9OTFl8U0NFX09fQ1JFQVR8U0NFX09fRVhDTCwwKTsKKyAgICB9CisgICAgaWYoZmQ8MClyZXR1cm4gbmF0aXZlRmFpbCgiT1BFTiIsZmQpOworI2Vsc2UKICAgICAodm9pZClzdGQ6OnJlbW92ZSh0ZW1wLmNfc3RyKCkpOwotI2lmZGVmIF9fdml0YV9fCi0gICAgY29uc3QgaW50IGZkPXNjZUlvT3Blbih0ZW1wLmNfc3RyKCksU0NFX09fV1JPTkxZfFNDRV9PX0NSRUFUfFNDRV9PX0VYQ0wsMDYwMCk7Ci0jZWxzZQogICAgIGNvbnN0IGludCBmZD06Om9wZW4odGVtcC5jX3N0cigpLE9fV1JPTkxZfE9fQ1JFQVR8T19FWENMLDA2MDApOworICAgIGlmKGZkPDApcmV0dXJuIGZhaWwoIk9QRU4iKTsKICNlbmRpZgotICAgIGlmKGZkPDApcmV0dXJuIGZhaWwoIk9QRU4iKTsKICAgICBzaXplX3QgcG9zPTA7d2hpbGUocG9zPHJhdy5zaXplKCkpewogI2lmZGVmIF9fdml0YV9fCiAgICAgICAgIGludCBuPXNjZUlvV3JpdGUoZmQscmF3LmRhdGEoKStwb3MscmF3LnNpemUoKS1wb3MpOwo=' | base64 -d > /tmp/rv-session-open.patch
           git apply --check /tmp/rv-session-open.patch
           git apply /tmp/rv-session-open.patch
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p = Path("include/community_rv219_session.hpp")
+          s = p.read_text()
+          # Test whether Vita rejects exclusive creation.
+          # Keep the existing regular-file and absence checks.
+          old = 'SCE_O_WRONLY|SCE_O_CREAT|SCE_O_EXCL'
+          assert s.count(old) == 2, "Unexpected native open calls"
+          s = s.replace(old, 'SCE_O_WRONLY|SCE_O_CREAT')
+          s = s.replace('Retain exclusive creation.', 'Use Vita-compatible creation after absence check.')
+          p.write_text(s)
+          PYCODE
           grep -F 'RV_TITLE_ID "RETROVLT1"' include/version.hpp
           grep -F 'RV_VERSION "2.19"' include/version.hpp
       - name: Fetch pinned PS1 core
@@ -121,6 +133,6 @@ jobs:
       - name: Upload VPK (test only)
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.19-Session-Open-Fix-VPK
+          name: RetroVault-2.19-Session-Flags-Test-VPK
           path: output/
           if-no-files-found: error

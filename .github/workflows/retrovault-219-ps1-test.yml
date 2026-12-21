@@ -1,751 +1,123 @@
-# RetroVault 2.19 hardware-test build. This does not publish a release or change the backend.
-# Based on the exact successful 2.18 source artifact from run 50605120909.
-# The seven source patches are embedded below; they are applied in order and checked.
-name: RetroVault 2.19 - PS1 hardware candidate Fix 6 - PS1 far-branch correction
+name: RetroVault 2.19 - Community session diagnostic VPK
 on:
   workflow_dispatch:
     inputs:
-      pcsx_commit:
-        description: "Optional full PCSX ReARMed commit SHA; blank resolves upstream master once."
-        type: string
+      source_run_id:
+        description: "Optional run ID containing RetroVault-2.19-Community-Diagnostic-source; blank searches artifacts"
         required: false
-        default: "e18c57469424764a191275868fa292da5899cb42"
-  push:
-    branches:
-      - rv219-ps1-test
-    paths:
-      - ".github/workflows/retrovault-219-ps1-test.yml"
-
+        type: string
+      publishable_key:
+        description: "Optional Supabase sb_publishable_ key (not service role); blank uses repository configuration"
+        required: false
+        type: string
 permissions:
   contents: read
   actions: read
 jobs:
-  hardware-candidate:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - name: Download exact successful 2.18 source artifact
-        uses: actions/download-artifact@v5
-        with:
-          name: RetroVault-2.18-Eclipse-game-chat-return-source
-          run-id: 50605120909
-          github-token: ${{ github.token }}
-          path: baseline
-      - name: Verify and apply cumulative 2.19 source changes
-        shell: bash
+      - name: Locate exact diagnostic source artifact
         env:
-          RV_HISTORY_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
         run: |
           set -euo pipefail
-          mkdir -p evidence source-review output
-          source_zip=baseline/RetroVault-Vita-2.18-Eclipse-game-chat-return.source.code.zip
-          echo "de6264fc5d87a5af1290a60563604804e892c0cec9e8127e5a1cf5488e0c424d  $source_zip" | sha256sum --check
-          grep -Fx 146d4aec42e8e1fe58d1b5478c705a5cf1df4fd2 baseline/BUILD-COMMIT.txt
-          unzip -tq "$source_zip"
-          unzip -oq "$source_zip" -d .
-          # Recover the exact previously committed patch archive with the GitHub API.
-          # The mobile editor no longer needs to carry the large Base64 payload.
-          python3 - <<'PY'
-          import base64, hashlib, json, os, re, urllib.error, urllib.parse, urllib.request
-          from pathlib import Path
-          digest = "d95079f8f7619037c8cdd9cffbbc845bdaf905328a6d65fec68d494e0322fd42"
-          repo = os.environ["GITHUB_REPOSITORY"]
-          current = os.environ["GITHUB_SHA"]
-          token = os.environ["RV_HISTORY_TOKEN"]
-          workflow = ".github/workflows/retrovault-219-ps1-test.yml"
-          api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-          def get(path, params=None):
-              url = api + "/repos/" + repo + "/" + path
-              if params:
-                  url += "?" + urllib.parse.urlencode(params)
-              headers = {"Authorization": "Bearer " + token,
-                         "Accept": "application/vnd.github+json",
-                         "User-Agent": "RetroVault-Fix3-recovery",
-                         "X-GitHub-Api-Version": "2022-11-28"}
-              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
-                  return json.load(r)
-          def extract(text):
-              # Only accept a complete, correctly delimited archive matching
-              # the exact SHA-256 from the reviewed full-size workflow.
-              marker = re.search(r"<<'RV219_PATCH_PAYLOAD'[^\n]*\n(.*?)^\s*RV219_PATCH_PAYLOAD\s*$",
-                                 text, re.S | re.M)
-              if not marker:
-                  return None
-              try:
-                  payload = base64.b64decode(re.sub(r"\s+", "", marker.group(1)), validate=True)
-              except (ValueError, TypeError):
-                  return None
-              return payload if hashlib.sha256(payload).hexdigest() == digest else None
-          found = None
-          visited = set()
-          # Current branch ancestry first, then default branch if different.
-          for ref in (current, None):
-              params = {"path": workflow, "per_page": 50}
-              if ref:
-                  params["sha"] = ref
-              for item in get("commits", params):
-                  sha = item["sha"]
-                  if sha in visited:
-                      continue
-                  visited.add(sha)
-                  try:
-                      obj = get("contents/" + workflow, {"ref": sha})
-                  except urllib.error.HTTPError as e:
-                      if e.code == 404:
-                          continue
-                      raise
-                  if obj.get("encoding") != "base64":
-                      continue
-                  previous = base64.b64decode(obj["content"]).decode("utf-8")
-                  found = extract(previous)
-                  if found is not None:
-                      dest = Path(os.environ["RUNNER_TEMP"]) / "rv219-patches.tar.gz"
-                      dest.write_bytes(found)
-                      print("Recovered exact patch archive from workflow commit", sha)
-                      break
-              if found is not None:
-                  break
-          if found is None:
-              raise SystemExit("No complete matching patch archive in the workflow history. Stop: supply the original full workflow as a file, not a paste.")
-          PY
-          echo "d95079f8f7619037c8cdd9cffbbc845bdaf905328a6d65fec68d494e0322fd42  $RUNNER_TEMP/rv219-patches.tar.gz" | sha256sum --check
-          mkdir "$RUNNER_TEMP/rv219-patches"
-          tar -xzf "$RUNNER_TEMP/rv219-patches.tar.gz" -C "$RUNNER_TEMP/rv219-patches"
-          cd RetroVaultVita
-          for i in {1..7}; do
-            patch="$RUNNER_TEMP/rv219-patches/RetroVault-2.19-Checkpoint-$i.patch"
-            git apply --check "$patch"
-            git apply "$patch"
-            echo "Applied checkpoint $i"
-          done
-          # Stamp the actual test version, retaining the original title and data paths.
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("include/version.hpp")
-          data = p.read_text()
-          for old, new in (('RV_VERSION "2.18"', 'RV_VERSION "2.19"'),
-                           ('RV_BUILD_LABEL "2.18"', 'RV_BUILD_LABEL "2.19"'),
-                           ('RV_APP_VERSION "02.18"', 'RV_APP_VERSION "02.19"')):
-              assert data.count(old) == 1, old
-              data = data.replace(old, new)
-          assert '#define RV_TITLE_ID "RETROVLT1"' in data
-          p.write_text(data)
-          # Align the offline candidate assertion with the verified original title.
-          main = Path("src/main.cpp")
-          code = main.read_text()
-          old = 'static_assert(std::string_view(RV_TITLE_ID)=="RVOF00001","R6/R4 isolated title required");'
-          new = 'static_assert(std::string_view(RV_TITLE_ID)=="RETROVLT1","2.19 offline candidate original title required");'
-          assert code.count(old) == 1, "Unexpected title guard; inspect baseline"
-          main.write_text(code.replace(old, new))
-          PY
-          test -s assets/eclipse/hardware11.png
-          cp "$RUNNER_TEMP/rv219-patches.tar.gz" ../source-review/
-          printf '%s\n' 'Exact baseline run: 50605120909; commit 146d4aec42e8e1fe58d1b5478c705a5cf1df4fd2' > ../source-review/baseline.txt
-      - name: Fetch exact PCSX ReARMed upstream revision
-        shell: bash
-        env:
-          REQUESTED_COMMIT: ${{ inputs.pcsx_commit }}
-        run: |
-          set -euo pipefail
-          commit="${REQUESTED_COMMIT:-e18c57469424764a191275868fa292da5899cb42}"
-          if [[ -z "$commit" ]]; then
-            commit="$(git ls-remote --exit-code https://github.com/libretro/pcsx_rearmed.git refs/heads/master | awk 'NR==1 {print $1}')"
+          if [[ -n "$SOURCE_RUN" ]]; then
+            [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+            endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100"
+          else
+            endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100&name=RetroVault-2.19-Community-Diagnostic-source"
           fi
-          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          gh api --paginate "$endpoint" --jq '.artifacts[] | select(.expired == false and .name == "RetroVault-2.19-Community-Diagnostic-source") | .id' > /tmp/rv-artifacts
+          mkdir -p baseline
+          found=0
+          while read -r id; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > /tmp/rv-source.zip
+            unzip -oq /tmp/rv-source.zip -d baseline
+            if echo 'c5e68407d725835efe178ced329f4486e2729c13837fbcacfdd56a1c65842cfc  baseline/RetroVault-2.19-source.tar.gz' | sha256sum -c; then
+              found=1; break
+            fi
+            rm -rf baseline; mkdir baseline
+          done < /tmp/rv-artifacts
+          test "$found" = 1 || { echo 'Exact diagnostic source artifact not found or expired'; exit 1; }
+          tar -xzf baseline/RetroVault-2.19-source.tar.gz
+      - name: Apply verified session diagnostic patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'ZGlmZiAtLWdpdCBhL2luY2x1ZGUvY29tbXVuaXR5X3J2MjE5X3Nlc3Npb24uaHBwIGIvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKaW5kZXggYTE4Y2E2Yy4uYmY2YTE3ZSAxMDA2NDQKLS0tIGEvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKKysrIGIvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKQEAgLTQyLDggKzQyLDEzIEBAIGlubGluZSBib29sIGVyYXNlX3Nlc3Npb24oY29uc3Qgc3RkOjpzdHJpbmcmIHBhdGgpewogICAgIGNvbnN0IGJvb2wgYz1zdGQ6OnJlbW92ZSgocGF0aCsiLm9sZCIpLmNfc3RyKCkpPT0wfHxlcnJubz09RU5PRU5UOwogICAgIHJldHVybiBhJiZiJiZjOwogfQotaW5saW5lIGJvb2wgc2F2ZV9zZXNzaW9uKGNvbnN0IHN0ZDo6c3RyaW5nJiBwYXRoLGNvbnN0IFNhdmVkU2Vzc2lvbiYgcyl7Ci0gICAgaWYoIXMudmFsaWQoKSlyZXR1cm4gZmFsc2U7CitpbmxpbmUgYm9vbCBzYXZlX3Nlc3Npb24oY29uc3Qgc3RkOjpzdHJpbmcmIHBhdGgsY29uc3QgU2F2ZWRTZXNzaW9uJiBzLGNvbnN0IGNoYXIqKiBlcnJvcj1udWxscHRyKXsKKyAgICBhdXRvIGZhaWw9WyZdKGNvbnN0IGNoYXIqIGNvZGUpe2lmKGVycm9yKSplcnJvcj1jb2RlO3JldHVybiBmYWxzZTt9OworICAgIGlmKGVycm9yKSplcnJvcj0iT0siOworICAgIGlmKHMucHJvZmlsZS5zaXplKCkhPTMyfHwhc3RkOjphbGxfb2Yocy5wcm9maWxlLmJlZ2luKCkscy5wcm9maWxlLmVuZCgpLFtdKGNoYXIgYyl7cmV0dXJuIChjPj0nMCcmJmM8PSc5Jyl8fChjPj0nYScmJmM8PSdmJyk7fSkpcmV0dXJuIGZhaWwoIlBST0ZJTEUiKTsKKyAgICBpZihlbWFpbEZvcihzLm5pY2tuYW1lKS5lbXB0eSgpKXJldHVybiBmYWlsKCJOSUNLTkFNRSIpOworICAgIGlmKCFpZChzLnVzZXIpKXJldHVybiBmYWlsKCJVU0VSIElEIik7CisgICAgaWYoIWJldGE6OnNhZmVUb2tlbihzLnJlZnJlc2gpKXJldHVybiBmYWlsKCJUT0tFTiBGT1JNQVQiKTsKICAgICBhdXRvIGo9SnNvbnt7InByb2ZpbGUiLHMucHJvZmlsZX0seyJuaWNrbmFtZSIscy5uaWNrbmFtZX0seyJ1c2VyIixzLnVzZXJ9LHsicmVmcmVzaF90b2tlbiIscy5yZWZyZXNofX07CiAgICAgYXV0byByYXc9ai5kdW1wKCk7YmV0YTo6Y2xlYXJTZWNyZXQoalsicmVmcmVzaF90b2tlbiJdLmdldF9yZWY8c3RkOjpzdHJpbmcmPigpKTsKICAgICBzdHJ1Y3QgR3VhcmR7c3RkOjpzdHJpbmcmIHM7fkd1YXJkKCl7YmV0YTo6Y2xlYXJTZWNyZXQocyk7fX0gZ3VhcmR7cmF3fTsKQEAgLTU1LDcgKzYwLDcgQEAgaW5saW5lIGJvb2wgc2F2ZV9zZXNzaW9uKGNvbnN0IHN0ZDo6c3RyaW5nJiBwYXRoLGNvbnN0IFNhdmVkU2Vzc2lvbiYgcyl7CiAjZWxzZQogICAgIGNvbnN0IGludCBmZD06Om9wZW4odGVtcC5jX3N0cigpLE9fV1JPTkxZfE9fQ1JFQVR8T19FWENMLDA2MDApOwogI2VuZGlmCi0gICAgaWYoZmQ8MClyZXR1cm4gZmFsc2U7CisgICAgaWYoZmQ8MClyZXR1cm4gZmFpbCgiT1BFTiIpOwogICAgIHNpemVfdCBwb3M9MDt3aGlsZShwb3M8cmF3LnNpemUoKSl7CiAjaWZkZWYgX192aXRhX18KICAgICAgICAgaW50IG49c2NlSW9Xcml0ZShmZCxyYXcuZGF0YSgpK3BvcyxyYXcuc2l6ZSgpLXBvcyk7CkBAIC02NiwxNyArNzEsMTkgQEAgaW5saW5lIGJvb2wgc2F2ZV9zZXNzaW9uKGNvbnN0IHN0ZDo6c3RyaW5nJiBwYXRoLGNvbnN0IFNhdmVkU2Vzc2lvbiYgcyl7CiAgICAgICAgIHBvcys9c2l6ZV90KG4pOwogICAgIH0KICNpZmRlZiBfX3ZpdGFfXwotICAgIGJvb2wgb2s9cG9zPT1yYXcuc2l6ZSgpJiZzY2VJb1N5bmNCeUZkKGZkLDApPT0wOyBpZihzY2VJb0Nsb3NlKGZkKSE9MClvaz1mYWxzZTsKKyAgICBjb25zdCBib29sIHN5bmNlZD1wb3M9PXJhdy5zaXplKCkmJnNjZUlvU3luY0J5RmQoZmQsMCk9PTA7CisgICAgY29uc3QgYm9vbCBjbG9zZWQ9c2NlSW9DbG9zZShmZCk9PTA7CiAjZWxzZQotICAgIGJvb2wgb2s9cG9zPT1yYXcuc2l6ZSgpJiY6OmZzeW5jKGZkKT09MDsgaWYoOjpjbG9zZShmZCkhPTApb2s9ZmFsc2U7CisgICAgY29uc3QgYm9vbCBzeW5jZWQ9cG9zPT1yYXcuc2l6ZSgpJiY6OmZzeW5jKGZkKT09MDsKKyAgICBjb25zdCBib29sIGNsb3NlZD06OmNsb3NlKGZkKT09MDsKICNlbmRpZgotICAgIGlmKCFvayl7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFsc2U7fQorICAgIGlmKHBvcyE9cmF3LnNpemUoKXx8IXN5bmNlZHx8IWNsb3NlZCl7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFpbChwb3MhPXJhdy5zaXplKCk/IldSSVRFIjohc3luY2VkPyJTWU5DIjoiQ0xPU0UiKTt9CiAgICAgaWYoc3RkOjpyZW5hbWUodGVtcC5jX3N0cigpLHBhdGguY19zdHIoKSk9PTApe3N0ZDo6cmVtb3ZlKG9sZC5jX3N0cigpKTtyZXR1cm4gdHJ1ZTt9CiAgICAgLy8gVml0YSBtYXkgcmVmdXNlIHJlbmFtZS1vdmVyLWV4aXN0aW5nLiBLZWVwIHRoZSBvbGQgY3JlZGVudGlhbCB1bnRpbAogICAgIC8vIHRoZSBuZXcgY29tcGxldGUgZmlsZSBpcyBpbnN0YWxsZWQ7IG5ldmVyIGxvYWQgLm9sZCBhcyBhIHZhbGlkIHNlc3Npb24uCi0gICAgaWYoc3RkOjpyZW1vdmUob2xkLmNfc3RyKCkpIT0wJiZlcnJubyE9RU5PRU5UKXtzdGQ6OnJlbW92ZSh0ZW1wLmNfc3RyKCkpO3JldHVybiBmYWxzZTt9Ci0gICAgaWYoc3RkOjpyZW5hbWUocGF0aC5jX3N0cigpLG9sZC5jX3N0cigpKSE9MCl7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFsc2U7fQotICAgIGlmKHN0ZDo6cmVuYW1lKHRlbXAuY19zdHIoKSxwYXRoLmNfc3RyKCkpIT0wKXsodm9pZClzdGQ6OnJlbmFtZShvbGQuY19zdHIoKSxwYXRoLmNfc3RyKCkpO3N0ZDo6cmVtb3ZlKHRlbXAuY19zdHIoKSk7cmV0dXJuIGZhbHNlO30KKyAgICBpZihzdGQ6OnJlbW92ZShvbGQuY19zdHIoKSkhPTAmJmVycm5vIT1FTk9FTlQpe3N0ZDo6cmVtb3ZlKHRlbXAuY19zdHIoKSk7cmV0dXJuIGZhaWwoIlJFTkFNRSIpO30KKyAgICBpZihzdGQ6OnJlbmFtZShwYXRoLmNfc3RyKCksb2xkLmNfc3RyKCkpIT0wKXtzdGQ6OnJlbW92ZSh0ZW1wLmNfc3RyKCkpO3JldHVybiBmYWlsKCJSRU5BTUUiKTt9CisgICAgaWYoc3RkOjpyZW5hbWUodGVtcC5jX3N0cigpLHBhdGguY19zdHIoKSkhPTApeyh2b2lkKXN0ZDo6cmVuYW1lKG9sZC5jX3N0cigpLHBhdGguY19zdHIoKSk7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFpbCgiUkVOQU1FIik7fQogICAgIHN0ZDo6cmVtb3ZlKG9sZC5jX3N0cigpKTtyZXR1cm4gdHJ1ZTsKIH0KIC8vIFRva2VuIHJvdGF0aW9uIG11c3QgYmUgc2F2ZWQgYmVmb3JlIGluZGVwZW5kZW50IFJQQ3M6IHRpbWVvdXQvcGVuZGluZyBtdXN0CmRpZmYgLS1naXQgYS9zcmMvZWNsaXBzZV9jb21tdW5pdHlfY2xvc2VkX3VpLmluYyBiL3NyYy9lY2xpcHNlX2NvbW11bml0eV9jbG9zZWRfdWkuaW5jCmluZGV4IDY5OWVhMzkuLjk1NzQyZDkgMTAwNjQ0Ci0tLSBhL3NyYy9lY2xpcHNlX2NvbW11bml0eV9jbG9zZWRfdWkuaW5jCisrKyBiL3NyYy9lY2xpcHNlX2NvbW11bml0eV9jbG9zZWRfdWkuaW5jCkBAIC0yNDUsOCArMjQ1LDkgQEAKICAgICAgICAgdXBkYXRlOjpkZXRhaWw6OldvcmtlckxvY2sgbG9jayhlY0F1dG9TdG9yYWdlTG9jayk7CiAgICAgICAgIGlmKGVjTGl2ZUNhbmNlbGxlZC5sb2FkKCkpcmV0dXJuIGZhbHNlOwogICAgICAgICBjb21tdW5pdHk6OnI2OjpTYXZlZFNlc3Npb24gcztzLnByb2ZpbGU9cHJvZmlsZTtzLm5pY2tuYW1lPW5pY2tuYW1lO3MudXNlcj1nLnVzZXI7cy5yZWZyZXNoPWcucmVmcmVzaDsKLSAgICAgICAgY29uc3QgYm9vbCBvaz1jb21tdW5pdHk6OnI2OjpzYXZlX3Nlc3Npb24ocGF0aCxzKTsKLSAgICAgICAgaWYoIW9rKWVjUjZEaWFnbm9zdGljPSJTRVNTSU9OIFNUT1JBR0UiOworICAgICAgICBjb25zdCBjaGFyKiBlcnJvcj0iVU5LTk9XTiI7CisgICAgICAgIGNvbnN0IGJvb2wgb2s9Y29tbXVuaXR5OjpyNjo6c2F2ZV9zZXNzaW9uKHBhdGgscywmZXJyb3IpOworICAgICAgICBpZighb2spZWNSNkRpYWdub3N0aWM9c3RkOjpzdHJpbmcoIlNFU1NJT04gIikrZXJyb3I7CiAgICAgICAgIHJldHVybiBvazsKICAgICB9CiAgICAgdm9pZCBlY0F1dG9Mb2dvdXQoKXsK' | base64 -d > /tmp/rv-session.patch
+          git apply --check /tmp/rv-session.patch
+          git apply /tmp/rv-session.patch
+          grep -F 'RV_TITLE_ID "RETROVLT1"' include/version.hpp
+          grep -F 'RV_VERSION "2.19"' include/version.hpp
+      - name: Fetch pinned PS1 core
+        run: |
+          set -euo pipefail
           core="$RUNNER_TEMP/pcsx_rearmed"
+          commit=e18c57469424764a191275868fa292da5899cb42
           git init "$core"
           git -C "$core" remote add origin https://github.com/libretro/pcsx_rearmed.git
           git -C "$core" fetch --no-tags --depth=1 origin "$commit"
           git -C "$core" checkout --detach FETCH_HEAD
-          test "$(git -C "$core" rev-parse HEAD)" = "$commit"
           git -C "$core" submodule update --init --recursive
-          git -C "$core" submodule status --recursive > source-review/pcsx-submodules.txt
-          printf '%s\n' "$commit" | tee source-review/pcsx-revision.txt
           echo "PCSX_SOURCE=$core" >> "$GITHUB_ENV"
           echo "PCSX_COMMIT=$commit" >> "$GITHUB_ENV"
-      - name: Restore ARI64 dynarec with exact core-declared Vita VM allocation
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          cat > src/ps1_vita_vm.cpp <<'CPP'
-          #include <psp2/kernel/sysmem.h>
-          #include <cstdio>
-          // Exported by the pinned PCSX ReARMed Vita core, as in its libretro
-          // contract. Do NOT allocate a guessed 32 MiB block.
-          extern "C" int _newlib_vm_size_user;
-          namespace {
-          SceUID allocateVMBlock() {
-              const int bytes = _newlib_vm_size_user;
-              SceUID block = -1;
-              int baseResult = -1;
-              // Vita VM allocations must fit the supported 16 MiB budget.
-              if (bytes > 0 && bytes <= 16 * 1024 * 1024 && (bytes % 4096) == 0) {
-                  block = sceKernelAllocMemBlockForVM("rv_ps1_dynarec", static_cast<SceSize>(bytes));
-                  if (block >= 0) {
-                      void* base = nullptr;
-                      baseResult = sceKernelGetMemBlockBase(block, &base);
-                      if (baseResult < 0 || !base) {
-                          sceKernelFreeMemBlock(block);
-                          block = baseResult < 0 ? baseResult : -1;
-                      }
-                  }
-              }
-              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix6.log", "w")) {
-                  std::fprintf(f, "Fix6 VM required bytes: %d; allocation result: 0x%08x; base result: 0x%08x\n",
-                               bytes, static_cast<unsigned>(block), static_cast<unsigned>(baseResult));
-                  std::fputs(block >= 0 ? "VM ready\n" : "VM unavailable; PS1 launch declined safely\n", f);
-                  std::fclose(f);
-              }
-              return block;
-          }
-          }
-          extern "C" int getVMBlock(void) {
-              // This process owns one block from launch until process exit.
-              static const SceUID block = allocateVMBlock();
-              return block;
-          }
-          CPP
-          python3 - <<'PY'
-          from pathlib import Path
-          def exactly(s, old, new):
-              assert s.count(old) == 1, old
-              return s.replace(old, new)
-          p = Path("CMakeLists.txt")
-          s = p.read_text()
-          s = exactly(s, 'add_executable(player_ps1 src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_ps1.cpp)',
-                         'add_executable(player_ps1 src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_ps1.cpp src/ps1_vita_vm.cpp)')
-          s = exactly(s, 'target_link_libraries(player_ps1 PRIVATE rv_catalog "${RV_PS1_ARCHIVE}" ${RV_NATIVE_LIBS})',
-                         'target_link_libraries(player_ps1 PRIVATE rv_catalog "${RV_PS1_ARCHIVE}" ${RV_NATIVE_LIBS} SceSysmem_stub)')
-          p.write_text(s)
-          p = Path("tools/build_ps1_vita.sh")
-          s = p.read_text()
-          s = exactly(s, 'platform=vita "GIT_VERSION= $commit"',
-                         'platform=vita DYNAREC=ari64 NDRC_THREAD=0 "GIT_VERSION= $commit"')
-          old = 'arm-vita-eabi-nm --defined-only -g "$archive" > "$work/symbols"'
-          s = exactly(s, old, old + r'''
-          arm-vita-eabi-nm --defined-only "$archive" > "$work/all-symbols"
-          grep -Eq ' [Tt] new_dynarec_init(\.|$)' "$work/all-symbols" || { echo "ERROR: ARI64 dynarec missing" >&2; exit 1; }
-          grep -Eq ' [Dd] _newlib_vm_size_user$' "$work/symbols" || { echo "ERROR: Vita core VM-size contract missing" >&2; exit 1; }
-          # The verified previous linker map records this exact object and data
-          # section. Extract the constant rather than trusting a guessed size.
-          arm-vita-eabi-ar p "$archive" pcsx_rearmed_libretro_vita.o > "$work/pcsx-core.o"
-          arm-vita-eabi-objcopy --dump-section .data._newlib_vm_size_user="$work/vm-size.bin" "$work/pcsx-core.o" "$work/pcsx-core-copy.o"
-          python3 -c 'from pathlib import Path; import sys,struct; raw=Path(sys.argv[1]).read_bytes(); assert len(raw)==4, "unexpected VM-size field"; n=struct.unpack("<I",raw)[0]; print("Core-declared VM bytes:", n); assert 0<n<=16*1024*1024 and n%4096==0, "core VM size outside supported budget"' "$work/vm-size.bin"
-          echo "PASS: ARI64 present, VM-size contract verified"
-          ''')
-          p.write_text(s)
-          p = Path("src/player.cpp")
-          s = p.read_text()
-          old = 'if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_memcard2") == 0)'
-          s = exactly(s, old, 'if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_drc") == 0) { v->value = "enabled"; return true; }\n            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_drc_thread") == 0) { v->value = "disabled"; return true; }\n            ' + old)
-          s = exactly(s, 'identity += "\\nps1-card0-v1";', 'identity += "\\nps1-card0-v1\\nps1-ari64-fix4";')
-          p.write_text(s)
-          PY
-      - name: Add local-only startup and PS1 stage traces
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-          # The verified prior map lists warn(std::string&, const std::string&).
-          # Preserve the warning UI, but record its details locally.
-          p = Path("src/model.cpp")
-          s = p.read_text()
-          pattern = r'\bvoid\s+warn\s*\(\s*std::string\s*&\s*\w+\s*,\s*(?:const\s+std::string|std::string\s+const)\s*&\s*(\w+)\s*\)\s*\{'
-          matches = list(re.finditer(pattern, s))
-          assert len(matches) == 1, "Expected one model warning function; inspect exact source"
-          m = matches[0]
-          trace = r''' 
-              // Fix 5 local diagnostic; bounded append, no network or other data changes.
-              if (auto* log = std::fopen("ux0:/data/RetroVault/startup-read-fix5.log", "a+")) {
-                  if (std::fseek(log, 0, SEEK_END) == 0) {
-                      const long pos = std::ftell(log);
-                      if (pos >= 0 && pos < 65536)
-                          std::fprintf(log, "Fix6 catalogue/read detail: %.512s\n", MESSAGE.c_str());
-                  }
-                  std::fclose(log);
-              }
-              // These are normal catalogue outcomes, not broken files.
-              // All actual read/permission/JSON/identity errors remain warnings.
-              if (MESSAGE == "Some ROMs have ambiguous catalogue matches; keeping filenames and local metadata." ||
-                  MESSAGE == "Some ROMs are not in the offline catalogue; keeping filenames and local metadata.") return;
-          '''.replace("MESSAGE", m.group(1))
-          s = '#include <cstdio>\n' + s[:m.end()] + trace + s[m.end():]
-          p.write_text(s)
-          # Only player_ps1 links this registry. Core callbacks for all other
-          # consoles are untouched. First-frame logging is once per load.
-          p = Path("src/core_registry_ps1.cpp")
-          s = p.read_text()
-          old = '#include "core_registry.hpp"\n#ifdef RV_WITH_PS1\nnamespace rv {\n'
-          assert s.count(old) == 1
-          s = s.replace(old, old + r'''
-          namespace {
-          bool traceFirstFrame = true;
-          void tracePS1(const char* stage, const char* mode = "a") {
-              if (auto* f = std::fopen("ux0:/data/RetroVault/ps1-fix6.log", mode)) {
-                  std::fprintf(f, "[%llu us] %s\n", static_cast<unsigned long long>(sceKernelGetProcessTimeWide()), stage);
-                  std::fclose(f);
-              }
-          }
-          void tracedEnvironment(retro_environment_t cb) {
-              tracePS1("Fix6 ARI64: set_environment begin");
-              retro_set_environment(cb);
-              tracePS1("set_environment end");
-          }
-          void tracedInit() {
-              tracePS1("retro_init begin");
-              retro_init();
-              tracePS1("retro_init end");
-          }
-          bool tracedLoad(const retro_game_info* info) {
-              traceFirstFrame = true;
-              tracePS1("retro_load_game begin");
-              const bool ok = retro_load_game(info);
-              tracePS1(ok ? "retro_load_game success" : "retro_load_game returned false");
-              return ok;
-          }
-          void tracedAvInfo(retro_system_av_info* info) {
-              tracePS1("retro_get_system_av_info begin");
-              retro_get_system_av_info(info);
-              tracePS1("retro_get_system_av_info end");
-          }
-          void tracedRun() {
-              if (traceFirstFrame) {
-                  traceFirstFrame = false;
-                  tracePS1("first retro_run begin");
-                  retro_run();
-                  tracePS1("first retro_run end");
-              } else {
-                  retro_run();
-              }
-          }
-          } // namespace
-          ''')
-          s = '#include <cstdio>\n#include <psp2/kernel/processmgr.h>\nextern "C" int getVMBlock(void);\n' + s
-          for old, new in [
-              ('if (!isPs1(console)) return nullptr;', 'if (!isPs1(console)) return nullptr;\n    if (getVMBlock() < 0) return nullptr; // decline cleanly, before core init'),
-              ('retro_api_version, retro_set_environment,', 'retro_api_version, tracedEnvironment,'),
-              ('retro_set_input_state, retro_init, retro_deinit,', 'retro_set_input_state, tracedInit, retro_deinit,'),
-              ('retro_get_system_info, retro_get_system_av_info,', 'retro_get_system_info, tracedAvInfo,'),
-              ('retro_run, retro_reset, retro_load_game,', 'tracedRun, retro_reset, tracedLoad,'),
-          ]:
-              assert s.count(old) == 1, old
-              s = s.replace(old, new)
-          p.write_text(s)
-          PY
-      - name: Capture the real abort caller without suppressing the crash
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          cat > src/ps1_abort_diag.cpp <<'CPP'
-          #include <atomic>
-          #include <cstdarg>
-          #include <cstdint>
-          #include <cstdio>
-          #include <cstring>
-          namespace {
-          constexpr const char* logPath = "ux0:/data/RetroVault/ps1-fix6-abort.log";
-          constexpr unsigned slots = 6;
-          std::atomic_flag busy = ATOMIC_FLAG_INIT;
-          std::atomic<bool> capturing{false};
-          char last[slots][121]{};
-          unsigned count = 0;
-          }
-          extern "C" void rv_ps1_diag_begin() {
-              capturing.store(false);
-              if (!busy.test_and_set()) {
-                  count = 0;
-                  std::memset(last, 0, sizeof(last));
-                  busy.clear();
-              }
-              if (auto* f = std::fopen(logPath, "w")) {
-                  std::fputs("Fix6: no intercepted abort yet\n", f);
-                  std::fclose(f);
-              }
-              capturing.store(true);
-          }
-          extern "C" void rv_ps1_diag_end() { capturing.store(false); }
-          extern "C" void rv_ps1_diag_message(const char* fmt, va_list args) {
-              if (!fmt || !capturing.load() || busy.test_and_set()) return;
-              if (capturing.load()) {
-                  char* msg = last[count++ % slots];
-                  std::vsnprintf(msg, sizeof(last[0]), fmt, args);
-                  // Keep each captured diagnostic to one short, photographable line.
-                  for (char* p = msg; *p; ++p) if (*p == '\r' || *p == '\n' || *p == '\t') *p = ' ';
-              }
-              busy.clear();
-          }
-          extern "C" [[noreturn]] void __real_abort();
-          extern "C" [[noreturn]] __attribute__((noinline, used)) void __wrap_abort() {
-              // Observe the caller without suppressing a real abort. Thumb bit cleared
-              // for comparison with the same build's ELF symbol/disassembly.
-              const auto caller = reinterpret_cast<std::uintptr_t>(__builtin_extract_return_addr(__builtin_return_address(0))) & ~std::uintptr_t(1);
-              const auto anchor = reinterpret_cast<std::uintptr_t>(&__wrap_abort) & ~std::uintptr_t(1);
-              if (auto* f = std::fopen(logPath, "w")) {
-                  std::fputs("Fix6: explicit abort intercepted\n", f);
-                  std::fprintf(f, "caller: 0x%08lx\nanchor: 0x%08lx\n", static_cast<unsigned long>(caller), static_cast<unsigned long>(anchor));
-                  if (!busy.test_and_set()) {
-                      std::fputs("Recent core messages:\n", f);
-                      const unsigned start = count > slots ? count - slots : 0;
-                      for (unsigned i = start; i < count; ++i) std::fprintf(f, "%.120s\n", last[i % slots]);
-                      busy.clear();
-                  }
-                  std::fclose(f);
-              }
-              __real_abort();
-          }
-          CPP
-          python3 - <<'PY'
-          from pathlib import Path
-          def edit(path, pairs):
-              p = Path(path)
-              s = p.read_text()
-              for old, new in pairs:
-                  assert s.count(old) == 1, (path, old)
-                  s = s.replace(old, new)
-              p.write_text(s)
-          edit('CMakeLists.txt', [
-              ('src/core_registry_ps1.cpp src/ps1_vita_vm.cpp)', 'src/core_registry_ps1.cpp src/ps1_vita_vm.cpp src/ps1_abort_diag.cpp)'),
-              ('  add_dependencies(player_ps1 rv-ps1-core)', '  add_dependencies(player_ps1 rv-ps1-core)\n  target_compile_definitions(player_ps1 PRIVATE RV_PS1_FIX5_DIAG=1)\n  target_link_options(player_ps1 PRIVATE -Wl,--wrap=abort)'),
-          ])
-          edit('src/core_registry_ps1.cpp', [
-              ('extern "C" int getVMBlock(void);', 'extern "C" int getVMBlock(void);\nextern "C" void rv_ps1_diag_begin();\nextern "C" void rv_ps1_diag_end();'),
-              ('    tracePS1("Fix6 ARI64: set_environment begin");', '    rv_ps1_diag_begin();\n    tracePS1("Fix6 ARI64: set_environment begin");'),
-              ('    return ok;\n}', '    if (!ok) rv_ps1_diag_end();\n    return ok;\n}'),
-              ('        tracePS1("first retro_run end");', '        tracePS1("first retro_run end");\n        rv_ps1_diag_end();'),
-          ])
-          edit('src/player.cpp', [
-              ('void coreLog(enum retro_log_level level, const char* format, ...) {\n    if (!format || level < RETRO_LOG_WARN) return;', '''void coreLog(enum retro_log_level level, const char* format, ...) {
-              if (!format) return;
-          #ifdef RV_PS1_FIX5_DIAG
-              va_list traceArgs; va_start(traceArgs, format); rv_ps1_diag_message(format, traceArgs); va_end(traceArgs);
-          #endif
-              if (level < RETRO_LOG_WARN) return;'''),
-              ('namespace rv { namespace player_detail {', '#ifdef RV_PS1_FIX5_DIAG\nextern "C" void rv_ps1_diag_message(const char*, va_list);\n#endif\nnamespace rv { namespace player_detail {'),
-          ])
-          PY
-      - name: Fix PS1 online cache allowlist and test directory safeguards
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("include/native_online_io.hpp")
-          s = p.read_text()
-          old = 'inline bool consoleName(const std::string& s) {'
-          assert s.count(old) == 1
-          s = s.replace(old, old + '\n#ifdef RV_WITH_PS1\n    if (s == "ps1") return true;\n#endif')
-          # Every other ownedParts, root, traversal, link and repair rule
-          # remains byte-for-byte unchanged.
-          p.write_text(s)
-          PY
-          cat > tests/ps1_cache_allowlist_test.cpp <<'CPP'
-          #include "support/native_online_runtime.hpp"
-          #include "native_online_io.hpp"
-          int main() {
-              using namespace contract;
-              using namespace rv::online::nativeio;
-              reset();
-              std::string error;
-              const auto path = root + "/online/cache/ps1";
-          #ifdef RV_WITH_PS1
-              CHECK(!ensureDirectory(root, path, false, error));
-              CHECK(error.empty()); // absent cache is a normal lookup
-              CHECK(ensureDirectory(root, path, true, error));
-              CHECK(nodes.at(path).mode == (SCE_S_IFDIR | DirectoryMode));
-              nodes[path].mode = SCE_S_IFLNK | 0700;
-              CHECK(!ensureDirectory(root, path, true, error)); // links still refused
-          #else
-              CHECK(!ensureDirectory(root, path, true, error));
-              CHECK(!error.empty()); // feature-off build unchanged
-          #endif
-              CHECK(!ensureDirectory(root, root + "/online/cache/ps1/../nes", true, error));
-              CHECK(!ensureDirectory(root, root + "/online/cache/unknown", true, error));
-              CHECK(!ensureDirectory(root, root + "/saves", true, error));
-              CHECK(nodes.at(root + "/saves").bytes == "SAVE sentinel");
-              CHECK(nodes.at(root + "/roms").bytes == "ROM sentinel");
-              CHECK(nodes.at(root + "/covers").bytes == "COVER sentinel");
-              std::cout << "PASS PS1 cache allowlist and unchanged protected paths\n";
-          }
-          CPP
-          for flags in "" "-DRV_WITH_PS1=1"; do
-            g++ -std=c++17 -Wall -Wextra -Werror -D__vita__ $flags -Itests/support/native_online_stubs -Iinclude tests/ps1_cache_allowlist_test.cpp -o "$RUNNER_TEMP/rv-ps1-cache-test"
-            "$RUNNER_TEMP/rv-ps1-cache-test"
-          done
-      - name: Patch the four confirmed Vita ARM conditional far-branch sites
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          test "$PCSX_COMMIT" = e18c57469424764a191275868fa292da5899cb42
-          cat > tools/rv_ps1_fix6_patch.py <<'PY'
-          from pathlib import Path
-          import difflib, sys
-          # Generate an exact, pinned-source patch, rather than modifying the original checkout.
-          upstream=Path(sys.argv[1])/'libpcsxcore/new_dynarec/new_dynarec.c'
-          original=upstream.read_text()
-          s=original
-          helper='''// RetroVault Vita: VM code can be outside ARM B/BL's signed 24-bit
-          // word-displacement range. Reuse the core's own cache-local trampoline.
-          // This keeps the original condition and link bit and does not clobber registers.
-          #if defined(VITA) && defined(__arm__)
-          static unsigned rv_vita_far_count;
-          #endif
-          static const void *rv_vita_cond_target(const void *f)
-          {
-          #if defined(VITA) && defined(__arm__)
-            if (!can_jump_or_call(f)) {
-              const void *nearby = get_trampoline(f);
-              if (rv_vita_far_count++ == 0)
-                SysPrintf("Fix6: far conditional branch redirected\\n");
-              return nearby;
-            }
-          #endif
-            return f;
-          }
-
-          '''
-          key='static void emit_far_jump(const void *f)\n{'
-          assert s.count(key)==1, 'Expected exactly one upstream far-jump definition'
-          s=s.replace(key,helper+key)
-          for old,new in [
-              ('emit_callne(invalidate_addr_reg[addr_hr]);','emit_callne(rv_vita_cond_target(invalidate_addr_reg[addr_hr]));'),
-              ('emit_jne(new_dyna_leave);','emit_jne(rv_vita_cond_target(new_dyna_leave));'),
-              ('emit_jge(new_dyna_leave);','emit_jge(rv_vita_cond_target(new_dyna_leave));'),
-              ('emit_jne(jump_to_new_pc);','emit_jne(rv_vita_cond_target(jump_to_new_pc));'),
-          ]:
-              assert s.count(old)==1, ('Unexpected upstream conditional branch',old)
-              s=s.replace(old,new)
-          rel='libpcsxcore/new_dynarec/new_dynarec.c'
-          patch=''.join(difflib.unified_diff(original.splitlines(keepends=True),s.splitlines(keepends=True),fromfile='a/'+rel,tofile='b/'+rel,n=3))
-          assert patch and s.count('rv_vita_cond_target(')==5
-          Path(sys.argv[2]).write_text(patch)
-          Path(sys.argv[3]).write_text(helper)
-          print('PASS: exact four Vita conditional branch targets patched; upstream untouched')
-          PY
-          python3 tools/rv_ps1_fix6_patch.py "$PCSX_SOURCE" tools/pcsx-vita-fix6.patch "$RUNNER_TEMP/rv_vita_cond_target.inc"
-          git -C "$PCSX_SOURCE" apply --check "$PWD/tools/pcsx-vita-fix6.patch"
-          test -z "$(git -C "$PCSX_SOURCE" status --porcelain --untracked-files=normal)"
-          cp tools/pcsx-vita-fix6.patch ../source-review/
-          printf '%s\n' 'PCSX ReARMed source tar contains pristine pinned checkout. Apply pcsx-vita-fix6.patch with git apply, as done in the throwaway core build. RetroVault source tar includes the same patch, generator and exact build script.' > ../source-review/PCSX-Fix6-PATCH-NOTICE.txt
-          cat > "$RUNNER_TEMP/rv_vita_branch_test.c" <<'C'
-          /* Host regression test of the actual inserted target-selection helper.
-             Numeric synthetic addresses only: no memory execution or kernel changes. */
-          #include <assert.h>
-          #include <stdint.h>
-          #include <stdio.h>
-          static uintptr_t out_address, trampoline;
-          static unsigned tramp_calls;
-          static const void *last_target;
-          static unsigned core_messages;
-          static void SysPrintf(const char *msg) { (void)msg; ++core_messages; }
-          static int can_jump_or_call(const void *p) {
-              int64_t d=(int64_t)(uintptr_t)p-(int64_t)out_address-8;
-              return d >= -33554432 && d < 33554432;
-          }
-          static void *get_trampoline(const void *p) {
-              ++tramp_calls; last_target=p; return (void *)trampoline;
-          }
-          #define VITA 1
-          #define __arm__ 1
-          #include "rv_vita_cond_target.inc"
-          #undef __arm__
-          static uint32_t encode(uint32_t condition_and_link, uintptr_t target) {
-              int64_t d=(int64_t)target-(int64_t)out_address-8;
-              assert(d >= -33554432 && d < 33554432 && !(d&3));
-              return condition_and_link|((uint32_t)(d/4)&0xffffff);
-          }
-          static uintptr_t decode(uint32_t insn) {
-              int32_t d=(int32_t)((insn&0xffffff)<<8)>>6;
-              return (uintptr_t)((int64_t)out_address+8+d);
-          }
-          int main(void) {
-              out_address=0x8a000000u; trampoline=out_address+0xffff00u;
-              uintptr_t near[]={out_address-33554432u+8u,out_address+8u,out_address+33554428u+8u};
-              uintptr_t far[]={out_address-33554436u+8u,out_address+33554432u+8u,0x81100000u};
-              uint32_t kinds[]={0x1a000000u,0xaa000000u,0x1b000000u};
-              for (unsigned i=0;i<3;i++) {
-                  assert((uintptr_t)rv_vita_cond_target((void*)near[i])==near[i]);
-                  uint32_t insn=encode(kinds[i],near[i]);
-                  assert(decode(insn)==near[i] && (insn&0xff000000)==kinds[i]);
-              }
-              assert(tramp_calls==0 && rv_vita_far_count==0 && core_messages==0);
-              for (unsigned i=0;i<3;i++) {
-                  uintptr_t target=(uintptr_t)rv_vita_cond_target((void*)far[i]);
-                  assert(target==trampoline && last_target==(void*)far[i]);
-                  uint32_t insn=encode(kinds[i],target);
-                  assert(decode(insn)==trampoline && (insn&0xff000000)==kinds[i]);
-              }
-              assert(tramp_calls==3 && rv_vita_far_count==3 && core_messages==1);
-              puts("PASS: near and far ARM branch boundaries; condition and link bit preserved");
-              return 0;
-          }
-          C
-          cc -std=c11 -O2 -Wall -Wextra -Werror -I"$RUNNER_TEMP" "$RUNNER_TEMP/rv_vita_branch_test.c" -o "$RUNNER_TEMP/rv_vita_branch_test"
-          "$RUNNER_TEMP/rv_vita_branch_test" | tee ../evidence/ps1-vita-branch-test.log
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('tools/build_ps1_vita.sh')
-          s = p.read_text()
-          old = 'make -C "$work/core" -f Makefile.libretro platform=vita DYNAREC=ari64 NDRC_THREAD=0'
-          assert s.count(old) == 1
-          pre = r'''
-          # Apply our reviewed Vita-only source patch in the same disposable,
-          # exact pinned clone used for compiling the archive, not in input.
-          patch_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pcsx-vita-fix6.patch"
-          git -C "$work/core" apply --check "$patch_file"
-          git -C "$work/core" apply "$patch_file"
-          git -C "$work/core" diff --check
-          test "$(git -C "$work/core" diff --name-only)" = 'libpcsxcore/new_dynarec/new_dynarec.c'
-          grep -q 'Fix6: far conditional branch redirected' "$work/core/libpcsxcore/new_dynarec/new_dynarec.c"
-          '''
-          s = s.replace(old, pre + old)
-          p.write_text(s)
-          PY
-      - name: Preserve exact pre-build source and patches
-        run: |
-          set -euo pipefail
-          tar -czf source-review/RetroVault-2.19-source.tar.gz RetroVaultVita
-          tar --exclude=.git -czf source-review/PCSX-ReARMed-source.tar.gz -C "$(dirname "$PCSX_SOURCE")" "$(basename "$PCSX_SOURCE")"
-          (cd source-review && sha256sum *.tar.gz pcsx-vita-fix6.patch > SHA256SUMS.txt)
-      - name: Install host and native build dependencies
+      - name: Install host dependencies
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y build-essential cmake pkg-config git curl bzip2 unzip gnupg ca-certificates python3-pil python3-msgpack python3-requests python3-numpy libpng-dev libjpeg-dev zlib1g-dev libcairo2-dev libfreetype6-dev
-          # The successful 2.18 build uses the LLVM 21 tools for the DS helper.
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/rv-llvm.gpg > /dev/null
-          echo "deb [signed-by=/usr/share/keyrings/rv-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/rv-llvm.list
+          echo 'deb [signed-by=/usr/share/keyrings/rv-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/rv-llvm.list
           sudo apt-get update
           sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
           sudo ln -sf /usr/bin/clang-format-21 /usr/local/bin/clang-format
-          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
-      - name: Verify PS1 media, disc protocol, UI layout and legacy player behavior
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          for flags in "" "-DRV_WITH_PS1=1"; do
-            for test in ps1_media ps1_disk library_layout player_helpers player_display a8_progress; do
-              g++ -std=c++17 -O2 $flags -Iinclude tests/${test}_test.cpp -lz -o "$RUNNER_TEMP/$test"
-              "$RUNNER_TEMP/$test"
-            done
-          done 2>&1 | tee ../evidence/portable-tests.log
-      - name: Install the proven VitaSDK channel and libraries
+          echo 'LIBCLANG_PATH=/usr/lib/llvm-21/lib' >> "$GITHUB_ENV"
+      - name: Install VitaSDK and native libraries
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
-          git -C "$RUNNER_TEMP/vdpm" rev-parse HEAD | tee evidence/vdpm-commit.txt
-          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk" 2>&1 | tee evidence/sdk-install.log
-          echo "VITASDK=$RUNNER_TEMP/vitasdk" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/vitasdk/bin" >> "$GITHUB_PATH"
-      - name: Install native Vita dependencies
-        run: |
-          set -euo pipefail
-          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen 2>&1 | tee evidence/vita-libraries.log
-          vdpm status | tee evidence/sdk-status.txt
-          vdpm pacman -- -Q > evidence/sdk-packages.txt
-      - name: Install pinned DS compiler and cargo-vita
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          export VITASDK="$RUNNER_TEMP/vitasdk"
+          export PATH="$VITASDK/bin:$PATH"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen
+      - name: Rebuild DS helper
+        working-directory: RetroVaultVita
         run: |
           set -euo pipefail
           rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
-          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked 2>&1 | tee evidence/cargo-vita-install.log
-          rustc +nightly-2025-09-28 -Vv | tee evidence/rust-version.txt
-      - name: Rebuild the DS helper to retain all 11 existing consoles
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          rustc +nightly-2025-09-28 --edition=2021 --test third_party/dsvita/src/retro_launch.rs -o "$RUNNER_TEMP/rv-ds-handoff-test"
-          "$RUNNER_TEMP/rv-ds-handoff-test" | tee ../evidence/game-return-ds-tests.log
-          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh 2>&1 | tee ../evidence/ds-build.log
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh
           test -s build-ds/player_nds.self
-      - name: Compile isolated PS1 player and original-title 2.19 VPK
+      - name: Build live Community diagnostic VPK
         working-directory: RetroVaultVita
+        env:
+          RV_KEY: ${{ inputs.publishable_key || vars.RV_R6_PUBLISHABLE_KEY || secrets.RV_R6_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           set -euo pipefail
-          # Offline-only hardware candidate: no live service keys, changes, or migrations.
+          [[ "$RV_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]] || { echo 'Missing valid publishable key. Use workflow input or repository variable RV_R6_PUBLISHABLE_KEY.'; exit 1; }
+          echo "::add-mask::$RV_KEY"
           cmake -S . -B build-ps1 -DCMAKE_BUILD_TYPE=Release \
             -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
             -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
             -DRV_CLOSED_COMMUNITY_TEST=ON -DRV_CLOSED_DURABLE_FIXTURE_TEST=OFF \
-            -DRV_R6_EXPERIMENTAL_LIVE=OFF -DRV_PUBLIC_COMPATIBILITY_CANDIDATE=OFF \
+            -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_PUBLIC_COMPATIBILITY_CANDIDATE=ON \
+            -DRV_R6_PUBLISHABLE_KEY="$RV_KEY" \
             -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" \
             -DRV_WITH_PS1=ON -DRV_PCSX_REARMED_SOURCE="$PCSX_SOURCE" \
-            -DRV_PCSX_REARMED_COMMIT="$PCSX_COMMIT" 2>&1 | tee ../evidence/native-configure.log
-          cmake --build build-ps1 --parallel 2 2>&1 | tee ../evidence/native-build.log
-      - name: Verify package identity, all helpers, PS1 source notice and assets
-        working-directory: RetroVaultVita
-        run: |
-          set -euo pipefail
-          /usr/bin/python3 tools/verify_release.py build-ps1/RetroVault.vpk --require-ds | tee ../evidence/vpk-verification.json
-          python3 - <<'PY'
-          from pathlib import Path
-          import sys, zipfile, os
-          sys.path.insert(0, "tools")
-          from verify_release import validate_self, sfo
-          with zipfile.ZipFile("build-ps1/RetroVault.vpk") as v:
-              assert v.testzip() is None
-              validate_self(v, "player_ps1.self")
-              assert v.read("docs/ps1-licenses/COPYING") == (Path(os.environ["PCSX_SOURCE"]) / "COPYING").read_bytes()
-              assert v.read("assets/eclipse/hardware11.png") == Path("assets/eclipse/hardware11.png").read_bytes()
-              meta = sfo(v.read("sce_sys/param.sfo"))
-              assert meta["TITLE_ID"] == "RETROVLT1" and meta["APP_VER"] == "02.19" and meta["TITLE"] == "RetroVault"
-              assert all(Path(n).suffix.lower() not in {".pbp", ".m3u"} for n in v.namelist())
-          print("PASS: verified PS1 SELF, exact core notice, console overview, original title, version 2.19")
-          PY
-          cp build-ps1/RetroVault.vpk ../output/RetroVault.vpk
+            -DRV_PCSX_REARMED_COMMIT="$PCSX_COMMIT"
+          cmake --build build-ps1 --parallel 2
+          python3 tools/verify_release.py build-ps1/RetroVault.vpk --require-ds
+          mkdir -p ../output
+          cp build-ps1/RetroVault.vpk ../output/
           (cd ../output && sha256sum RetroVault.vpk > SHA256SUMS.txt)
-          "$VITASDK/bin/arm-vita-eabi-nm" -C build-ps1/player_ps1 > ../evidence/player_ps1-symbols.txt
-          cp build-ps1/player_ps1.map ../evidence/player_ps1.map
-          cp build-ps1/player_ps1 ../evidence/player_ps1.elf
-          "$VITASDK/bin/arm-vita-eabi-readelf" -lW build-ps1/player_ps1 > ../evidence/player_ps1-segments.txt
-          "$VITASDK/bin/arm-vita-eabi-nm" --defined-only build-ps1/libpcsx_rearmed_vita.a > ../evidence/ps1-core-all-symbols.txt
-          grep -Eq ' [Tt] new_dynarec_init(\.|$)' ../evidence/ps1-core-all-symbols.txt
-          grep -Eq ' [Dd] _newlib_vm_size_user$' ../evidence/ps1-core-all-symbols.txt
-          grep -Eq ' [Tt] getVMBlock$' ../evidence/player_ps1-symbols.txt
-          grep -Eq ' [Tt] __wrap_abort$' ../evidence/player_ps1-symbols.txt
-          # Verify the patched code survived native compilation and linkage.
-          strings build-ps1/player_ps1 > "$RUNNER_TEMP/rv-ps1-strings"
-          grep -F 'Fix6: far conditional branch redirected' "$RUNNER_TEMP/rv-ps1-strings"
-          grep -F 'genjmp: out of range' "$RUNNER_TEMP/rv-ps1-strings"
-          # Confirm real callsites were redirected, and preserve the matching addresses.
-          "$VITASDK/bin/arm-vita-eabi-objdump" -d build-ps1/player_ps1 > "$RUNNER_TEMP/rv-ps1.disasm"
-          python3 - "$RUNNER_TEMP/rv-ps1.disasm" <<'PY' | tee ../evidence/ps1-abort-callsites.txt
-          import re, sys
-          func = ''
-          matches = []
-          with open(sys.argv[1]) as f:
-              for line in f:
-                  m = re.match(r'^\s*[0-9a-f]+ <(.*)>:', line)
-                  if m: func = m.group(1)
-                  if re.search(r'\b(?:blx?|b(?:\.w)?)\s+.*<[^>]*__wrap_abort[^>]*>', line):
-                      matches.append(func + ' : ' + line.strip())
-          print('\n'.join(matches))
-          assert matches, 'No redirected abort callsites found'
-          PY
-          "$VITASDK/bin/arm-vita-eabi-objdump" -s -j .data._newlib_vm_size_user build-ps1/libpcsx_rearmed_vita.a > ../evidence/ps1-vm-size-section.txt
-          wc -c ../output/RetroVault.vpk | tee ../output/VPK-SIZE.txt
-          printf '%s\n' 'Fix 6 targeted correction: ARM Vita conditional branches use existing nearby trampolines when needed. Retains the 16 MiB VM contract, original range guard and bounded Fix5 abort diagnostic. Host/native checks are not physical Vita testing. Offline-only hardware candidate; no server changes. Keep Fix3 as fallback. If PS1 aborts, photograph ux0:/data/RetroVault/ps1-fix6-abort.log. If it boots, measure FPS and loading time.' > ../output/TEST-STATUS.txt
-      - name: Upload VPK candidate (not a release)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Upload VPK (test only)
+        uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.19-PS1-Fix6-far-branch-candidate
+          name: RetroVault-2.19-Session-Diagnostic-VPK
           path: output/
-          retention-days: 7
           if-no-files-found: error
-      - name: Upload corresponding code and exact upstream revision
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: RetroVault-2.19-PS1-source
-          path: source-review/
-          retention-days: 7
-          if-no-files-found: error
-      - name: Upload logs even if the build fails
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: RetroVault-2.19-PS1-build-evidence
-          path: |
-            evidence/
-            RetroVaultVita/build-logs/
-          retention-days: 7
-          if-no-files-found: warn

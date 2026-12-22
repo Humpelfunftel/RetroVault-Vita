@@ -1,8 +1,7 @@
-
 {
   "schema": 1,
-  "revision": 20,
+  "revision": 21,
   "enabled": true,
-  "title": "Project Eclipse is officially here!",
-  "body": "RetroVault 2.18 - Project Eclipse has arrived!\n\nDiscover a completely redesigned interface, animated companions, customizable profiles, 24 achievements, World Chat, a News Hub and an expanded integrated Update Center.\n\nThis is the biggest RetroVault update yet, and development will continue with new content, performance improvements and future PlayStation 1 support.\n\nCheck for updates to discover Eclipse. Back up your existing data before installing.\n\nThank you for supporting RetroVault, and Merry Christmas!"
+  "title": "Thank you! RetroVault 2.19 is coming!",
+  "body": "A huge thank you to everyone downloading, supporting and enjoying RetroVault!\n\nDevelopment of RetroVault 2.19 is underway!\n\nWHAT WE ARE WORKING ON:\n\n- PlayStation 1 support and optimized emulation performance.\n- Automatic login and improved online player counters.\n- Faster World Chat access.\n- Faster startup and smoother library navigation.\n- New achievements and XP opportunities.\n- Unique animated artifacts for every companion.\n- Dynamic morning, day, evening and night environments.\n- Expanded game covers, information and descriptions.\n\nYOUR REQUESTS ARE WELCOME!\n\nAre you missing a specific game cover, description or game information? Send a message on our official Discord server with the game title and console. I will do my best to include your requests in upcoming database updates.\n\nThank you for being part of the RetroVault community. Your support and feedback mean a lot to me!\n\nHappy retro gaming!\n\n- RetroVault Developer"
 }

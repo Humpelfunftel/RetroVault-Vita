@@ -1447,6 +1447,250 @@ jobs:
             g++ -std=c++17 -Wall -Wextra -Werror $flags -Iinclude tests/ps1_feed_policy_test.cpp -o "$RUNNER_TEMP/rv-ps1-feed-policy-test"
             "$RUNNER_TEMP/rv-ps1-feed-policy-test"
           done
+      - name: Fix approved indexed cover image downloads and verify PS1 cache
+        working-directory: RetroVaultVita
+        shell: bash
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/rv-cover-hotfix"
+          mkdir -p "$t"
+          cat > "$t/indexed_artwork_transport.hpp" <<'POLICY'
+          #pragma once
+          #include "official_update_transport.hpp"
+          #include <algorithm>
+          #include <string_view>
+
+          namespace rv::online::indexed_artwork {
+          // Separate worker-only permission: exact public box-art inventory paths.
+          // The OnlineWork owner has already validated the source and catalogue identity.
+          // This transport does not grant Wikipedia, arbitrary GitHub paths, or any
+          // permission to the general update/news/community transports.
+          inline bool allowed(const HttpRequest& r) {
+              using namespace official_updates;
+              if(!ca(r.caBundlePath)||r.maxBytes==0||r.maxBytes>4*MiB||
+                 r.timeoutMs==0||r.timeoutMs>20000||r.maxRedirects!=0||r.headOnly||
+                 r.rangeStart||r.rangeLength||r.rangeTotal||r.fresh||r.betaJson||
+                 !r.betaBearer.empty()||!r.betaBody.empty()||r.communityJson||
+                 !r.communityPublishableKey.empty()||!r.communityBearer.empty()||!r.communityBody.empty())
+                  return false;
+              ValidatedUrl u;std::string error;
+              if(!validateUrl(r.url,r.allowedHosts,u,error)||u.canonical!=r.url||
+                 r.allowedHosts!=std::vector<std::string>{u.host}||u.target.find('?')!=std::string::npos)
+                  return false;
+              std::string_view path(u.target);
+              if(u.host=="raw.githubusercontent.com"){
+                  constexpr std::string_view root="/libretro-thumbnails/";
+                  if(!begins(path,root))return false;
+                  path.remove_prefix(root.size());
+                  const auto sep=path.find('/');
+                  if(sep==path.npos)return false;
+                  const auto repo=path.substr(0,sep);
+                  constexpr std::string_view repos[]={
+                      "Nintendo_-_Nintendo_Entertainment_System","Nintendo_-_Super_Nintendo_Entertainment_System",
+                      "Nintendo_-_Game_Boy","Nintendo_-_Game_Boy_Color","Nintendo_-_Game_Boy_Advance",
+                      "Nintendo_-_Nintendo_DS","Sega_-_Master_System_-_Mark_III","Sega_-_Game_Gear",
+                      "Sega_-_Mega_Drive_-_Genesis","SNK_-_Neo_Geo_Pocket","SNK_-_Neo_Geo_Pocket_Color"
+          #ifdef RV_WITH_PS1
+                      ,"Sony_-_PlayStation"
+          #endif
+                  };
+                  bool known=false;for(auto allowedRepo:repos)known|=repo==allowedRepo;
+                  if(!known)return false;
+                  path.remove_prefix(sep+1);
+                  if(path.size()<=40||path[40]!='/'||
+                     !std::all_of(path.begin(),path.begin()+40,[](char c){return (c>='0'&&c<='9')||(c>='a'&&c<='f');}))
+                      return false;
+                  path.remove_prefix(40);
+                  constexpr std::string_view box="/Named_Boxarts/";
+                  if(!begins(path,box))return false;
+                  path.remove_prefix(box.size());
+                  if(path.empty()||path.size()>1536||path.find('/')!=path.npos||
+                     !(ends(path,".png")||ends(path,".jpg")||ends(path,".jpeg")))return false;
+                  // The source validator uses percentEncode on a single inventory filename.
+                  // Match that encoded component shape, in addition to validateUrl's
+                  // controls, separators, nested escapes and traversal checks.
+                  if(!std::all_of(path.begin(),path.end(),[](char c){
+                      return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||
+                          c=='-'||c=='_'||c=='.'||c=='~'||c=='%';
+                  }))return false;
+                  return true;
+              }
+              if(u.host=="art.gametdb.com"){
+                  constexpr std::string_view ds="/ds/coverS/";
+                  if(r.maxBytes>2*MiB||!begins(path,ds))return false;
+                  path.remove_prefix(ds.size());
+                  if(path.size()!=11||path[2]!='/'||!ends(path,".png"))return false;
+                  const auto region=path.substr(0,2);
+                  constexpr std::string_view regions[]={"US","EN","JA","FR","DE","ES","IT","KO","ZH","PT","NL","AU"};
+                  bool known=false;for(auto v:regions)known|=region==v;
+                  return known&&std::all_of(path.begin()+3,path.begin()+7,[](char c){
+                      return (c>='A'&&c<='Z')||(c>='0'&&c<='9');
+                  });
+              }
+              return false;
+          }
+          }
+          POLICY
+          cat > "$t/apply_artwork.py" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1])
+          policy=Path(sys.argv[2]).read_text()
+          assert not (root/'include/indexed_artwork_transport.hpp').exists()
+          (root/'include/indexed_artwork_transport.hpp').write_text(policy)
+          def edit(path, replacements):
+              p=root/path
+              s=p.read_text()
+              for old,new in replacements:
+                  assert s.count(old)==1,(path,old)
+                  s=s.replace(old,new)
+              p.write_text(s)
+          edit('include/online_http.hpp',[
+           ('// Fixed read-only Project Eclipse developer news feeds and verified art route; no general network access.',
+            '''// Validated indexed box-art only, with separate immutable path and byte policy.
+          HttpResponse fetchIndexedArtwork(const HttpRequest& request,
+              const std::function<bool()>& cancelled = {},
+              const std::function<void(std::uint64_t,std::uint64_t)>& progress = {});
+          // Fixed read-only Project Eclipse developer news feeds and verified art route; no general network access.''')
+          ])
+          edit('src/online_http.cpp',[
+           ('#include "official_update_transport.hpp"','#include "official_update_transport.hpp"\n#include "indexed_artwork_transport.hpp"'),
+           ('HttpResponse fetchReleaseNews(const HttpRequest& req,const std::function<bool()>& cancelled){',
+            '''HttpResponse fetchIndexedArtwork(const HttpRequest& req,const std::function<bool()>& cancelled,
+              const std::function<void(std::uint64_t,std::uint64_t)>& progress){
+              if(!indexed_artwork::allowed(req)){HttpResponse r;r.error="Indexed artwork route rejected by HTTPS policy";return r;}
+              return fetchImpl(req,cancelled,progress,std::string{},0);
+          }
+          HttpResponse fetchReleaseNews(const HttpRequest& req,const std::function<bool()>& cancelled){''')
+          ])
+          edit('src/online_work.cpp',[
+           ('bool tgdbCover = false) {','bool tgdbCover = false, bool indexedArtwork = false) {'),
+           ('backend ? backend(req, cancel, progress) : fetch(req, cancel, progress);',
+            'backend ? backend(req, cancel, progress) : (indexedArtwork ? fetchIndexedArtwork(req, cancel, progress) : fetch(req, cancel, progress));'),
+           ('response = fetch(req, cancel, progress);',
+            'response = indexedArtwork ? fetchIndexedArtwork(req, cancel, progress) : fetch(req, cancel, progress);'),
+           ('request(a.url, large?2*CoverLimit:CoverLimit, r, error, nullptr, fromTgdb)',
+            'request(a.url, large?2*CoverLimit:CoverLimit, r, error, nullptr, fromTgdb, !fromTgdb)')
+          ])
+          PYTHON
+          cat > "tests/indexed_artwork_transport_test.cpp" <<'ROUTETEST'
+          #include "indexed_artwork_transport.hpp"
+          #include <cassert>
+          #include <fstream>
+          #include <iostream>
+
+          using namespace rv::online;
+          using indexed_artwork::allowed;
+          int main(int argc,char** argv){
+              HttpRequest r; r.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
+              r.allowedHosts={"raw.githubusercontent.com"};r.maxBytes=2*1024*1024;r.maxRedirects=0;r.timeoutMs=20000;
+              const std::string root="https://raw.githubusercontent.com/libretro-thumbnails/";
+              const std::string pin="884cb73f9df889413c97366484ccfc84dade9875";
+              const std::string p=root+"Sony_-_PlayStation/"+pin+"/Named_Boxarts/";
+              r.url=p+"Tekken%203%20%28USA%29.png";
+          #ifdef RV_WITH_PS1
+              assert(allowed(r));
+          #else
+              assert(!allowed(r));
+          #endif
+              // Generic updater is still unable to fetch artwork.
+              assert(!official_updates::allowed(r));
+              for(auto path:{"Crash%20Bandicoot%20-%20Warped%20%28USA%29.png",
+                             "Harvest%20Moon%20-%20Back%20to%20Nature%20%28USA%29.png"}){
+                  r.url=p+path;
+          #ifdef RV_WITH_PS1
+                  assert(allowed(r));
+          #else
+                  assert(!allowed(r));
+          #endif
+              }
+              // Existing verified indexed artwork repositories work independently.
+              r.url=root+"Nintendo_-_Game_Boy/"+pin+"/Named_Boxarts/Fixture.png";assert(allowed(r));
+              const auto ok=r;
+              for(auto url:{root+"OtherRepo/"+pin+"/Named_Boxarts/Fixture.png",
+                  root+"Nintendo_-_Game_Boy/master/Named_Boxarts/Fixture.png",
+                  root+"Nintendo_-_Game_Boy/"+pin+"/Named_Snaps/Fixture.png",
+                  root+"Nintendo_-_Game_Boy/"+pin+"/Named_Boxarts/sub/Fixture.png",
+                  ok.url+"?secret=1",ok.url+"#fragment",
+                  p+"%2fother.png",p+"%252fother.png",p+"%00bad.png",p+"bad%2e%2e/other.png",
+                  p+"file.zip",std::string("https://raw.githubusercontent.com/OtherOwner/OtherRepo/")+pin+"/Named_Boxarts/Fixture.png"}){
+                  r=ok;r.url=url;assert(!allowed(r));
+              }
+              r=ok;r.communityBearer="fixture";assert(!allowed(r));
+              r=ok;r.betaBody="fixture";assert(!allowed(r));
+              r=ok;r.rangeLength=1;assert(!allowed(r));
+              r=ok;r.headOnly=true;assert(!allowed(r));
+              r=ok;r.maxRedirects=1;assert(!allowed(r));
+              r=ok;r.fresh=true;assert(!allowed(r));
+              r=ok;r.maxBytes=4*1024*1024+1;assert(!allowed(r));
+              r=ok;r.timeoutMs=20001;assert(!allowed(r));
+              r=ok;r.caBundlePath="untrusted.ca";assert(!allowed(r));
+              r=ok;r.allowedHosts.push_back("example.test");assert(!allowed(r));
+              r=ok;r.allowedHosts={"art.gametdb.com"};r.url="https://art.gametdb.com/ds/coverS/US/ABCD.png";assert(allowed(r));
+              r.url="https://art.gametdb.com/ds/coverS/XX/ABCD.png";assert(!allowed(r));
+              if(argc==2){
+                  std::ifstream input(argv[1]);assert(input);
+                  std::string url;unsigned count=0;
+                  while(std::getline(input,url)){
+                      r=ok;r.url=url;
+                      r.allowedHosts={url.find("https://art.gametdb.com/")==0?"art.gametdb.com":"raw.githubusercontent.com"};
+                      if(!allowed(r)){std::cerr<<"Rejected inventory URL "<<url<<"\n";return 1;}++count;
+                  }
+                  assert(count==973);std::cout<<"PASS 973 real Cover-4 references\n";
+              }
+              std::cout<<"PASS exact indexed artwork routes and rejection of unrelated/credentialed/unsafe requests\n";
+          }
+          ROUTETEST
+          cat > "tests/ps1_cover_save_test.cpp" <<'SAVETEST'
+          #include "online_art.hpp"
+          #include <cassert>
+          #include <filesystem>
+          #include <fstream>
+          #include <iostream>
+          #include <sys/stat.h>
+          #include <unistd.h>
+          namespace fs=std::filesystem;
+          int main(int argc,char** argv){
+              assert(argc==3);
+              using namespace rv;
+              using namespace rv::online;
+              char tmp[]="/tmp/rv-ps1-art-XXXXXX";assert(mkdtemp(tmp));const fs::path root(tmp);
+              fs::create_directories(root/"roms/ps1");fs::create_directories(root/"online/staging");
+              Game g; g.console=Console::PS1;g.filename="Fixture (USA).chd";g.id="ps1/"+g.filename;
+              g.catalogId="ps1_0123456789ab";g.path=(root/"roms"/g.id).string();
+              std::ofstream(g.path)<<"synthetic local identity fixture, not a game";
+              struct stat s{};assert(stat(g.path.c_str(),&s)==0);g.size=s.st_size;g.romMtime=s.st_mtime;
+              const auto path=(root/"online/staging/rv-online-fixture.png").string();
+              fs::copy_file(argv[1],path);
+              const std::string checksum=argv[2];assert(checksum.size()==64);
+              ArtSource source{"https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation/884cb73f9df889413c97366484ccfc84dade9875/Named_Boxarts/Fixture%20%28USA%29.png",
+                  "libretro-thumbnails-index","884cb73f9df889413c97366484ccfc84dade9875",checksum,"Synthetic artwork regression, no game asset.",g.catalogId};
+              assert(automaticCover(root.string(),g).empty());
+              auto r=saveAutomaticCover(root.string(),g,path,source);
+              if(!r.ok){std::cerr<<r.error<<"\n";return 1;}
+              assert(fs::is_regular_file(r.path));assert(automaticCover(root.string(),g)==r.path);
+              assert(fs::is_regular_file(g.path));
+              fs::remove_all(root);std::cout<<"PASS real PS1 automatic artwork saver and cached artwork reader with original synthetic image\n";
+          }
+          SAVETEST
+          python3 "$t/apply_artwork.py" . "$t/indexed_artwork_transport.hpp"
+          # Use real URL validator and separate artwork route. No actual provider requests during CI.
+          for flags in "" "-DRV_WITH_PS1=1"; do
+            g++ -std=c++17 -O1 -Wall -Wextra -Werror $flags -ffunction-sections -fdata-sections -Iinclude -Ithird_party/mbedtls/include tests/indexed_artwork_transport_test.cpp src/online_http.cpp -Wl,--gc-sections -pthread -o "$t/artwork-route-test"
+            "$t/artwork-route-test"
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Iinclude tests/official_update_transport_test.cpp -o "$t/official-route-test"
+            "$t/official-route-test"
+          done
+          # Verify the actual PS1 image cache saver using an original synthetic PNG.
+          /usr/bin/python3 - "$t" <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          import sys
+          Image.new("RGBA", (64,64), (90,140,200,255)).save(Path(sys.argv[1])/"fixture.png")
+          PY
+          g++ -std=c++17 -O1 -DRV_WITH_PS1=1 -ffunction-sections -fdata-sections -Iinclude tests/ps1_cover_save_test.cpp "$RUNNER_TEMP/rv219-db/console.cpp" src/online_art.cpp src/media.cpp -Wl,--gc-sections -lpng -ljpeg -lz -pthread -o "$t/cover-save-test"
+          "$t/cover-save-test" "$t/fixture.png" "$(sha256sum "$t/fixture.png" | cut -d' ' -f1)"
+          g++ -std=c++17 -fsyntax-only -DRV_WITH_PS1=1 -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/online_work.cpp
       - name: Preserve corresponding release source and pinned PS1 core
         run: |
           set -euo pipefail

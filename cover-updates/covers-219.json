@@ -1,0 +1,11 @@
+{
+  "kind": "rv-cover-feed",
+  "schema": 1,
+  "revision": 4,
+  "minimum_app": "2.19",
+  "cover_count": 973,
+  "bytes": 1445888,
+  "sha256": "f3d4cb55563a5a81047e5b5d8907eb6ca8058f064a5456875d3b76c8278c63a7",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-4/RetroVault-cover-r4.sqlite",
+  "changelog": "PS1 cover database: 759 additional verified title-linked box art references. Existing cover references retained. No image files are bundled. Requires PS1 catalog-enabled RetroVault 2.19."
+}

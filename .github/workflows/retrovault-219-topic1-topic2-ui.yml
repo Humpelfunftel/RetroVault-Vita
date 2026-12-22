@@ -191,6 +191,16 @@ jobs:
           echo 'ef24022ffbe80551901692f1951d9a57f7ebcc9562830f0c7d11a72664353afb  /tmp/rv219-vaultkeeper.patch' | sha256sum --check
           git apply --check /tmp/rv219-vaultkeeper.patch
           git apply /tmp/rv219-vaultkeeper.patch
+          # Fix the App::frame counter hiding the artifact animation function.
+          python3 - <<'PYFIX'
+          from pathlib import Path
+          p = Path("src/eclipse_alpha_ui.inc")
+          s = p.read_text()
+          old = "const auto f=frame("
+          new = "const auto f=::rv::eclipse::artifacts::frame("
+          assert s.count(old) == 2, "Expected exactly two artifact frame calls"
+          p.write_text(s.replace(old, new))
+          PYFIX
       - name: Fetch pinned PS1 core
         run: |
           set -euo pipefail

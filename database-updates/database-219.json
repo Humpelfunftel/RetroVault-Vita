@@ -1,11 +1,11 @@
 {
   "kind": "rv-description-feed",
   "schema": 1,
-  "revision": 16,
+  "revision": 17,
   "minimum_app": "2.19",
-  "description_count": 1934,
-  "bytes": 1818624,
-  "sha256": "02ea643d0ba78d75db0dfbc76c1c8194edc931a04ec89b0c2a86529ac9f0f838",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-10/RetroVault-descriptions-r16.sqlite",
-  "changelog": "100 PlayStation titles with English, German and Spanish descriptions and game information. Retains all 1834 entries from Database-9. PS1 editorial verification pending."
+  "description_count": 1984,
+  "bytes": 2011136,
+  "sha256": "6130e688c0f6336dbca7895a59111b26563817beb55bd1ef433c35630c4b38e3",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-11/RetroVault-descriptions-r17.sqlite",
+  "changelog": "50 additional PlayStation titles with English, German and Spanish descriptions and game information. 150 PlayStation entries and 1984 total entries; retains all Database-10 descriptions."
 }

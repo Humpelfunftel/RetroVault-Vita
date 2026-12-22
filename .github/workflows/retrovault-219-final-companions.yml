@@ -1393,6 +1393,60 @@ jobs:
           "$t/alias-test" database/catalog.sqlite database/pocket.sqlite database/ps1.sqlite
           # Syntax-check the modified real UI/model in the existing host preview ABI.
           g++ -std=c++17 -fsyntax-only -DRV_WITH_PS1=1 -DRV_CLOSED_COMMUNITY_TEST=1 -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_HOST_PREVIEW=1 -DRV_ONLINE_WORK_TESTING=1 '-DRV_R6_PUBLISHABLE_KEY="sb_publishable_test_only"' -DSCE_GXM_TEXTURE_FILTER_POINT=0 -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include src/main.cpp src/model.cpp src/translation_preview.cpp
+      - name: Fix and verify PS1 database HTTPS transport
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p = Path("include/official_update_transport.hpp")
+          s = p.read_text()
+          key = 'inline constexpr std::string_view Translations = '
+          assert s.count(key) == 1 and 'Database219 =' not in s and 'Covers219 =' not in s
+          s = s.replace(key, 'inline constexpr std::string_view Database219 = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/database-updates/database-219.json";\ninline constexpr std::string_view Covers219 = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/cover-updates/covers-219.json";\n' + key)
+          old = 'if(url==Database||url==Covers||url==Translations'
+          assert s.count(old) == 1
+          s = s.replace(old, 'if(url==Database||url==Covers||url==Database219||url==Covers219||url==Translations')
+          p.write_text(s)
+          PYTHON
+          cat > tests/ps1_feed_policy_test.cpp <<'CPP'
+          #include "description_update.hpp"
+          #include "cover_update.hpp"
+          #include "official_update_transport.hpp"
+          #include <cassert>
+          #include <iostream>
+          namespace rv::online {
+          const std::vector<std::string>& defaultAllowedHosts(){static const std::vector<std::string> empty;return empty;}
+          }
+          int main() {
+           using namespace rv::online;
+           HttpRequest r; r.caBundlePath="app0:/assets/certs/mozilla-ca.crt"; r.fresh=true; r.maxRedirects=0;
+           r.allowedHosts={"raw.githubusercontent.com"}; r.maxBytes=16*1024;
+           for (auto url : {rv::descriptions::FeedUrl, rv::covers::FeedUrl}) {
+             r.url=url; assert(official_updates::allowed(r));
+             auto bad=r; bad.url+="?other=1"; assert(!official_updates::allowed(bad));
+             bad=r; bad.fresh=false; assert(!official_updates::allowed(bad));
+             bad=r; bad.maxRedirects=1; assert(!official_updates::allowed(bad));
+             bad=r; bad.caBundlePath="untrusted.ca"; assert(!official_updates::allowed(bad));
+             bad=r; bad.allowedHosts.push_back("example.test"); assert(!official_updates::allowed(bad));
+             bad=r; bad.maxBytes++; assert(!official_updates::allowed(bad));
+             bad=r; bad.communityBearer="not-a-real-token"; assert(!official_updates::allowed(bad));
+             std::cout<<"PASS exact approved endpoint: "<<url<<"\n";
+           }
+           StreamRequest stream; stream.caBundlePath=r.caBundlePath; stream.allowedHosts={"github.com","release-assets.githubusercontent.com","objects.githubusercontent.com"};
+           stream.maxBytes=32*1024*1024;
+           for(auto url:{"https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-10/RetroVault-descriptions-r16.sqlite","https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-4/RetroVault-cover-r4.sqlite"}){
+            stream.url=url; assert(official_updates::allowed(stream));
+           }
+           std::cout<<"PASS approved package routes; rejection cases preserved\n";
+          }
+          CPP
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/official_update_transport_test.cpp -o "$RUNNER_TEMP/rv-official-transport-test"
+          "$RUNNER_TEMP/rv-official-transport-test"
+          for flags in "" "-DRV_WITH_PS1=1"; do
+            g++ -std=c++17 -Wall -Wextra -Werror $flags -Iinclude tests/ps1_feed_policy_test.cpp -o "$RUNNER_TEMP/rv-ps1-feed-policy-test"
+            "$RUNNER_TEMP/rv-ps1-feed-policy-test"
+          done
       - name: Preserve corresponding release source and pinned PS1 core
         run: |
           set -euo pipefail

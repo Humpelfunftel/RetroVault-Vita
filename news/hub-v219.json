@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "revision": 24,
+  "articles": [
+    {
+      "id": "eclipse-content-update-1",
+      "title": "Thank You, RetroVault Community!",
+      "body": "Project Eclipse is officially live!\n\nThank you to everyone who has downloaded RetroVault, shared feedback and supported the project.\n\nThree new content updates are already available!\n\nDATABASE 9\n65 new detailed game descriptions across nine retro systems, each containing at least 70 words.\n\nCOVER DATABASE 3\n200 additional cover references: 161 NES, 12 SNES, 15 Game Boy Advance and 12 Mega Drive / Genesis.\n\nTRANSLATION PACK 2\n149 games added or improved. A total of 20,127 entries covering 6,709 game titles in English, German and Spanish.\n\nAll three updates are available through Settings > Update Center. No new VPK required!\n\nI'm constantly working to make RetroVault better, faster, smoother and more complete.\n\nProject Eclipse is only the beginning!\n\nThank you for keeping RetroVault alive!\n\n- Humpelfunftel",
+      "date": "2026-12-20",
+      "art": "release-news-features",
+      "tab": 1,
+      "revision": 21,
+      "featured": true
+    },
+    {
+      "id": "eclipse-world-chat-invitation",
+      "title": "Come Say Hello in World Chat!",
+      "body": "Thank you for supporting RetroVault and Project Eclipse!\n\nDid you know that RetroVault has its own World Chat? Discuss your favorite retro games and share gaming experiences directly from your PS Vita.\n\nGETTING STARTED\n\n1. Open Community > World Chat.\n2. Create an account with a nickname and password.\n3. Accept the community rules.\n4. Sign in and write your first message. If account approval is required, please wait for approval.\n\nYour game library, saves and local progress remain independent of your chat account.\n\nPlease respect other players, keep conversations friendly and never share personal information. Reporting and blocking are available.\n\nEnjoy exploring World Chat!\n\n- Humpelfunftel",
+      "date": "2026-12-20",
+      "art": "release-news-chat",
+      "tab": 1,
+      "revision": 22,
+      "featured": true
+    },
+    {
+      "id": "eclipse-219-release",
+      "title": "Project Eclipse 2.19 - A New Generation Begins",
+      "body": "Welcome to RetroVault 2.19!\n\nPLAYSTATION ARRIVES\nPlayStation is the 12th supported console. Enjoy optimized PCSX ReARMed emulation, CUE/BIN, CHD, ISO and compatible PBP games, multi-disc playlists, disc switching, memory cards, save states and fullscreen options. New PS1 console details, documented title counts and discovery facts are included.\n\nCOMMUNITY AND WORLD CHAT\nAutomatic startup login, persistent sessions, faster chat entry, separate global and chat player counters, standby recovery and improved connection handling. The Community Safety panel now explains account setup and automatic login.\n\nECLIPSE COMES TO LIFE\nAll 10 original companions feature upgraded portraits, outfits and animations. Discover unique animated Living Artifacts, smoother home animations, seasonal effects and morning, day, evening and night lighting. Character stories are available in English, German and Spanish.\n\nNEW ACHIEVEMENTS\n32 achievements instead of 24! Eight new PS1, collection and cross-console milestones, with new trophy icons and XP rewards.\n\nVAULTKEEPER COLLECTION\nA special founder-exclusive animated raccoon companion, avatar, outfits, banner, frame, home and unique artifact.\n\nEXPANDED DATABASES\n867 PlayStation catalogue entries and 1,001 game title aliases. Cover Database 4 contains 973 artwork references across supported systems. Database 10 introduces multilingual descriptions and information for 100 PS1 games. Additional titles will follow in future packs.\n\nUPDATE CENTER AND NEWS\nGame databases, covers, translations and customization packs can be updated independently. New News Hub support for downloadable artwork and enlarged image viewing.\n\nPERFORMANCE AND STABILITY\nImproved library responsiveness, animation resources, network recovery and PS1 performance. Existing saves, profiles, settings and achievements are preserved.\n\nTHANK YOU!\nRetroVault has reached over 1,500 downloads! Have a favorite game missing its cover or description? Share your requests on our Discord. Thank you for supporting the project.\n\nHappy retro gaming! - Humpelfunftel",
+      "date": "2026-12-22",
+      "art": "hd-7242c834dcfa337c69f7e31a0ef3d9f201083f0997c04dcd71e109a6d6a551ef",
+      "tab": 1,
+      "revision": 24,
+      "featured": true,
+      "images": [
+        "hd-7242c834dcfa337c69f7e31a0ef3d9f201083f0997c04dcd71e109a6d6a551ef",
+        "release-news-features",
+        "release-news-welcome"
+      ]
+    }
+  ]
+}

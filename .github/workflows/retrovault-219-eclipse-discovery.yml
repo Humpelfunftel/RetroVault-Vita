@@ -1,0 +1,213 @@
+name: RetroVault 2.19 - Eclipse discovery candidate
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Optional run ID containing RetroVault-2.19-Community-Diagnostic-source; blank searches artifacts"
+        required: false
+        type: string
+      ps1_frameskip:
+        description: "PS1 rendering test: disabled = baseline; fixed_interval = skip one rendered frame"
+        type: choice
+        options: [disabled, fixed_interval]
+        default: fixed_interval
+      publishable_key:
+        description: "Optional Supabase sb_publishable_ key (not service role); blank uses repository configuration"
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Locate exact diagnostic source artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SOURCE_RUN" ]]; then
+            [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+            endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts?per_page=100"
+          else
+            endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100&name=RetroVault-2.19-Community-Diagnostic-source"
+          fi
+          gh api --paginate "$endpoint" --jq '.artifacts[] | select(.expired == false and .name == "RetroVault-2.19-Community-Diagnostic-source") | .id' > /tmp/rv-artifacts
+          mkdir -p baseline
+          found=0
+          while read -r id; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > /tmp/rv-source.zip
+            unzip -oq /tmp/rv-source.zip -d baseline
+            if echo 'c5e68407d725835efe178ced329f4486e2729c13837fbcacfdd56a1c65842cfc  baseline/RetroVault-2.19-source.tar.gz' | sha256sum -c; then
+              found=1; break
+            fi
+            rm -rf baseline; mkdir baseline
+          done < /tmp/rv-artifacts
+          test "$found" = 1 || { echo 'Exact diagnostic source artifact not found or expired'; exit 1; }
+          tar -xzf baseline/RetroVault-2.19-source.tar.gz
+      - name: Apply verified session diagnostic patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'ZGlmZiAtLWdpdCBhL2luY2x1ZGUvY29tbXVuaXR5X3J2MjE5X3Nlc3Npb24uaHBwIGIvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKaW5kZXggYTE4Y2E2Yy4uYmY2YTE3ZSAxMDA2NDQKLS0tIGEvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKKysrIGIvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKQEAgLTQyLDggKzQyLDEzIEBAIGlubGluZSBib29sIGVyYXNlX3Nlc3Npb24oY29uc3Qgc3RkOjpzdHJpbmcmIHBhdGgpewogICAgIGNvbnN0IGJvb2wgYz1zdGQ6OnJlbW92ZSgocGF0aCsiLm9sZCIpLmNfc3RyKCkpPT0wfHxlcnJubz09RU5PRU5UOwogICAgIHJldHVybiBhJiZiJiZjOwogfQotaW5saW5lIGJvb2wgc2F2ZV9zZXNzaW9uKGNvbnN0IHN0ZDo6c3RyaW5nJiBwYXRoLGNvbnN0IFNhdmVkU2Vzc2lvbiYgcyl7Ci0gICAgaWYoIXMudmFsaWQoKSlyZXR1cm4gZmFsc2U7CitpbmxpbmUgYm9vbCBzYXZlX3Nlc3Npb24oY29uc3Qgc3RkOjpzdHJpbmcmIHBhdGgsY29uc3QgU2F2ZWRTZXNzaW9uJiBzLGNvbnN0IGNoYXIqKiBlcnJvcj1udWxscHRyKXsKKyAgICBhdXRvIGZhaWw9WyZdKGNvbnN0IGNoYXIqIGNvZGUpe2lmKGVycm9yKSplcnJvcj1jb2RlO3JldHVybiBmYWxzZTt9OworICAgIGlmKGVycm9yKSplcnJvcj0iT0siOworICAgIGlmKHMucHJvZmlsZS5zaXplKCkhPTMyfHwhc3RkOjphbGxfb2Yocy5wcm9maWxlLmJlZ2luKCkscy5wcm9maWxlLmVuZCgpLFtdKGNoYXIgYyl7cmV0dXJuIChjPj0nMCcmJmM8PSc5Jyl8fChjPj0nYScmJmM8PSdmJyk7fSkpcmV0dXJuIGZhaWwoIlBST0ZJTEUiKTsKKyAgICBpZihlbWFpbEZvcihzLm5pY2tuYW1lKS5lbXB0eSgpKXJldHVybiBmYWlsKCJOSUNLTkFNRSIpOworICAgIGlmKCFpZChzLnVzZXIpKXJldHVybiBmYWlsKCJVU0VSIElEIik7CisgICAgaWYoIWJldGE6OnNhZmVUb2tlbihzLnJlZnJlc2gpKXJldHVybiBmYWlsKCJUT0tFTiBGT1JNQVQiKTsKICAgICBhdXRvIGo9SnNvbnt7InByb2ZpbGUiLHMucHJvZmlsZX0seyJuaWNrbmFtZSIscy5uaWNrbmFtZX0seyJ1c2VyIixzLnVzZXJ9LHsicmVmcmVzaF90b2tlbiIscy5yZWZyZXNofX07CiAgICAgYXV0byByYXc9ai5kdW1wKCk7YmV0YTo6Y2xlYXJTZWNyZXQoalsicmVmcmVzaF90b2tlbiJdLmdldF9yZWY8c3RkOjpzdHJpbmcmPigpKTsKICAgICBzdHJ1Y3QgR3VhcmR7c3RkOjpzdHJpbmcmIHM7fkd1YXJkKCl7YmV0YTo6Y2xlYXJTZWNyZXQocyk7fX0gZ3VhcmR7cmF3fTsKQEAgLTU1LDcgKzYwLDcgQEAgaW5saW5lIGJvb2wgc2F2ZV9zZXNzaW9uKGNvbnN0IHN0ZDo6c3RyaW5nJiBwYXRoLGNvbnN0IFNhdmVkU2Vzc2lvbiYgcyl7CiAjZWxzZQogICAgIGNvbnN0IGludCBmZD06Om9wZW4odGVtcC5jX3N0cigpLE9fV1JPTkxZfE9fQ1JFQVR8T19FWENMLDA2MDApOwogI2VuZGlmCi0gICAgaWYoZmQ8MClyZXR1cm4gZmFsc2U7CisgICAgaWYoZmQ8MClyZXR1cm4gZmFpbCgiT1BFTiIpOwogICAgIHNpemVfdCBwb3M9MDt3aGlsZShwb3M8cmF3LnNpemUoKSl7CiAjaWZkZWYgX192aXRhX18KICAgICAgICAgaW50IG49c2NlSW9Xcml0ZShmZCxyYXcuZGF0YSgpK3BvcyxyYXcuc2l6ZSgpLXBvcyk7CkBAIC02NiwxNyArNzEsMTkgQEAgaW5saW5lIGJvb2wgc2F2ZV9zZXNzaW9uKGNvbnN0IHN0ZDo6c3RyaW5nJiBwYXRoLGNvbnN0IFNhdmVkU2Vzc2lvbiYgcyl7CiAgICAgICAgIHBvcys9c2l6ZV90KG4pOwogICAgIH0KICNpZmRlZiBfX3ZpdGFfXwotICAgIGJvb2wgb2s9cG9zPT1yYXcuc2l6ZSgpJiZzY2VJb1N5bmNCeUZkKGZkLDApPT0wOyBpZihzY2VJb0Nsb3NlKGZkKSE9MClvaz1mYWxzZTsKKyAgICBjb25zdCBib29sIHN5bmNlZD1wb3M9PXJhdy5zaXplKCkmJnNjZUlvU3luY0J5RmQoZmQsMCk9PTA7CisgICAgY29uc3QgYm9vbCBjbG9zZWQ9c2NlSW9DbG9zZShmZCk9PTA7CiAjZWxzZQotICAgIGJvb2wgb2s9cG9zPT1yYXcuc2l6ZSgpJiY6OmZzeW5jKGZkKT09MDsgaWYoOjpjbG9zZShmZCkhPTApb2s9ZmFsc2U7CisgICAgY29uc3QgYm9vbCBzeW5jZWQ9cG9zPT1yYXcuc2l6ZSgpJiY6OmZzeW5jKGZkKT09MDsKKyAgICBjb25zdCBib29sIGNsb3NlZD06OmNsb3NlKGZkKT09MDsKICNlbmRpZgotICAgIGlmKCFvayl7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFsc2U7fQorICAgIGlmKHBvcyE9cmF3LnNpemUoKXx8IXN5bmNlZHx8IWNsb3NlZCl7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFpbChwb3MhPXJhdy5zaXplKCk/IldSSVRFIjohc3luY2VkPyJTWU5DIjoiQ0xPU0UiKTt9CiAgICAgaWYoc3RkOjpyZW5hbWUodGVtcC5jX3N0cigpLHBhdGguY19zdHIoKSk9PTApe3N0ZDo6cmVtb3ZlKG9sZC5jX3N0cigpKTtyZXR1cm4gdHJ1ZTt9CiAgICAgLy8gVml0YSBtYXkgcmVmdXNlIHJlbmFtZS1vdmVyLWV4aXN0aW5nLiBLZWVwIHRoZSBvbGQgY3JlZGVudGlhbCB1bnRpbAogICAgIC8vIHRoZSBuZXcgY29tcGxldGUgZmlsZSBpcyBpbnN0YWxsZWQ7IG5ldmVyIGxvYWQgLm9sZCBhcyBhIHZhbGlkIHNlc3Npb24uCi0gICAgaWYoc3RkOjpyZW1vdmUob2xkLmNfc3RyKCkpIT0wJiZlcnJubyE9RU5PRU5UKXtzdGQ6OnJlbW92ZSh0ZW1wLmNfc3RyKCkpO3JldHVybiBmYWxzZTt9Ci0gICAgaWYoc3RkOjpyZW5hbWUocGF0aC5jX3N0cigpLG9sZC5jX3N0cigpKSE9MCl7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFsc2U7fQotICAgIGlmKHN0ZDo6cmVuYW1lKHRlbXAuY19zdHIoKSxwYXRoLmNfc3RyKCkpIT0wKXsodm9pZClzdGQ6OnJlbmFtZShvbGQuY19zdHIoKSxwYXRoLmNfc3RyKCkpO3N0ZDo6cmVtb3ZlKHRlbXAuY19zdHIoKSk7cmV0dXJuIGZhbHNlO30KKyAgICBpZihzdGQ6OnJlbW92ZShvbGQuY19zdHIoKSkhPTAmJmVycm5vIT1FTk9FTlQpe3N0ZDo6cmVtb3ZlKHRlbXAuY19zdHIoKSk7cmV0dXJuIGZhaWwoIlJFTkFNRSIpO30KKyAgICBpZihzdGQ6OnJlbmFtZShwYXRoLmNfc3RyKCksb2xkLmNfc3RyKCkpIT0wKXtzdGQ6OnJlbW92ZSh0ZW1wLmNfc3RyKCkpO3JldHVybiBmYWlsKCJSRU5BTUUiKTt9CisgICAgaWYoc3RkOjpyZW5hbWUodGVtcC5jX3N0cigpLHBhdGguY19zdHIoKSkhPTApeyh2b2lkKXN0ZDo6cmVuYW1lKG9sZC5jX3N0cigpLHBhdGguY19zdHIoKSk7c3RkOjpyZW1vdmUodGVtcC5jX3N0cigpKTtyZXR1cm4gZmFpbCgiUkVOQU1FIik7fQogICAgIHN0ZDo6cmVtb3ZlKG9sZC5jX3N0cigpKTtyZXR1cm4gdHJ1ZTsKIH0KIC8vIFRva2VuIHJvdGF0aW9uIG11c3QgYmUgc2F2ZWQgYmVmb3JlIGluZGVwZW5kZW50IFJQQ3M6IHRpbWVvdXQvcGVuZGluZyBtdXN0CmRpZmYgLS1naXQgYS9zcmMvZWNsaXBzZV9jb21tdW5pdHlfY2xvc2VkX3VpLmluYyBiL3NyYy9lY2xpcHNlX2NvbW11bml0eV9jbG9zZWRfdWkuaW5jCmluZGV4IDY5OWVhMzkuLjk1NzQyZDkgMTAwNjQ0Ci0tLSBhL3NyYy9lY2xpcHNlX2NvbW11bml0eV9jbG9zZWRfdWkuaW5jCisrKyBiL3NyYy9lY2xpcHNlX2NvbW11bml0eV9jbG9zZWRfdWkuaW5jCkBAIC0yNDUsOCArMjQ1LDkgQEAKICAgICAgICAgdXBkYXRlOjpkZXRhaWw6OldvcmtlckxvY2sgbG9jayhlY0F1dG9TdG9yYWdlTG9jayk7CiAgICAgICAgIGlmKGVjTGl2ZUNhbmNlbGxlZC5sb2FkKCkpcmV0dXJuIGZhbHNlOwogICAgICAgICBjb21tdW5pdHk6OnI2OjpTYXZlZFNlc3Npb24gcztzLnByb2ZpbGU9cHJvZmlsZTtzLm5pY2tuYW1lPW5pY2tuYW1lO3MudXNlcj1nLnVzZXI7cy5yZWZyZXNoPWcucmVmcmVzaDsKLSAgICAgICAgY29uc3QgYm9vbCBvaz1jb21tdW5pdHk6OnI2OjpzYXZlX3Nlc3Npb24ocGF0aCxzKTsKLSAgICAgICAgaWYoIW9rKWVjUjZEaWFnbm9zdGljPSJTRVNTSU9OIFNUT1JBR0UiOworICAgICAgICBjb25zdCBjaGFyKiBlcnJvcj0iVU5LTk9XTiI7CisgICAgICAgIGNvbnN0IGJvb2wgb2s9Y29tbXVuaXR5OjpyNjo6c2F2ZV9zZXNzaW9uKHBhdGgscywmZXJyb3IpOworICAgICAgICBpZighb2spZWNSNkRpYWdub3N0aWM9c3RkOjpzdHJpbmcoIlNFU1NJT04gIikrZXJyb3I7CiAgICAgICAgIHJldHVybiBvazsKICAgICB9CiAgICAgdm9pZCBlY0F1dG9Mb2dvdXQoKXsK' | base64 -d > /tmp/rv-session.patch
+          git apply --check /tmp/rv-session.patch
+          git apply /tmp/rv-session.patch
+          echo 'LS0tIGEvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKKysrIGIvaW5jbHVkZS9jb21tdW5pdHlfcnYyMTlfc2Vzc2lvbi5ocHAKQEAgLTksNiArOSw3IEBACiAjaW5jbHVkZSA8dW5pc3RkLmg+CiAjaWZkZWYgX192aXRhX18KICNpbmNsdWRlIDxwc3AyL2lvL2ZjbnRsLmg+CisjaW5jbHVkZSA8cHNwMi9pby9zdGF0Lmg+CiAjZW5kaWYKIG5hbWVzcGFjZSBydjo6Y29tbXVuaXR5OjpyNiB7CiAvLyBBIHNpbmdsZSBzYXZlZCBzZXNzaW9uIGlzIGJvdW5kIHRvIHRoZSBsb2NhbCBwcm9maWxlIGFuZCBTdXBhYmFzZSB1c2VyLgpAQCAtNTQsMTMgKzU1LDQxIEBACiAgICAgc3RydWN0IEd1YXJke3N0ZDo6c3RyaW5nJiBzO35HdWFyZCgpe2JldGE6OmNsZWFyU2VjcmV0KHMpO319IGd1YXJke3Jhd307CiAgICAgY29uc3QgYXV0byB0ZW1wPXBhdGgrIi50bXAiLG9sZD1wYXRoKyIub2xkIjsKICAgICAvLyBOZXZlciBmb2xsb3cgYSBwcmUtZXhpc3RpbmcgdGVtcCBmaWxlLCBhbmQgbmV2ZXIgd3JpdGUgdGhlIHBhc3N3b3JkLgorI2lmZGVmIF9fdml0YV9fCisgICAgLy8gTmF0aXZlIGZpbGVzeXN0ZW0gY2FsbHMgYXZvaWQgbWl4aW5nIGxpYmMgZXJybm8gd2l0aCBWaXRhIGVycm9yIGNvZGVzLgorICAgIHN0YXRpYyB0aHJlYWRfbG9jYWwgY2hhciBkZXRhaWxbNjRdOworICAgIGF1dG8gbmF0aXZlRmFpbD1bJl0oY29uc3QgY2hhciogc3RhZ2UsaW50IHJjKXsKKyAgICAgICAgc3RkOjpzbnByaW50ZihkZXRhaWwsc2l6ZW9mKGRldGFpbCksIiVzIDB4JTA4WCIsc3RhZ2Usc3RhdGljX2Nhc3Q8dW5zaWduZWQ+KHJjKSk7CisgICAgICAgIHJldHVybiBmYWlsKGRldGFpbCk7CisgICAgfTsKKyAgICBjb25zdGV4cHIgdW5zaWduZWQgbm9FbnRyeT0weDgwMDEwMDAydTsKKyAgICBjb25zdGV4cHIgdW5zaWduZWQgaW52YWxpZEFyZ3VtZW50PTB4ODAwMTAwMTZ1OworICAgIGNvbnN0IGF1dG8gc2xhc2g9cGF0aC5maW5kX2xhc3Rfb2YoJy8nKTsKKyAgICBpZihzbGFzaD09c3RkOjpzdHJpbmc6Om5wb3MpcmV0dXJuIGZhaWwoIlBBUkVOVCBQQVRIIik7CisgICAgU2NlSW9TdGF0IHN0e307CisgICAgaW50IHJjPXNjZUlvR2V0c3RhdChwYXRoLnN1YnN0cigwLHNsYXNoKS5jX3N0cigpLCZzdCk7CisgICAgaWYocmM8MClyZXR1cm4gbmF0aXZlRmFpbCgiUEFSRU5UIixyYyk7CisgICAgaWYoIVNDRV9TX0lTRElSKHN0LnN0X21vZGUpKXJldHVybiBmYWlsKCJQQVJFTlQgTk9UIERJUkVDVE9SWSIpOworICAgIHJjPXNjZUlvR2V0c3RhdCh0ZW1wLmNfc3RyKCksJnN0KTsKKyAgICBpZihyYz49MCl7CisgICAgICAgIGlmKCFTQ0VfU19JU1JFRyhzdC5zdF9tb2RlKSlyZXR1cm4gZmFpbCgiVEVNUCBOT1QgUkVHVUxBUiIpOworICAgICAgICByYz1zY2VJb1JlbW92ZSh0ZW1wLmNfc3RyKCkpOworICAgICAgICBpZihyYzwwKXJldHVybiBuYXRpdmVGYWlsKCJURU1QIFJFTU9WRSIscmMpOworICAgIH1lbHNlIGlmKHN0YXRpY19jYXN0PHVuc2lnbmVkPihyYykhPW5vRW50cnkpcmV0dXJuIG5hdGl2ZUZhaWwoIlRFTVAgU1RBVCIscmMpOworICAgIGludCBmZD1zY2VJb09wZW4odGVtcC5jX3N0cigpLFNDRV9PX1dST05MWXxTQ0VfT19DUkVBVHxTQ0VfT19FWENMLDA2MDApOworICAgIC8vIFJldHJ5IGFuIGludmFsaWQtYXJndW1lbnQgcmVzdWx0IHdpdGggbW9kZSB6ZXJvIChWaXRhIEZBVCBkcml2ZXJzCisgICAgLy8gbWF5IGlnbm9yZSBVbml4IHBlcm1pc3Npb24gYml0cykuIFJldGFpbiBleGNsdXNpdmUgY3JlYXRpb24uCisgICAgaWYoc3RhdGljX2Nhc3Q8dW5zaWduZWQ+KGZkKT09aW52YWxpZEFyZ3VtZW50KXsKKyAgICAgICAgcmM9c2NlSW9HZXRzdGF0KHRlbXAuY19zdHIoKSwmc3QpOworICAgICAgICBpZihzdGF0aWNfY2FzdDx1bnNpZ25lZD4ocmMpIT1ub0VudHJ5KXJldHVybiBuYXRpdmVGYWlsKCJURU1QIFJFQ0hFQ0siLHJjKTsKKyAgICAgICAgZmQ9c2NlSW9PcGVuKHRlbXAuY19zdHIoKSxTQ0VfT19XUk9OTFl8U0NFX09fQ1JFQVR8U0NFX09fRVhDTCwwKTsKKyAgICB9CisgICAgaWYoZmQ8MClyZXR1cm4gbmF0aXZlRmFpbCgiT1BFTiIsZmQpOworI2Vsc2UKICAgICAodm9pZClzdGQ6OnJlbW92ZSh0ZW1wLmNfc3RyKCkpOwotI2lmZGVmIF9fdml0YV9fCi0gICAgY29uc3QgaW50IGZkPXNjZUlvT3Blbih0ZW1wLmNfc3RyKCksU0NFX09fV1JPTkxZfFNDRV9PX0NSRUFUfFNDRV9PX0VYQ0wsMDYwMCk7Ci0jZWxzZQogICAgIGNvbnN0IGludCBmZD06Om9wZW4odGVtcC5jX3N0cigpLE9fV1JPTkxZfE9fQ1JFQVR8T19FWENMLDA2MDApOworICAgIGlmKGZkPDApcmV0dXJuIGZhaWwoIk9QRU4iKTsKICNlbmRpZgotICAgIGlmKGZkPDApcmV0dXJuIGZhaWwoIk9QRU4iKTsKICAgICBzaXplX3QgcG9zPTA7d2hpbGUocG9zPHJhdy5zaXplKCkpewogI2lmZGVmIF9fdml0YV9fCiAgICAgICAgIGludCBuPXNjZUlvV3JpdGUoZmQscmF3LmRhdGEoKStwb3MscmF3LnNpemUoKS1wb3MpOwo=' | base64 -d > /tmp/rv-session-open.patch
+          git apply --check /tmp/rv-session-open.patch
+          git apply /tmp/rv-session-open.patch
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p = Path("include/community_rv219_session.hpp")
+          s = p.read_text()
+          # Match the established Vita profile storage mode; retain exclusive creation.
+          start = s.index('    int fd=sceIoOpen(temp.c_str(),')
+          end = s.index('    if(fd<0)return nativeFail("OPEN",fd);', start)
+          old = s[start:end]
+          assert old.count('sceIoOpen(') == 2
+          assert '0600' in old and 'invalidArgument' in old
+          s = s[:start] + '    // Match profiles.cpp: Vita system read/write bits are required.\n    const int fd=sceIoOpen(temp.c_str(),SCE_O_WRONLY|SCE_O_CREAT|SCE_O_EXCL,0606);\n' + s[end:]
+          s = s.replace('    constexpr unsigned invalidArgument=0x80010016u;\n', '')
+          p.write_text(s)
+          PYCODE
+          grep -F 'RV_TITLE_ID "RETROVLT1"' include/version.hpp
+          grep -F 'RV_VERSION "2.19"' include/version.hpp
+      - name: Apply PS1 performance instrumentation and optional frameskip
+        working-directory: RetroVaultVita
+        env:
+          PS1_FRAMESKIP: ${{ inputs.ps1_frameskip }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          p = Path("src/player.cpp")
+          s = p.read_text()
+          def replace(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          mode = os.environ.get("PS1_FRAMESKIP", "disabled") or "disabled"
+          assert mode in ("disabled", "fixed_interval")
+          key = '            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_memcard2") == 0)'
+          replace(key, '            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_frameskip_type") == 0) { v->value = "' + mode + '"; return true; }\n            if (isPs1(game.console) && std::strcmp(v->key, "pcsx_rearmed_frameskip_interval") == 0) { v->value = "1"; return true; }\n' + key)
+          replace('        double target = static_cast<double>(clockUs());', '        uint64_t perfCore = 0, perfRender = 0, perfOnline = 0, perfCount = 0;\n        double target = static_cast<double>(clockUs());')
+          replace('            tickEmbeddedOnline();\n            uint64_t begin = clockUs();', '            const auto onlineStart = clockUs();\n            tickEmbeddedOnline();\n            uint64_t begin = clockUs();\n            if (isPs1(game.console)) perfOnline += begin - onlineStart;')
+          replace('            core.run();', '            const auto coreStart = clockUs();\n            core.run();\n            if (isPs1(game.console)) { perfCore += clockUs() - coreStart; ++perfCount; }')
+          replace('            if (!upload()) { fatal = "player_load_failed_rom"; break; }\n            present();', '            const auto renderStart = clockUs();\n            if (!upload()) { fatal = "player_load_failed_rom"; break; }\n            present();\n            if (isPs1(game.console)) perfRender += clockUs() - renderStart;')
+          replace('            std::fclose(f);\n        }\n        result.elapsedSeconds', '            if (isPs1(game.console) && perfCount) std::fprintf(f, "ps1_target_fps=%.2f\\nps1_core_avg_us=%llu\\nps1_render_avg_us=%llu\\nps1_online_avg_us=%llu\\n", av.timing.fps, (unsigned long long)(perfCore/perfCount), (unsigned long long)(perfRender/perfCount), (unsigned long long)(perfOnline/perfCount));\n            std::fclose(f);\n        }\n        result.elapsedSeconds')
+          p.write_text(s)
+          PY
+      - name: Apply Community startup and connecting UI patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'LS0tIGEvc3JjL21haW4uY3BwCisrKyBiL3NyYy9tYWluLmNwcApAQCAtMjU3MSw2ICsyNTcxLDE2IEBACiAgICAgICAgIH0KICAgICAgICAgaWYoIWZhc3RSZXR1cm4pe3NwbGFzaExhYmVsKC41NmYsbG9jYWxIZWxwKHsiQ2hlY2tpbmcgbG9jYWwgdHJhbnNsYXRpb25zLi4uIiwiTG9rYWxlIMOcYmVyc2V0enVuZ2VuIHdlcmRlbiBnZXByw7xmdC4uLiIsIkNvbXByb2JhbmRvIHRyYWR1Y2Npb25lcyBsb2NhbGVzLi4uIn0pKTt0cmFuc2xhdGlvblJldmlzaW9uKCk7cHJlbG9hZExpYnJhcnlDb3ZlcnMoKTt9CiAgICAgICAgIGVsc2Ugd2FybVJldHVybmVkQ292ZXJzKCk7CisjaWYgZGVmaW5lZChSVl9DTE9TRURfQ09NTVVOSVRZX1RFU1QpICYmIGRlZmluZWQoUlZfUjZfRVhQRVJJTUVOVEFMX0xJVkUpCisgICAgICAgIC8vIFN0YXJ0IHJlYWwgc2F2ZWQtc2Vzc2lvbiBhdXRoZW50aWNhdGlvbiBiZWZvcmUgdGhlIGZpcnN0IGludGVyZmFjZSBmcmFtZS4KKyAgICAgICAgLy8gTm8gbmV0d29yayB3YWl0IG9uIHRoZSBVSSB0aHJlYWQ7IG1pc3Npbmcgc2Vzc2lvbnMgc3RheSBvZmZsaW5lLgorICAgICAgICBpZihwcm9maWxlU3RvcmUuYWN0aXZlKCkmJiFlY0xpdmUuaGFzU2Vzc2lvbigpJiZlY0xpdmVQcm9maWxlLmVtcHR5KCkmJgorICAgICAgICAgICBlY0F1dG9BdHRlbXB0UHJvZmlsZSE9cHJvZmlsZVN0b3JlLmFjdGl2ZUlkKCkpeworICAgICAgICAgICAgZWNBdXRvQXR0ZW1wdFByb2ZpbGU9cHJvZmlsZVN0b3JlLmFjdGl2ZUlkKCk7CisgICAgICAgICAgICBpZihlY0xpdmVTdGFydER1cmFibGUoc2NlS2VybmVsR2V0UHJvY2Vzc1RpbWVXaWRlKCkpJiYhZmFzdFJldHVybikKKyAgICAgICAgICAgICAgICBzcGxhc2hMYWJlbCguOTRmLGxvY2FsSGVscCh7IkxvZ2dpbmcgaW4uLi4iLCJBbm1lbGR1bmcgbMOkdWZ0Li4uIiwiSW5pY2lhbmRvIHNlc2nDs24uLi4ifSkpOworICAgICAgICB9CisjZW5kaWYKICAgICAgICAgaWYoIWZhc3RSZXR1cm4pc3BsYXNoTGFiZWwoLjk4Zixsb2NhbEhlbHAoeyJQcmVwYXJpbmcgaW50ZXJmYWNlLi4uIiwiT2JlcmZsw6RjaGUgd2lyZCB2b3JiZXJlaXRldC4uLiIsIlByZXBhcmFuZG8gaW50ZXJmYXouLi4ifSkpOwogICAgICAgICBpZihlY2xpcHNlTmF0aXZlKCkmJighcmV0dXJuZWR8fHNjcmVlbj09U2NyZWVuOjpFY2xpcHNlSG9tZSkpe2lmKCFyZXR1cm5lZCllY09wZW5Ib21lKCk7YmVnaW5GcmFtZSgpO2VjSG9tZSgpO3ZpdGEyZF9lbmRfZHJhd2luZygpO3ZpdGEyZF9zd2FwX2J1ZmZlcnMoKTt9CiAgICAgICAgIGVsc2Uge2JlZ2luRnJhbWUoKTtncmlkKCk7dml0YTJkX2VuZF9kcmF3aW5nKCk7dml0YTJkX3N3YXBfYnVmZmVycygpO30KLS0tIGEvc3JjL2VjbGlwc2VfYWxwaGFfdWkuaW5jCisrKyBiL3NyYy9lY2xpcHNlX2FscGhhX3VpLmluYwpAQCAtNTg0LDYgKzU4NCwxMCBAQAogICAgICAgICBpZihlY0NvbW11bml0eVBhZ2UpewogICAgICAgICAgICAgZWNDb21tdW5pdHlQYWdlPTE7IC8vIE9ubHkgdGhlIG1vZGVyYXRlZCBXb3JsZCBDaGF0IGlzIGFjY2Vzc2libGUuCiAjaWZkZWYgUlZfQ0xPU0VEX0NPTU1VTklUWV9URVNUCisjaWZkZWYgUlZfUjZfRVhQRVJJTUVOVEFMX0xJVkUKKyAgICAgICAgICAgIGlmKGVjTGl2ZVNpZ25pbmd8fGVjTGl2ZVJlc3VtaW5nfHxlY0xpdmVQYXJrZWQpZWNMaXZlRHJhd0Nvbm5lY3RpbmdTaGVsbCgpOworICAgICAgICAgICAgZWxzZQorI2VuZGlmCiAgICAgICAgICAgICBpZihlY0xpdmVDb25uZWN0ZWQoKXx8ZWNMaXZlUmVjb3ZlcmluZyllY0xpdmVEcmF3Q2hhdCgpOwogICAgICAgICAgICAgZWxzZSBlY0xpdmVEcmF3V2FpdGluZygpOwogI2Vsc2UKLS0tIGEvc3JjL2VjbGlwc2VfY29tbXVuaXR5X2Nsb3NlZF91aS5pbmMKKysrIGIvc3JjL2VjbGlwc2VfY29tbXVuaXR5X2Nsb3NlZF91aS5pbmMKQEAgLTgyOSw2ICs4MjksMjEgQEAKICAgICAgICAgfQogICAgICAgICBwcm9maWxlRmVuY2UoKTsKICAgICB9CisjaWZkZWYgUlZfUjZfRVhQRVJJTUVOVEFMX0xJVkUKKyAgICAvLyBEcmF3IHRoZSByb29tIGxheW91dCBpbW1lZGlhdGVseSwgd2l0aG91dCBleHBvc2luZyB1bnZhbGlkYXRlZCByb3dzIG9yCisgICAgLy8gZW5hYmxpbmcgYW55IGNvbXBvc2VyIGFjdGlvbi4gRXhpc3RpbmcgaW5wdXQgYW5kIHNlcnZlciBnYXRlcyByZW1haW4uCisgICAgdm9pZCBlY0xpdmVEcmF3Q29ubmVjdGluZ1NoZWxsKCl7CisgICAgICAgIGVjTGl2ZUNsZWFyVmlzaWJsZSgpOworICAgICAgICBlY0hlYWRlcihlbCgiV29ybGQgQ2hhdCIsIldlbHRjaGF0IiwiQ2hhdCBnbG9iYWwiKSk7ZWNFeHBhbmRlZFNpZGViYXIoMyk7CisgICAgICAgIGVjQ2FyZCh7MTkwLDEwOCw3NTgsNDN9KTsKKyAgICAgICAgdGV4dCgyMDcsMTM1LGVsKCJQdWJsaWMgbW9kZXJhdGVkIGNoYXQiLCJNb2RlcmllcnRlciDDtmZmZW50bGljaGVyIENoYXQiLCJDaGF0IHDDumJsaWNvIG1vZGVyYWRvIiksMTQsZWNGb2N1cygpLDU2MCk7CisgICAgICAgIHRleHQoNzcyLDEzNSxlbCgiQ29ubmVjdGluZy4uLiIsIlZlcmJpbmRlLi4uIiwiQ29uZWN0YW5kby4uLiIpLDEyLG11dGVkKCksMTY1KTsKKyAgICAgICAgZm9yKGludCBpPTA7aTwzOysraSllY0NhcmQoezE5MCwxNTkraSo4OSw3NTgsODR9KTsKKyAgICAgICAgdGV4dCgyMjAsMjgwLGVsKCJDaGVja2luZyBhY2Nlc3MgYW5kIGxvYWRpbmcgbWVzc2FnZXMuLi4iLCJadWdyaWZmIHVuZCBOYWNocmljaHRlbiB3ZXJkZW4gZ2VwcsO8ZnQuLi4iLCJDb21wcm9iYW5kbyBhY2Nlc28geSBjYXJnYW5kbyBtZW5zYWplcy4uLiIpLDE2LG11dGVkKCksNzAwKTsKKyAgICAgICAgZWNMYWJlbCh7MTkwLDQzOSw3NTgsNTN9LGVsKCJDb25uZWN0aW5nIOKAoiBXcml0aW5nIHVuYXZhaWxhYmxlIiwiVmVyYmluZGUg4oCiIFNjaHJlaWJlbiBuaWNodCB2ZXJmw7xnYmFyIiwiQ29uZWN0YW5kbyDigKIgRXNjcml0dXJhIG5vIGRpc3BvbmlibGUiKSxmYWxzZSwxNSk7CisgICAgICAgIGVjRm9vdGVyKGVsKCJPIEJhY2siLCJPIFp1csO8Y2siLCJPIEF0csOhcyIpKTsKKyAgICB9CisjZW5kaWYKICAgICB2b2lkIGVjTGl2ZURyYXdXYWl0aW5nKCl7CiAjaWZkZWYgUlZfUjZfRVhQRVJJTUVOVEFMX0xJVkUKICAgICAgICAgZWNIZWFkZXIoZWwoIldvcmxkIENoYXQiLCJXZWx0Y2hhdCIsIkNoYXQgZ2xvYmFsIikpO2VjRXhwYW5kZWRTaWRlYmFyKDMpOwo=' | base64 -d > /tmp/rv-community-startup.patch
+          git apply --check /tmp/rv-community-startup.patch
+          git apply /tmp/rv-community-startup.patch
+      - name: Apply aggregate presence and panel patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'LS0tIGEvc3JjL2VjbGlwc2VfY29tbXVuaXR5X2Nsb3NlZF91aS5pbmMKKysrIGIvc3JjL2VjbGlwc2VfY29tbXVuaXR5X2Nsb3NlZF91aS5pbmMKQEAgLTYxNyw3ICs2MTcsNyBAQAogI2lmZGVmIFJWX1I2X0VYUEVSSU1FTlRBTF9MSVZFCiAgICAgICAgICAgICAgICAgY29uc3QgYm9vbCByb29tQWN0aXZlPXNjcmVlbj09U2NyZWVuOjpFY2xpcHNlQ29tbXVuaXR5JiZlY0NvbW11bml0eVBhZ2U9PTE7CiAgICAgICAgICAgICAgICAgY29uc3QgYm9vbCB3YXNBdXRvPWVjQXV0b1Jlc3RvcmluZztlY0F1dG9SZXN0b3Jpbmc9ZmFsc2U7Ci0gICAgICAgICAgICAgICAgZWNQcmVzZW5jZUVsaWdpYmxlPXJvb21BY3RpdmU7ZWNQcmVzZW5jZURpcnR5PWZhbHNlO2VjUHJlc2VuY2VBdD0wOworICAgICAgICAgICAgICAgIGVjUHJlc2VuY2VFbGlnaWJsZT10cnVlO2VjUHJlc2VuY2VEaXJ0eT10cnVlO2VjUHJlc2VuY2VBdD0wO2VjUHJlc2VuY2VOZXh0PW5vdzsKICAgICAgICAgICAgICAgICBpZih3YXNBdXRvJiYhcm9vbUFjdGl2ZSl7CiAgICAgICAgICAgICAgICAgICAgIGlmKCFlY0xpdmUuc2V0U3RhdHVzT25seShlY0xpdmUuc25hcHNob3QoKS5nZW5lcmF0aW9uLHRydWUsdHJ1ZSkpe2VjTGl2ZVN0b3AoZmFsc2UpO3JldHVybjt9CiAgICAgICAgICAgICAgICAgICAgIGVjTGl2ZVBhcmtlZD10cnVlO2VjTGl2ZU9wZW5QZW5kaW5nPWZhbHNlO3JldHVybjsKLS0tIGEvc3JjL2VjbGlwc2VfYWxwaGFfdWkuaW5jCisrKyBiL3NyYy9lY2xpcHNlX2FscGhhX3VpLmluYwpAQCAtNTIwLDcgKzUyMCw3IEBACiAgICAgICAgIHJvdW5kZWQoMTkyLDQ0MSw3NTQsNDksOSxjb2xvcigxNSw1Myw0NSkpOwogICAgICAgICByb3VuZGVkKDE5NSw0NDQsNzQ4LDIsMSxjb2xvcig4NywxODAsMTMzKSk7CiAgICAgICAgIHJvdW5kZWQoMjEyLDQ1OCwxMywxMyw2LGNvbG9yKDk5LDIwNSwxNTEpKTsKLSAgICAgICAgdGV4dCgyMzgsNDU5LGVsKCJQbGF5ZXJzIG9ubGluZSIsIlNwaWVsZXIgb25saW5lIiwiSnVnYWRvcmVzIGVuIGzDrW5lYSIpLDE5LGNvbG9yKDE0NiwyNDAsMTkxKSwzMTApOworICAgICAgICB0ZXh0KDIzOCw0NTksZWwoIkxJVkUgQ09NTVVOSVRZIiwiTElWRS1DT01NVU5JVFkiLCJDT01VTklEQUQgRU4gVklWTyIpLDE3LGNvbG9yKDE0NiwyNDAsMTkxKSwzNDApOwogICAgICAgICAjaWYgZGVmaW5lZChSVl9DTE9TRURfQ09NTVVOSVRZX1RFU1QpICYmIGRlZmluZWQoUlZfUjZfRVhQRVJJTUVOVEFMX0xJVkUpCiAgICAgICAgIGNvbnN0IGF1dG8gY291bnRzPWVjVmlzaWJsZVByZXNlbmNlKCk7CiAgICAgICAgIGNvbnN0IGJvb2wgYXZhaWxhYmxlPWNvdW50cy5hdmFpbGFibGU7Y29uc3QgYXV0byB0b3RhbD1jb3VudHMudG90YWwsaW5DaGF0PWNvdW50cy5pbkNoYXQ7CkBAIC01MzcsOSArNTM3LDkgQEAKICNlbmRpZgogICAgICAgICB2aXRhMmRfZHJhd19yZWN0YW5nbGUoNTk4LDQ0OCwxLDM0LGNvbG9yKDYyLDExNSw5MSkpOwogICAgICAgICB2aXRhMmRfZHJhd19yZWN0YW5nbGUoNzczLDQ0OCwxLDM0LGNvbG9yKDYyLDExNSw5MSkpOwotICAgICAgICB0ZXh0KDYxMiw0NTYsZWwoIlRPVEFMIE9OTElORSIsIkdFU0FNVCBPTkxJTkUiLCJUT1RBTCBFTiBMw41ORUEiKSwxMixtdXRlZCgpLDE1Mik7CisgICAgICAgIHRleHQoNjEyLDQ1NixlbCgiUExBWUVSUyBPTkxJTkUiLCJTUElFTEVSIE9OTElORSIsIkpVR0FET1JFUyBFTiBMw41ORUEiKSwxMSxtdXRlZCgpLDE1Mik7CiAgICAgICAgIHRleHQoNjEyLDQ4MSxhdmFpbGFibGU/c3RkOjp0b19zdHJpbmcodG90YWwpOiLigJQiLDIyLGNvbG9yKDE0NiwyNDAsMTkxKSwxNDgpOwotICAgICAgICB0ZXh0KDc4Niw0NTYsZWwoIklOIENIQVQiLCJJTSBDSEFUIiwiRU4gRUwgQ0hBVCIpLDEyLG11dGVkKCksMTQ4KTsKKyAgICAgICAgdGV4dCg3ODYsNDU2LGVsKCJXT1JMRCBDSEFUIiwiV0VMVENIQVQiLCJDSEFUIEdMT0JBTCIpLDEyLG11dGVkKCksMTQ4KTsKICAgICAgICAgdGV4dCg3ODYsNDgxLGF2YWlsYWJsZT9zdGQ6OnRvX3N0cmluZyhpbkNoYXQpOiLigJQiLDIyLGNvbG9yKDE0NiwyNDAsMTkxKSwxNDgpOwogICAgIH0KICAgICB2b2lkIGVjQ29tbXVuaXR5Q2hhdFByZXZpZXcoKXsK' | base64 -d > /tmp/rv-presence.patch
+          git apply --check /tmp/rv-presence.patch
+          git apply /tmp/rv-presence.patch
+      - name: Apply early gameplay return authentication patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'LS0tIGEvc3JjL21haW4uY3BwCisrKyBiL3NyYy9tYWluLmNwcApAQCAtMjUyNSw5ICsyNTI1LDEzIEBACiAgICAgICAgIC8vIEEgdmFsaWRhdGVkIGhlbHBlci1yZXR1cm4gbG9naW4gdGFrZXMgcHJlY2VkZW5jZSBhbmQgaXMgbm90IG92ZXJ3cml0dGVuLgogICAgICAgICBpZihwcm9maWxlc1JlYWR5JiYhcHJvZmlsZVN0b3JlLmFjdGl2ZSgpKSh2b2lkKXByb2ZpbGVTdG9yZS5yZXN0b3JlUmVtZW1iZXJlZExvZ2luKCk7CiAjaWYgZGVmaW5lZChSVl9DTE9TRURfQ09NTVVOSVRZX1RFU1QpICYmIGRlZmluZWQoUlZfUjZfRVhQRVJJTUVOVEFMX0xJVkUpCi0gICAgICAgIC8vIE9ubHkgYSB2YWxpZCBoZWxwZXIgcmV0dXJuIGZvciB0aGUgc2FtZSBhY3RpdmUgbG9jYWwgcHJvZmlsZSBtYXkKLSAgICAgICAgLy8gY2FycnkgYSBwcm92aXNpb25hbCBzZXNzaW9uLiBUaGUgbmV4dCBXb3JsZCBDaGF0IGVudHJ5IHJldmFsaWRhdGVzLgotICAgICAgICBlY0xpdmVSZXN0b3JlR2FtZXBsYXlIYW5kb2ZmKGNoYXRIYW5kb2ZmLGZhc3RSZXR1cm4mJmF0dGVtcHQucmVzdWx0Lm9rYXkpOworICAgICAgICAvLyBQcmVmZXIgZWFybHksIGFzeW5jaHJvbm91cyBkdXJhYmxlIGF1dGhlbnRpY2F0aW9uIG9uIGEgdmFsaWRhdGVkCisgICAgICAgIC8vIGdhbWVwbGF5IHJldHVybi4gS2VlcCBwcm92aXNpb25hbCBoYW5kb2ZmIGFzIGZhbGxiYWNrIGlmIG5vIHNhdmVkCisgICAgICAgIC8vIHNlc3Npb24gY2FuIGJlIHN0YXJ0ZWQuIE5ldmVyIGdyYW50IHJvb20gYWNjZXNzIHdpdGhvdXQgc2VydmVyIGNoZWNrcy4KKyAgICAgICAgaWYoZmFzdFJldHVybiYmYXR0ZW1wdC5yZXN1bHQub2theSYmcHJvZmlsZVN0b3JlLmFjdGl2ZSgpJiYKKyAgICAgICAgICAgZWNMaXZlU3RhcnREdXJhYmxlKHNjZUtlcm5lbEdldFByb2Nlc3NUaW1lV2lkZSgpKSl7CisgICAgICAgICAgICBiZXRhOjpjbGVhclNlY3JldChjaGF0SGFuZG9mZik7CisgICAgICAgIH1lbHNlIGVjTGl2ZVJlc3RvcmVHYW1lcGxheUhhbmRvZmYoY2hhdEhhbmRvZmYsZmFzdFJldHVybiYmYXR0ZW1wdC5yZXN1bHQub2theSk7CiAjZW5kaWYKICAgICAgICAgZWNsaXBzZVJldHVybmluZz1mYXN0UmV0dXJuOwogICAgICAgICAvLyBCZWdpbiB0aGUgbG9hZGluZyBzY2VuZSBhZnRlciB0aGUgdmFsaWRhdGVkIGNhY2hlL3Byb2ZpbGUgZ2F0ZS4K' | base64 -d > /tmp/rv-gameplay-return.patch
+          git apply --check /tmp/rv-gameplay-return.patch
+          git apply /tmp/rv-gameplay-return.patch
+      - name: Apply Eclipse presence panel polish
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'LS0tIGEvc3JjL2VjbGlwc2VfYWxwaGFfdWkuaW5jCisrKyBiL3NyYy9lY2xpcHNlX2FscGhhX3VpLmluYwpAQCAtNTE2LDEwICs1MTYsMTEgQEAKICAgICAgICAgLy8gR3JlZW4gRWNsaXBzZSBzdGF0dXMgcGFuZWwuIFR3byBkaXN0aW5jdCBhZ2dyZWdhdGUgY291bnRzOwogICAgICAgICAvLyBuZXZlciBzdWJzdGl0dXRlIGEgZml4dHVyZSwgbGVnYWN5IHNpbmdsZSBjb3VudCBvciB6ZXJvIGZvciBhCiAgICAgICAgIC8vIG1pc3Npbmcvc3RhbGUgcmVzcG9uc2UuIFplcm8gaXMgc2hvd24gb25seSB3aGVuIHRoZSBzZXJ2ZXIgc2F5cyAwLgotICAgICAgICByb3VuZGVkKDE5MCw0MzksNzU4LDUzLDEwLGNvbG9yKDM5LDEzMCw5NikpOwotICAgICAgICByb3VuZGVkKDE5Miw0NDEsNzU0LDQ5LDksY29sb3IoMTUsNTMsNDUpKTsKLSAgICAgICAgcm91bmRlZCgxOTUsNDQ0LDc0OCwyLDEsY29sb3IoODcsMTgwLDEzMykpOwotICAgICAgICByb3VuZGVkKDIxMiw0NTgsMTMsMTMsNixjb2xvcig5OSwyMDUsMTUxKSk7CisgICAgICAgIHJvdW5kZWQoMTkwLDQzOSw3NTgsNTMsMTAsY29sb3IoNjIsMTE1LDkxKSk7CisgICAgICAgIHJvdW5kZWQoMTkyLDQ0MSw3NTQsNDksOSxjb2xvcigyNCwyNiw0MykpOworICAgICAgICByb3VuZGVkKDIwMSw0NDgsNCwzNCwyLGNvbG9yKDg3LDE4MCwxMzMpKTsKKyAgICAgICAgcm91bmRlZCg1OTUsNDQ1LDE3MSw0MSw3LGNvbG9yKDIwLDQ5LDQzKSk7CisgICAgICAgIHJvdW5kZWQoNzczLDQ0NSwxNjYsNDEsNyxjb2xvcigzOSwzMyw2MSkpOwogICAgICAgICB0ZXh0KDIzOCw0NTksZWwoIkxJVkUgQ09NTVVOSVRZIiwiTElWRS1DT01NVU5JVFkiLCJDT01VTklEQUQgRU4gVklWTyIpLDE3LGNvbG9yKDE0NiwyNDAsMTkxKSwzNDApOwogICAgICAgICAjaWYgZGVmaW5lZChSVl9DTE9TRURfQ09NTVVOSVRZX1RFU1QpICYmIGRlZmluZWQoUlZfUjZfRVhQRVJJTUVOVEFMX0xJVkUpCiAgICAgICAgIGNvbnN0IGF1dG8gY291bnRzPWVjVmlzaWJsZVByZXNlbmNlKCk7CkBAIC01MzUsMTIgKzUzNiwxMiBAQAogI2Vsc2UKICAgICAgICAgdGV4dCgyMzgsNDgxLGVsKCJMaXZlIGNvdW50cyB1bmF2YWlsYWJsZSIsIkxpdmUtWmFobGVuIG5pY2h0IHZlcmbDvGdiYXIiLCJSZWN1ZW50b3MgZW4gdml2byBubyBkaXNwb25pYmxlcyIpLDEyLG11dGVkKCksMzUwKTsKICNlbmRpZgotICAgICAgICB2aXRhMmRfZHJhd19yZWN0YW5nbGUoNTk4LDQ0OCwxLDM0LGNvbG9yKDYyLDExNSw5MSkpOwotICAgICAgICB2aXRhMmRfZHJhd19yZWN0YW5nbGUoNzczLDQ0OCwxLDM0LGNvbG9yKDYyLDExNSw5MSkpOworICAgICAgICAvLyBBIG5ldXRyYWwgZG90IGFuZCBkYXNoIGluZGljYXRlIHVuYXZhaWxhYmxlIGNvdW50cywgbmV2ZXIgZmFrZSB6ZXJvLgorICAgICAgICByb3VuZGVkKDIxNCw0NTUsMTAsMTAsNSxhdmFpbGFibGU/Y29sb3IoOTksMjA1LDE1MSk6Y29sb3IoMTE3LDEyMSwxMzkpKTsKICAgICAgICAgdGV4dCg2MTIsNDU2LGVsKCJQTEFZRVJTIE9OTElORSIsIlNQSUVMRVIgT05MSU5FIiwiSlVHQURPUkVTIEVOIEzDjU5FQSIpLDExLG11dGVkKCksMTUyKTsKICAgICAgICAgdGV4dCg2MTIsNDgxLGF2YWlsYWJsZT9zdGQ6OnRvX3N0cmluZyh0b3RhbCk6IuKAlCIsMjIsY29sb3IoMTQ2LDI0MCwxOTEpLDE0OCk7CiAgICAgICAgIHRleHQoNzg2LDQ1NixlbCgiV09STEQgQ0hBVCIsIldFTFRDSEFUIiwiQ0hBVCBHTE9CQUwiKSwxMixtdXRlZCgpLDE0OCk7Ci0gICAgICAgIHRleHQoNzg2LDQ4MSxhdmFpbGFibGU/c3RkOjp0b19zdHJpbmcoaW5DaGF0KToi4oCUIiwyMixjb2xvcigxNDYsMjQwLDE5MSksMTQ4KTsKKyAgICAgICAgdGV4dCg3ODYsNDgxLGF2YWlsYWJsZT9zdGQ6OnRvX3N0cmluZyhpbkNoYXQpOiLigJQiLDIyLGNvbG9yKDIwMywxODMsMjUwKSwxNDgpOwogICAgIH0KICAgICB2b2lkIGVjQ29tbXVuaXR5Q2hhdFByZXZpZXcoKXsKICAgICAgICAgLy8gRXhwbGljaXRseSBsb2NhbCwgaWxsdXN0cmF0aXZlIGNvbnRlbnQuIE5vIHJlYWwgdXNlciBvciBtZXNzYWdlIGRhdGEuCg==' | base64 -d > /tmp/rv-panel.patch
+          git apply --check /tmp/rv-panel.patch
+          git apply /tmp/rv-panel.patch
+      - name: Apply Eclipse showcase lighting and banner matching
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'LS0tIGEvc3JjL2VjbGlwc2VfYWxwaGFfdWkuaW5jCisrKyBiL3NyYy9lY2xpcHNlX2FscGhhX3VpLmluYwpAQCAtMTU4LDYgKzE1OCwyOSBAQAogICAgICAgICBlY0xhYmVsKHsxOTAsNDM4LDc1OCw0OX0sZWwoIlggRGlzY292ZXIgYW5vdGhlciBmYWN0IiwiWCBOw6RjaHN0ZW4gRmFrdCBlbnRkZWNrZW4iLCJYIERlc2N1YnJpciBvdHJvIGRhdG8iKSx0cnVlLDE3KTsKICAgICAgICAgZWNGb290ZXIoZWwoIlggTmV4dCBmYWN0ICAgIE8gQmFjayIsIlggTsOkY2hzdGVyIEZha3QgICAgTyBadXLDvGNrIiwiWCBPdHJvIGRhdG8gICAgTyBBdHLDoXMiKSk7CiAgICAgfQorICAgIC8vIE1hdGNoIHRoZSBhY3RpdmUgYmFubmVyIGFuZCBmcmFtZSBhY2NlbnQgd2l0aG91dCBhbGxvY2F0aW5nIG5ldyB0ZXh0dXJlcy4KKyAgICB2b2lkIGVjSG9tZVNob3djYXNlTGlnaHRpbmcoaW50IHgsaW50IHksaW50IHcsaW50IGgsYm9vbCBtb3Rpb24peworICAgICAgICBpZih3PDMyfHxoPDI0fHwhcnZQb29sUm9vbSgxMjAwMCkpcmV0dXJuOworICAgICAgICBTY2VEYXRlVGltZSBjbG9ja3t9O2NvbnN0IGJvb2wgdmFsaWQ9c2NlUnRjR2V0Q3VycmVudENsb2NrTG9jYWxUaW1lKCZjbG9jayk+PTA7CisgICAgICAgIGNvbnN0IGludCBob3VyPXZhbGlkP2Nsb2NrLmhvdXI6MTIsIG1pbnV0ZT12YWxpZD9jbG9jay5taW51dGU6MDsKKyAgICAgICAgY29uc3QgaW50IHQ9aG91cio2MCttaW51dGU7CisgICAgICAgIC8vIE5pZ2h0LCBtb3JuaW5nLCBkYXksIGV2ZW5pbmcuIEJsZW5kIG92ZXIgdGhlIGZpcnN0IDE1IG1pbnV0ZXMgb2YgZWFjaCBwaGFzZS4KKyAgICAgICAgY29uc3QgaW50IHBoYXNlPXQ8MzYwfHx0Pj0xMzIwPzA6dDw3MjA/MTp0PDEwODA/MjozOworICAgICAgICBjb25zdCBpbnQgc3RhcnQ9cGhhc2U9PTA/KHQ8MzYwPy0xMjA6MTMyMCk6cGhhc2U9PTE/MzYwOnBoYXNlPT0yPzcyMDoxMDgwOworICAgICAgICBjb25zdCBpbnQgYmxlbmQ9c3RkOjpjbGFtcCh0LXN0YXJ0LDAsMTUpOworICAgICAgICBjb25zdCBpbnQgdG9uZXNbNF1bNF09e3szNSwyNCw5MCw5MH0sezI1NSwxNjEsOTksNjV9LHsxNTUsMjEwLDI1NSwxOH0sezIxMSw4OSwxMTYsNzV9fTsKKyAgICAgICAgY29uc3QgaW50IHByZXY9KHBoYXNlKzMpJTQ7CisgICAgICAgIGF1dG8gbWl4PVsmXShpbnQgYyl7cmV0dXJuICh0b25lc1twcmV2XVtjXSooMTUtYmxlbmQpK3RvbmVzW3BoYXNlXVtjXSpibGVuZCkvMTU7fTsKKyAgICAgICAgdml0YTJkX2RyYXdfcmVjdGFuZ2xlKHgseSx3LGgsY29sb3IobWl4KDApLG1peCgxKSxtaXgoMiksbWl4KDMpKSk7CisgICAgICAgIGNvbnN0IHVpbnQ2NF90IG1zPW1vdGlvbj9zY2VLZXJuZWxHZXRQcm9jZXNzVGltZVdpZGUoKS8xMDAwOjA7CisgICAgICAgIGZvcihpbnQgaT0wO2k8NTsrK2kpeworICAgICAgICAgICAgY29uc3QgaW50IHB4PXgrNCtpbnQoKGkqMTkrbXMvMTgwKSVzdGQ6Om1heCgxLHctOCkpOworICAgICAgICAgICAgY29uc3QgaW50IHB5PXkrNCtpbnQoKGkqMTErbXMvMzAwKSVzdGQ6Om1heCgxLGgtOCkpOworICAgICAgICAgICAgdml0YTJkX2RyYXdfcmVjdGFuZ2xlKHB4LHB5LDIsMixwaGFzZT09MD9jb2xvcigyMTMsMjAxLDI1NSwxODApOmNvbG9yKDI1NSwyMjEsMTY3LDE1MCkpOworICAgICAgICB9CisgICAgICAgIHZpdGEyZF9kcmF3X3JlY3RhbmdsZSh4LHksdywxLGVjRm9jdXMoKSk7CisgICAgICAgIHZpdGEyZF9kcmF3X3JlY3RhbmdsZSh4LHkraC0xLHcsMSxlY0ZvY3VzKCkpOworICAgIH0KICAgICB2b2lkIGVjSG9tZSgpewogICAgICAgICBpZihlY0ZhY3RPcGVuKXtlY0RyYXdGYWN0KCk7cmV0dXJuO30KICAgICAgICAgaWYoZWNDb25zb2xlT3ZlcnZpZXc+PTApe2VjRHJhd0NvbnNvbGVPdmVydmlldygpO3JldHVybjt9CkBAIC0xODEsNyArMjA0LDEwIEBACiAgICAgICAgIGlmKGhhc0FjdG9yJiYhYXRIb21lKWVjUHJvZmlsZUFjdG9yKHAtPmlkLGNvbXBhbmlvbiw1NTUsODgsODQsNTksY3VzdG9tLmFuaW1hdGlvbik7CiAgICAgICAgIGlmKGF0SG9tZSl7CiAgICAgICAgICAgICBjb25zdCBhdXRvIGFkZG9ucz1lY0FkZG9ucyhwLT5pZCk7Ci0gICAgICAgICAgICBpZighY29zbWV0aWNDb2xsZWN0aW9uLmhhcyhDb3NtZXRpY0tpbmQ6OkNvbXBhbmlvbixhZGRvbnMuY29tcGFuaW9uKXx8IWVjQWRkb25TaG93Y2FzZShhZGRvbnMuc2hvd2Nhc2UsNTUyLDgzLDk2LDY0LGN1c3RvbS5hbmltYXRpb24pKWVjQXZhdGFyRWZmZWN0KGNvbXBhbmlvbjwwPzQ6Y29tcGFuaW9uLDU1Miw4Myw5Niw2NCxjdXN0b20uYW5pbWF0aW9uKTsKKyAgICAgICAgICAgIGlmKCFlY0FkZG9uU2hvd2Nhc2UoYWRkb25zLnNob3djYXNlLDU1Miw4Myw5Niw2NCxjdXN0b20uYW5pbWF0aW9uKSl7CisgICAgICAgICAgICAgICAgZWNQcm9maWxlQmFubmVyKHAtPmlkLGN1c3RvbS5iYW5uZXIsNTUyLDgzLDk2LDY0KTsKKyAgICAgICAgICAgIH0KKyAgICAgICAgICAgIGVjSG9tZVNob3djYXNlTGlnaHRpbmcoNTUyLDgzLDk2LDY0LGN1c3RvbS5hbmltYXRpb24pOwogICAgICAgICB9CiAgICAgICAgIGlmKGVjQ2hyaXN0bWFzKGN1c3RvbSkpe2lmKGN1c3RvbS5saWdodHMpZWNDaHJpc3RtYXNMaWdodHMoMTk4LDc5LDc0NCxjdXN0b20uYW5pbWF0aW9uKTsKICAgICAgICAgICAgIGlmKGF0SG9tZSllY1Nub3coLTEsNTUyLDgzLDk2LDY0LGN1c3RvbSxjdXN0b20uYW5pbWF0aW9uKTsK' | base64 -d > /tmp/rv-showcase.patch
+          git apply --check /tmp/rv-showcase.patch
+          git apply /tmp/rv-showcase.patch
+      - name: Add multilingual PS1 discovery facts
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'LS0tIGEvaW5jbHVkZS9lY2xpcHNlX2Rpc2NvdmVyeS5ocHAKKysrIGIvaW5jbHVkZS9lY2xpcHNlX2Rpc2NvdmVyeS5ocHAKQEAgLTIyLDcgKzIyLDExIEBACiAjZW5kaWYKIH19Owogc3RydWN0IEZhY3Qge2ludCBjb25zb2xlO3N0ZDo6YXJyYXk8Y29uc3QgY2hhciosMz4gdGV4dDt9OwotaW5saW5lIGNvbnN0ZXhwciBzdGQ6OmFycmF5PEZhY3QsNjY+IEZhY3Rze3sKK2lubGluZSBjb25zdGV4cHIgc3RkOjphcnJheTxGYWN0LDY2CisjaWZkZWYgUlZfV0lUSF9QUzEKKyArIDYKKyNlbmRpZgorPiBGYWN0c3t7CiAgezAse3siVGhlIEZhbWljb20gbGF1bmNoZWQgaW4gSmFwYW4gaW4gMTk4MzsgdGhlIHJlZGVzaWduZWQgTkVTIHJlYWNoZWQgTm9ydGggQW1lcmljYSBpbiAxOTg1LiIsIkRhcyBGYW1pY29tIGVyc2NoaWVuIDE5ODMgaW4gSmFwYW4sIGRhcyBuZXUgZ2VzdGFsdGV0ZSBORVMgMTk4NSBpbiBOb3JkYW1lcmlrYS4iLCJGYW1pY29tIGRlYnV0w7MgZW4gSmFww7NuIGVuIDE5ODM7IGxhIE5FUyByZWRpc2XDsWFkYSBsbGVnw7MgYSBOb3J0ZWFtw6lyaWNhIGVuIDE5ODUuIn19fSwKICB7MCx7eyJUaGUgTGVnZW5kIG9mIFplbGRhIHdhcyB0aGUgZmlyc3QgTkVTIGdhbWUgdG8gcGFzcyBvbmUgbWlsbGlvbiBzYWxlcywgYWNjb3JkaW5nIHRvIE5pbnRlbmRvLiIsIlRoZSBMZWdlbmQgb2YgWmVsZGEgd2FyIGxhdXQgTmludGVuZG8gZGFzIGVyc3RlIE5FUy1TcGllbCBtaXQgw7xiZXIgZWluZXIgTWlsbGlvbiBWZXJrw6R1ZmVuLiIsIlNlZ8O6biBOaW50ZW5kbywgVGhlIExlZ2VuZCBvZiBaZWxkYSBmdWUgZWwgcHJpbWVyIGp1ZWdvIGRlIE5FUyBlbiBzdXBlcmFyIGVsIG1pbGzDs24gZGUgdmVudGFzLiJ9fX0sCiAgezAse3siTmludGVuZG8gcmVwb3J0cyA1MDAuMDEgbWlsbGlvbiBORVMvRmFtaWNvbSBzb2Z0d2FyZSB1bml0cyBvdmVyIHRoZSBzeXN0ZW3igJlzIGxpZmV0aW1lLiIsIk5pbnRlbmRvIG1lbGRldCA1MDAsMDEgTWlsbGlvbmVuIHZlcmthdWZ0ZSBORVMvRmFtaWNvbS1TcGllbGUgw7xiZXIgZGllIGdlc2FtdGUgTGF1ZnplaXQuIiwiTmludGVuZG8gcmVnaXN0cmEgNTAwLDAxIG1pbGxvbmVzIGRlIHVuaWRhZGVzIGRlIHNvZnR3YXJlIGRlIE5FUy9GYW1pY29tIGR1cmFudGUgc3UgdmlkYSBjb21lcmNpYWwuIn19fSwKQEAgLTg5LDYgKzkzLDE0IEBACiAgezgse3siU2VnYeKAmXMgTm9tYWQgd2FzIGEgcG9ydGFibGUgY29sb3Itc2NyZWVuIHZlcnNpb24gb2YgdGhlIEdlbmVzaXMuIiwiU2VnYXMgTm9tYWQgd2FyIGVpbmUgdHJhZ2JhcmUgR2VuZXNpcy1WZXJzaW9uIG1pdCBGYXJiZGlzcGxheS4iLCJOb21hZCBkZSBTZWdhIGVyYSB1bmEgdmVyc2nDs24gcG9ydMOhdGlsIGRlIEdlbmVzaXMgY29uIHBhbnRhbGxhIGEgY29sb3IuIn19fSwKICB7OSx7eyJUaGUgb3JpZ2luYWwgTmVvIEdlbyBQb2NrZXQgTENEIGRpc3BsYXlzIDE2MCBieSAxNTIgcGl4ZWxzLiIsIkRhcyB1cnNwcsO8bmdsaWNoZSBOZW8gR2VvIFBvY2tldCB6ZWlndCAxNjAgbWFsIDE1MiBQaXhlbC4iLCJMYSBwYW50YWxsYSBkZSBOZW8gR2VvIFBvY2tldCBvcmlnaW5hbCBtdWVzdHJhIDE2MCBwb3IgMTUyIHDDrXhlbGVzLiJ9fX0sCiAgezEwLHt7Ik5lbyBHZW8gUG9ja2V0IENvbG9yIGNhbiBydW4gb3JpZ2luYWwgbW9ub2Nocm9tZSBOZW8gR2VvIFBvY2tldCBjYXJ0cmlkZ2VzLiIsIk5lbyBHZW8gUG9ja2V0IENvbG9yIGthbm4gdXJzcHLDvG5nbGljaGUgbW9ub2Nocm9tZSBOZW8tR2VvLVBvY2tldC1Nb2R1bGUgYWJzcGllbGVuLiIsIk5lbyBHZW8gUG9ja2V0IENvbG9yIGVqZWN1dGEgY2FydHVjaG9zIG1vbm9jcm9tb3Mgb3JpZ2luYWxlcyBkZSBOZW8gR2VvIFBvY2tldC4ifX19CisjaWZkZWYgUlZfV0lUSF9QUzEKKyAsezExLHt7IlBsYXlTdGF0aW9uIGRlYnV0ZWQgaW4gSmFwYW4gb24gMyBEZWNlbWJlciAxOTk0LiIsIkRpZSBQbGF5U3RhdGlvbiBlcnNjaGllbiBhbSAzLiBEZXplbWJlciAxOTk0IGluIEphcGFuLiIsIlBsYXlTdGF0aW9uIGRlYnV0w7MgZW4gSmFww7NuIGVsIDMgZGUgZGljaWVtYnJlIGRlIDE5OTQuIn19fQorICx7MTEse3siU29ueSBsYXVuY2hlZCBQbGF5U3RhdGlvbiBpbiBFdXJvcGUgb24gMjkgU2VwdGVtYmVyIDE5OTUuIiwiU29ueSBicmFjaHRlIGRpZSBQbGF5U3RhdGlvbiBhbSAyOS4gU2VwdGVtYmVyIDE5OTUgbmFjaCBFdXJvcGEuIiwiU29ueSBsYW56w7MgUGxheVN0YXRpb24gZW4gRXVyb3BhIGVsIDI5IGRlIHNlcHRpZW1icmUgZGUgMTk5NS4ifX19CisgLHsxMSx7eyJUaGUgb3JpZ2luYWwgUGxheVN0YXRpb24gdXNlZCBhIDMyLWJpdCBSMzAwMCBwcm9jZXNzb3IuIiwiRGllIGVyc3RlIFBsYXlTdGF0aW9uIG51dHp0ZSBlaW5lbiAzMi1CaXQtUjMwMDAtUHJvemVzc29yLiIsIkxhIHByaW1lcmEgUGxheVN0YXRpb24gdXRpbGl6YWJhIHVuIHByb2Nlc2Fkb3IgUjMwMDAgZGUgMzIgYml0cy4ifX19CisgLHsxMSx7eyJDRC1ST00gc3RvcmFnZSBhbGxvd2VkIGdhbWVzIHRvIGluY2x1ZGUgcmVjb3JkZWQgbXVzaWMgYW5kIGxhcmdlciB3b3JsZHMuIiwiQ0QtUk9NcyBlcm3DtmdsaWNodGVuIGF1ZmdlemVpY2huZXRlIE11c2lrIHVuZCBncsO2w59lcmUgU3BpZWx3ZWx0ZW4uIiwiRWwgQ0QtUk9NIHBlcm1pdGnDsyBpbmNsdWlyIG3DunNpY2EgZ3JhYmFkYSB5IG11bmRvcyBtw6FzIGdyYW5kZXMuIn19fQorICx7MTEse3siQXBlIEVzY2FwZSByZXF1aXJlZCB0aGUgRHVhbFNob2NrIGNvbnRyb2xsZXIgZm9yIGl0cyB0d2luLXN0aWNrIGNvbnRyb2xzLiIsIkFwZSBFc2NhcGUgYmVuw7Z0aWd0ZSBkZW4gRHVhbFNob2NrLUNvbnRyb2xsZXIgZsO8ciBkaWUgU3RldWVydW5nIG1pdCB6d2VpIFN0aWNrcy4iLCJBcGUgRXNjYXBlIHJlcXVlcsOtYSBlbCBtYW5kbyBEdWFsU2hvY2sgcGFyYSBzdXMgY29udHJvbGVzIGNvbiBkb3Mgc3RpY2tzLiJ9fX0KKyAsezExLHt7IlBsYXlTdGF0aW9uIGhhZCBhbiBvZmZpY2lhbCBtb3VzZSBmb3IgY29tcGF0aWJsZSBnYW1lcy4iLCJGw7xyIGtvbXBhdGlibGUgUGxheVN0YXRpb24tU3BpZWxlIGdhYiBlcyBlaW5lIG9mZml6aWVsbGUgTWF1cy4iLCJQbGF5U3RhdGlvbiB0ZW7DrWEgdW4gcmF0w7NuIG9maWNpYWwgcGFyYSBqdWVnb3MgY29tcGF0aWJsZXMuIn19fQorI2VuZGlmCiB9fTsKIC8vIFBlcm11dGF0aW9uIHdhbGsgZm9yIGFueSBjb2xsZWN0aW9uIHNpemU7IGNvLXByaW1lIHN0ZXBzIGF2b2lkIHJlcGVhdHMuCiBpbmxpbmUgY29uc3RleHByIGludCBuZXh0RmFjdChpbnQgY3VycmVudCxpbnQgc3RlcCl7cmV0dXJuIChjdXJyZW50K3N0ZXApJWludChGYWN0cy5zaXplKCkpO30K' | base64 -d > /tmp/rv-ps1-facts.patch
+          git apply --check /tmp/rv-ps1-facts.patch
+          git apply /tmp/rv-ps1-facts.patch
+      - name: Fetch pinned PS1 core
+        run: |
+          set -euo pipefail
+          core="$RUNNER_TEMP/pcsx_rearmed"
+          commit=e18c57469424764a191275868fa292da5899cb42
+          git init "$core"
+          git -C "$core" remote add origin https://github.com/libretro/pcsx_rearmed.git
+          git -C "$core" fetch --no-tags --depth=1 origin "$commit"
+          git -C "$core" checkout --detach FETCH_HEAD
+          git -C "$core" submodule update --init --recursive
+          echo "PCSX_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCSX_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Install host dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config git curl bzip2 unzip gnupg ca-certificates python3-pil python3-msgpack python3-requests python3-numpy libpng-dev libjpeg-dev zlib1g-dev libcairo2-dev libfreetype6-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/rv-llvm.gpg > /dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/rv-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/rv-llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          sudo ln -sf /usr/bin/clang-format-21 /usr/local/bin/clang-format
+          echo 'LIBCLANG_PATH=/usr/lib/llvm-21/lib' >> "$GITHUB_ENV"
+      - name: Install VitaSDK and native libraries
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          export VITASDK="$RUNNER_TEMP/vitasdk"
+          export PATH="$VITASDK/bin:$PATH"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen
+      - name: Rebuild DS helper
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh
+          test -s build-ds/player_nds.self
+      - name: Build live Community diagnostic VPK
+        working-directory: RetroVaultVita
+        env:
+          RV_KEY: ${{ inputs.publishable_key || vars.RV_R6_PUBLISHABLE_KEY || secrets.RV_R6_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RV_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]] || { echo 'Missing valid publishable key. Use workflow input or repository variable RV_R6_PUBLISHABLE_KEY.'; exit 1; }
+          echo "::add-mask::$RV_KEY"
+          cmake -S . -B build-ps1 -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_CLOSED_COMMUNITY_TEST=ON -DRV_CLOSED_DURABLE_FIXTURE_TEST=OFF \
+            -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_PUBLIC_COMPATIBILITY_CANDIDATE=ON \
+            -DRV_R6_PUBLISHABLE_KEY="$RV_KEY" \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" \
+            -DRV_WITH_PS1=ON -DRV_PCSX_REARMED_SOURCE="$PCSX_SOURCE" \
+            -DRV_PCSX_REARMED_COMMIT="$PCSX_COMMIT"
+          cmake --build build-ps1 --parallel 2
+          python3 tools/verify_release.py build-ps1/RetroVault.vpk --require-ds
+          mkdir -p ../output
+          cp build-ps1/RetroVault.vpk ../output/
+          (cd ../output && sha256sum RetroVault.vpk > SHA256SUMS.txt)
+      - name: Upload VPK (test only)
+        uses: actions/upload-artifact@v5
+        with:
+          name: RetroVault-2.19-Eclipse-Discovery-VPK
+          path: output/
+          if-no-files-found: error

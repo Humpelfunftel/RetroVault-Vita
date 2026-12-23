@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "tag": "v2.19",
-  "name": "RetroVault 2.19 - Project Eclipse",
-  "asset": "RetroVaultBeta-2.19.vpk",
-  "bytes": 100452757,
-  "sha256": "594b2a2e52dc3c43964f70e9ca2a60811f4bc558c4a193a1ea05cd74924bd657",
-  "changelog": "PlayStation support, improved Community, new companions, achievements and performance improvements.",
+  "tag": "v2.20",
+  "name": "RetroVault 2.20 - Project Eclipse: Community Update",
+  "asset": "RetroVaultBeta-2.20.vpk",
+  "bytes": 100522624,
+  "sha256": "91cb986075a133bfc0bfc1a0c2fc2aeeca27f66ae4035fe95dcf75ee276f60af",
+  "changelog": "Interactive News Hub with reactions, comments and polls. Guest World Chat, guest avatars, improved online counters, automatic cover downloads, faster networking, improved profile restoration, smoother companion animations and stability improvements.",
   "prerelease": false
 }

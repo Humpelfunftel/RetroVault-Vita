@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 24,
+  "revision": 26,
   "articles": [
     {
       "id": "eclipse-content-update-1",
@@ -36,6 +36,16 @@
         "release-news-features",
         "release-news-welcome"
       ]
+    },
+    {
+      "id": "eclipse-218-roadmap",
+      "title": "RetroVault 2.20 - Christmas Roadmap",
+      "body": "RETROVAULT 2.20 - COMING TODAY\nWe're aiming to release 2.20 today, December 23, after successful hardware testing. Here's what's planned for this update:\n\nINTERACTIVE NEWS HUB - Article reactions, community polls and voting results. Latest News will display the newest articles first, with older articles below.\nPERFORMANCE & STABILITY - Faster loading, smoother navigation, efficient background work and continued testing across all 12 consoles.\nAUTOMATIC COVERS - Just like descriptions, recognized games should also get their missing artwork automatically when available, with optional background downloads.\n\nFUTURE UPDATES\n- PC Engine and PC Engine CD support.\n- Chat emojis, community titles and weekly gaming challenges with exclusive cosmetic rewards.\n- New animated companions, outfits, frames, homes, banners and Living Artifacts.\n- More multilingual game descriptions, covers and console facts.\n- Faster development builds by safely reusing unchanged emulator components.\n- Possible supporter recognition and customization packs.\nAll plans are subject to testing; future release dates are not confirmed.\n\nMerry Christmas to the entire RetroVault community! Thank you for your support, feedback and love of retro gaming. Enjoy the holidays! - Humpelfunftel\n\nDEUTSCH - UPDATE 2.20\nWir möchten 2.20 heute, am 23. Dezember, nach erfolgreichem Hardwaretest veröffentlichen. Geplant: Umfragen und Reaktionen im News Hub, neueste Nachrichten zuerst, bessere Leistung und Stabilität sowie optionale automatische Cover-Downloads für erkannte Spiele, ähnlich wie bei Beschreibungen.\nSpäter: PC Engine und PC Engine CD, Chat-Emojis, Community-Titel, Events und exklusive Belohnungen, neue Begleiter, Outfits, Rahmen, Häuser, Banner und Artefakte, mehr Spieldaten, schnellere Builds und mögliche Supporter-Designs. Künftige Termine sind noch offen.\nFrohe Weihnachten und danke für eure Unterstützung!\n\nESPAÑOL - ACTUALIZACIÓN 2.20\nQueremos publicar 2.20 hoy, 23 de diciembre, tras superar las pruebas en la consola. Está previsto añadir encuestas y reacciones al News Hub, noticias nuevas primero, mejorar el rendimiento y la estabilidad, y descargar opcionalmente las portadas que falten en juegos reconocidos, como ocurre con las descripciones.\nMás adelante: PC Engine y PC Engine CD, emojis en el chat, títulos, eventos y recompensas exclusivas, nuevos compañeros, atuendos, marcos, hogares, banners y artefactos, más información, compilaciones más rápidas y posibles diseños para colaboradores. Las próximas fechas no están confirmadas.\n¡Feliz Navidad y gracias por apoyar RetroVault!",
+      "date": "2026-12-23",
+      "art": "hd-4f8c45608646eb103a3ceb21a5ca1d717c90b0828681506bb33dfd9243642665",
+      "tab": 2,
+      "revision": 26,
+      "featured": false
     }
   ]
 }

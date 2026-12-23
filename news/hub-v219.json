@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 26,
+  "revision": 28,
   "articles": [
     {
       "id": "eclipse-content-update-1",
@@ -46,6 +46,19 @@
       "tab": 2,
       "revision": 26,
       "featured": false
+    },
+    {
+      "id": "eclipse-220-release",
+      "title": "RetroVault 2.20 - Community Update",
+      "body": "Welcome to RetroVault 2.20 - the final update of 2026!\n\nWHAT'S NEW\n- Interactive News Hub: likes, helpful reactions, hearts, comments and polls.\n- World Chat: join with an account or as a guest. Generated guest names and avatars, live player counters, reporting and blocking.\n- Automatic missing cover downloads when artwork is available.\n- Latest News first, separate Announcements and correct article ordering.\n- Faster background requests, improved profile restoration and more relaxed companion animations.\n\nThank you for supporting RetroVault! Share your feedback in the News Hub. Please keep personal details private in public discussions.\nMerry Christmas and a Happy New Year! - Humpelfunftel\n\nDEUTSCH\nRetroVault 2.20 ist da! Der News Hub bietet Reaktionen, Kommentare und Umfragen. Der World Chat ist auch als Gast verfügbar, mit automatisch vergebenem Namen und Avatar. Fehlende Cover werden bei Verfügbarkeit automatisch geladen. Neuigkeiten sind chronologisch sortiert; Hintergrundanfragen, Profil-Wiederherstellung und Begleiter-Animationen wurden verbessert. Persönliche Daten bitte nicht öffentlich teilen.\nFrohe Weihnachten und ein frohes neues Jahr!\n\nESPAÑOL\n¡RetroVault 2.20 ya está aquí! El News Hub incluye reacciones, comentarios y encuestas. También puedes entrar al chat mundial como invitado, con nombre y avatar generados automáticamente. Las portadas que falten se descargan si están disponibles. Mejoramos el orden de las noticias, las solicitudes en segundo plano, la restauración del perfil y las animaciones de los compañeros. No compartas datos personales en público.\n¡Feliz Navidad y próspero año nuevo!",
+      "date": "2026-12-23",
+      "art": "hd-d23e6bb80de7f92f91aa92bfe65d083f1c2886442e5412af40569bf86d5caa65",
+      "tab": 1,
+      "revision": 28,
+      "featured": true,
+      "images": [
+        "hd-d23e6bb80de7f92f91aa92bfe65d083f1c2886442e5412af40569bf86d5caa65"
+      ]
     }
   ]
 }

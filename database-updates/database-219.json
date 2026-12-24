@@ -1,11 +1,11 @@
 {
   "kind": "rv-description-feed",
   "schema": 1,
-  "revision": 17,
+  "revision": 18,
   "minimum_app": "2.19",
-  "description_count": 1984,
-  "bytes": 2011136,
-  "sha256": "6130e688c0f6336dbca7895a59111b26563817beb55bd1ef433c35630c4b38e3",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-11/RetroVault-descriptions-r17.sqlite",
-  "changelog": "50 additional PlayStation titles with English, German and Spanish descriptions and game information. 150 PlayStation entries and 1984 total entries; retains all Database-10 descriptions."
+  "description_count": 1986,
+  "bytes": 2019328,
+  "sha256": "61810e10151a3dbc48dcd510c2dd134276b838c0e90b863fd4e17b45b685c046",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-12/RetroVault-descriptions-r18.sqlite",
+  "changelog": "Highscores metadata: 7 game-edition descriptions added/refreshed, including Donkey Kong Rev PRG1. Existing unrelated descriptions retained."
 }

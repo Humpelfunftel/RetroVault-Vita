@@ -1,7 +1,20 @@
 {
   "schema": 1,
-  "revision": 28,
+  "revision": 29,
   "articles": [
+    {
+      "id": "retrovault-221-christmas-teaser",
+      "title": "Merry Christmas! RetroVault 2.21 Coming Soon",
+      "body": "Merry Christmas, RetroVault Community!\n\nThank you for making the RetroVault journey so special. Seeing the community grow and so many players enjoying their favorite classics means a lot!\n\nEnjoy the holidays, spend time with your loved ones and rediscover some legendary retro games.\n\nBut Christmas isn't the only surprise...\n\nRETROVAULT 2.21 IS COMING SOON!\n\nHere's a little sneak peek:\n- Global highscores and competitive retro gaming across supported games.\n- An improved live community experience with online, chat and in-game counters.\n- More readable World Chat and News Hub comments.\n- Further performance and stability improvements.\n\nAnd there's even more waiting for you! The next update is undergoing final testing. Until then, enjoy RetroVault 2.20 and have a wonderful Christmas.\n\nSee you on the leaderboards!\n\nDEUTSCH\nFrohe Weihnachten, RetroVault-Community! Vielen Dank für eure Unterstützung und die vielen Downloads. RetroVault 2.21 ist bereits in Arbeit: Geplant sind globale Bestenlisten für unterstützte Spiele, verbesserte Live-Spielerzahlen, besser lesbare Chats und Kommentare sowie weitere Leistungs- und Stabilitätsverbesserungen. Das Update wird derzeit getestet. Genießt die Feiertage mit RetroVault 2.20!\n\nESPAÑOL\n¡Feliz Navidad, comunidad de RetroVault! Gracias por vuestro apoyo y por todas las descargas. RetroVault 2.21 está en camino: clasificaciones mundiales para juegos compatibles, mejores contadores de jugadores activos, chats y comentarios más legibles y mejoras de rendimiento y estabilidad. La actualización está en fase de pruebas. ¡Disfrutad de las fiestas con RetroVault 2.20!\n\n- Humpelfunftel / Project Eclipse",
+      "date": "2026-12-24",
+      "art": "hd-84a9298875d27dd03a4ec0b2da25cc3c0cc728d48f45a758e6bdbe43b2684f6c",
+      "tab": 1,
+      "revision": 29,
+      "featured": true,
+      "images": [
+        "hd-84a9298875d27dd03a4ec0b2da25cc3c0cc728d48f45a758e6bdbe43b2684f6c"
+      ]
+    },
     {
       "id": "eclipse-content-update-1",
       "title": "Thank You, RetroVault Community!",

@@ -1,7 +1,20 @@
 {
   "schema": 1,
-  "revision": 29,
+  "revision": 32,
   "articles": [
+    {
+      "id": "retrovault-ps1-bios-setup",
+      "title": "PS1 BIOS - Quick Setup Reminder",
+      "body": "PLAYSTATION BIOS - QUICK SETUP\n\nIf you use PlayStation games in RetroVault, place your own legally obtained PS1 BIOS file here:\n\nux0:/data/RetroVault/system/\n\nUse an uncompressed 512 KiB (524288 byte) BIOS with one of these supported filenames:\nscph1001.bin, scph5500.bin, scph5501.bin, scph5502.bin or psxonpsp660.bin.\n\nYou can copy it using VitaShell, or open Settings > File Manager > Wi-Fi transfers, connect your phone or computer on the same local network, and select PS1 BIOS (512 KiB). RetroVault imports it into the correct folder. Do not put BIOS files in the ROM folder. BIOS files are not included with RetroVault.\n\nTUTORIALS\nSettings > Help & Community > Help Center > Game Library. This is where the expanded PS1 BIOS tutorial will be available in the upcoming RetroVault 2.21.\n\nDEUTSCH\nKopiere dein eigenes rechtmäßig erhaltenes PS1-BIOS (512 KiB / 524288 Byte, unkomprimiert) nach ux0:/data/RetroVault/system/. Die unterstützten Dateinamen stehen oben. Alternativ: Einstellungen > Dateimanager > WLAN-Übertragung, im selben lokalen Netzwerk öffnen und PS1 BIOS auswählen. Nicht in den ROM-Ordner kopieren. RetroVault enthält keine BIOS-Dateien.\n\nAnleitungen: Einstellungen > Hilfe & Community > Hilfezentrum > Spielebibliothek. Die erweiterte PS1-BIOS-Anleitung folgt dort in RetroVault 2.21.\n\nESPAÑOL\nCopia tu propia BIOS de PS1 obtenida legalmente (512 KiB / 524288 bytes, sin comprimir) en ux0:/data/RetroVault/system/. Usa uno de los nombres indicados arriba. También puedes abrir Ajustes > Gestor de archivos > Transferencia Wi-Fi, conectarte desde la misma red local y seleccionar PS1 BIOS. No la pongas en la carpeta de ROMs. RetroVault no incluye archivos BIOS.\n\nTutoriales: Ajustes > Ayuda y comunidad > Centro de ayuda > Biblioteca. La guía ampliada de BIOS PS1 estará disponible aquí en RetroVault 2.21.\n\n- Humpelfunftel",
+      "date": "2026-12-24",
+      "art": "hd-2a312eb57155e414173613431f07f96429cdae5500df951ac4ea109550a70906",
+      "tab": 1,
+      "revision": 32,
+      "featured": true,
+      "images": [
+        "hd-2a312eb57155e414173613431f07f96429cdae5500df951ac4ea109550a70906"
+      ]
+    },
     {
       "id": "retrovault-221-christmas-teaser",
       "title": "Merry Christmas! RetroVault 2.21 Coming Soon",

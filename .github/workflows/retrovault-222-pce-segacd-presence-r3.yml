@@ -1,0 +1,379 @@
+name: RetroVault 2.22 - PC Engine + Sega CD + Presence R3
+on:
+  workflow_dispatch:
+    inputs:
+      publishable_key:
+        description: Optional public Supabase sb_publishable_ key; use repo variable if blank
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout the exact source patch bundle
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: rv-build-inputs
+          sparse-checkout: |
+            RetroVault-2.22-source-patches.zip
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify and unpack source patches
+        run: |
+          set -euo pipefail
+          source="$GITHUB_WORKSPACE/rv-build-inputs/RetroVault-2.22-source-patches.zip"
+          if [[ ! -f "$source" ]]; then
+            echo "::error::RetroVault-2.22-source-patches.zip is missing from the repository root at this commit."
+            exit 1
+          fi
+          cp -- "$source" "$RUNNER_TEMP/RetroVault-2.22-source-patches.zip"
+          echo "2de33ce0e0d741a113a77efed42004d2e411f6aff26b2683b11d5da02191b67c  $RUNNER_TEMP/RetroVault-2.22-source-patches.zip" | sha256sum -c
+          python3 - "$RUNNER_TEMP/RetroVault-2.22-source-patches.zip" "$RUNNER_TEMP" <<'PY'
+          import sys, pathlib, zipfile
+          expected = ('rv221.patch', 'rv221-highscores.patch', 'rv221-repair.patch', 'rv221-presence-repair.patch', 'rv221-readable-posts.patch', 'rv221-final-three.patch', 'rv221-final-timing.patch', 'rv221-sidebar.patch', 'rv221-news-priority.patch', 'rv221-all-variants.patch', 'rv221-prg1-cover.patch', 'rv221-final-polish-r4.patch', 'rv222-presence.patch', 'rv222-pce.patch', 'rv222-pce-cd-audio.patch', 'rv222-segacd.patch')
+          archive, dest = sys.argv[1:]
+          with zipfile.ZipFile(archive) as z:
+              if sorted(z.namelist()) != sorted(expected):
+                  raise SystemExit("Unexpected source patch bundle contents")
+              for name in expected:
+                  (pathlib.Path(dest) / name).write_bytes(z.read(name))
+          PY
+      - name: Fetch and verify exact 2.20 release baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir baseline
+          gh release download v2.20 --repo "$GITHUB_REPOSITORY" --dir baseline --pattern RetroVault-2.20-final-source.tar.gz --pattern RetroVaultBeta-2.20.vpk
+          (cd baseline && sha256sum -c <<'HASHES'
+          3c1fe09c1615c0f5aa3d1cfbbe561a7a6578b9c4c51a18f2512e5e1711a98da1  RetroVault-2.20-final-source.tar.gz
+          91cb986075a133bfc0bfc1a0c2fc2aeeca27f66ae4035fe95dcf75ee276f60af  RetroVaultBeta-2.20.vpk
+          HASHES
+          )
+          tar -xzf baseline/RetroVault-2.20-final-source.tar.gz
+          test -f RetroVaultVita/include/version.hpp
+      - name: Apply exact cumulative 2.21 source changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '12cfe453308e16635350cf2176a3e18013f960f1997cf9d1a9064c9d425ae815  '"$RUNNER_TEMP/rv221.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221.patch"
+          git apply "$RUNNER_TEMP/rv221.patch"
+          grep -Fx '#define RV_TITLE_ID "RETROVLT1"' include/version.hpp
+          grep -Fx '#define RV_APP_VERSION "02.20"' include/version.hpp
+          sed -i -e 's/"2.20"/"2.21"/g' -e 's/"02.20"/"02.21"/g' include/version.hpp
+      - name: Apply all 15 Highscores, persistent Track All, aggregate presence and streamlined News Hub
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '0ea404bb1ad35f100fcfbd27a83cb2f358eb0d7de752d3d4237f44a797959237  '"$RUNNER_TEMP/rv221-highscores.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-highscores.patch"
+          git apply "$RUNNER_TEMP/rv221-highscores.patch"
+      - name: Apply exact score repair patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'fbcf77b16dfc5182e752932771dfe95ead84f9f6e18dcdb883c2a9d5ee2390d9  '"$RUNNER_TEMP/rv221-repair.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-repair.patch"
+          git apply "$RUNNER_TEMP/rv221-repair.patch"
+      - name: Apply exact presence and startup repair patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '5e341c8cea7fadef4d31281e19765fc8d3c203c9bfdece06afbb46a48cc87bf2  '"$RUNNER_TEMP/rv221-presence-repair.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-presence-repair.patch"
+          git apply "$RUNNER_TEMP/rv221-presence-repair.patch"
+      - name: Apply larger chat and comment text with posting timestamps
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '0729e7215c33e854f114f67c27b8d5c9e7c71c1d6e4007c0b3e0a9fa1dc09283  '"$RUNNER_TEMP/rv221-readable-posts.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-readable-posts.patch"
+          git apply "$RUNNER_TEMP/rv221-readable-posts.patch"
+      - name: Apply final presence, early score and rules fix
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '82dace2c80ad2fa1dc572aa53fbc6f500d26f4acb0ce66de578219e28533891b  '"$RUNNER_TEMP/rv221-final-three.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-three.patch"
+          git apply "$RUNNER_TEMP/rv221-final-three.patch"
+      - name: Apply remaining timing and score fixes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '160071b0803e0410ba7e6fd7765ec672a08ba685f0b18759742c17338e0d7c8d  '"$RUNNER_TEMP/rv221-final-timing.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-timing.patch"
+          git apply "$RUNNER_TEMP/rv221-final-timing.patch"
+      - name: Apply standalone Highscores sidebar
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '82e9e3d7c03a2def866e7c66dc3f85becba791532ea41965bc80187d52295275  '"$RUNNER_TEMP/rv221-sidebar.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-sidebar.patch"
+          git apply "$RUNNER_TEMP/rv221-sidebar.patch"
+      - name: Apply faster public news reactions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'cae234bbf6987bebb73a77cd60d826e00b4215b4f019e424d1b265a8d06d8991  '"$RUNNER_TEMP/rv221-news-priority.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-news-priority.patch"
+          git apply "$RUNNER_TEMP/rv221-news-priority.patch"
+      - name: Apply all 25 variant regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'c3744ac134238d8f5eb00e1c99f9b4b6bde7722ba0e9f757ddd44314ca7b9e5a  '"$RUNNER_TEMP/rv221-all-variants.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-all-variants.patch"
+          git apply "$RUNNER_TEMP/rv221-all-variants.patch"
+      - name: Apply exact PRG1 library artwork fallback
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "18839be2176cc32b863f965ee5dfeaa4de0864664c05363cc6995fe0ffb3edad  $RUNNER_TEMP/rv221-prg1-cover.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-prg1-cover.patch"
+          git apply "$RUNNER_TEMP/rv221-prg1-cover.patch"
+      - name: Apply final polish R4 with transparent library trophies
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "e04b2b3e50184d87c1b8cb8852d8e94377ab07d863f0dc7e038ce31a0eb8ba9d  $RUNNER_TEMP/rv221-final-polish-r4.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-polish-r4.patch"
+          git apply "$RUNNER_TEMP/rv221-final-polish-r4.patch"
+      - name: Apply 2.22 installation presence and DS handoff
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "07fbff6e54ac7384696006862095523891c31a7964e8828e34b408c4a7e8f8c9  $RUNNER_TEMP/rv222-presence.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-presence.patch"
+          git apply "$RUNNER_TEMP/rv222-presence.patch"
+          grep -Fx '#define RV_APP_VERSION "02.21"' include/version.hpp
+          sed -i -e 's/"2.21"/"2.22"/g' -e 's/"02.21"/"02.22"/g' include/version.hpp
+          grep -Fx '#define RV_APP_VERSION "02.22"' include/version.hpp
+      - name: Apply PC Engine and PC Engine CD integration
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "47151e938b1187d96b8444ae6ac1c9c66cc79c1f932b03d0d026da895c66a85a  $RUNNER_TEMP/rv222-pce.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce.patch"
+          git apply "$RUNNER_TEMP/rv222-pce.patch"
+      - name: Apply PC Engine CD audio compatibility
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "9a1727c3017fbc6ffd2d1872f519c53337610953bcb6f806af998097ca857726  $RUNNER_TEMP/rv222-pce-cd-audio.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce-cd-audio.patch"
+          git apply "$RUNNER_TEMP/rv222-pce-cd-audio.patch"
+      - name: Apply Sega CD integration
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "da801a02828bb4225d60d658d1a9459fb82d3ea3b1bc463f2d9a9cd523d8b76e  $RUNNER_TEMP/rv222-segacd.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-segacd.patch"
+          git apply "$RUNNER_TEMP/rv222-segacd.patch"
+      - name: Install host QA and native compiler dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config git curl bzip2 unzip gnupg ca-certificates python3-pil python3-msgpack python3-requests python3-numpy libpng-dev libjpeg-dev zlib1g-dev postgresql openssl
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/rv-llvm.gpg > /dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/rv-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/rv-llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          sudo ln -sf /usr/bin/clang-format-21 /usr/local/bin/clang-format
+          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
+      - name: Verify host cache, rewards, account recovery and sparse packaging
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tests/rv221_incremental_estimate_test.py
+          python3 tests/rv221_sparse_package_test.py
+          for test in rv221_account_recovery rv221_texture_recency; do
+            g++ -std=c++17 -O0 -Iinclude tests/${test}_test.cpp -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/rv221_rewards_test.cpp -pthread -o "$RUNNER_TEMP/rv221-rewards"
+          "$RUNNER_TEMP/rv221-rewards"
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/community_rv219_session_test.cpp -pthread -o "$RUNNER_TEMP/rv221-session-login"
+          "$RUNNER_TEMP/rv221-session-login"
+          for test in community_game_handoff community_presence; do
+            g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 tests/${test}_test.cpp -pthread -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          for test in community_session_runtime community_world_only_safety; do
+            g++ -std=c++17 -O0 -Iinclude tests/${test}_test.cpp -pthread -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          python3 tests/rv220_source_test.py
+          python3 tests/rv221_comment_layout_source_test.py
+          python3 tests/rv221_highscore_rules_source_test.py
+          python3 tests/rv221_final_polish_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv221_library_highscore_badge_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv221-library-highscore-badge"
+          "$RUNNER_TEMP/rv221-library-highscore-badge"
+          python3 tests/rv221_library_badge_visual_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 '-DRV_R6_PUBLISHABLE_KEY="test_only"' tests/global_presence_test.cpp -pthread -o "$RUNNER_TEMP/rv221-presence"
+          "$RUNNER_TEMP/rv221-presence"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 '-DRV_R6_PUBLISHABLE_KEY="test_only"' tests/rv221_presence_runtime_test.cpp -pthread -o "$RUNNER_TEMP/rv221-presence-runtime"
+          "$RUNNER_TEMP/rv221-presence-runtime"
+          python3 tests/rv221_startup_no_login_wait_test.py
+          python3 tests/rv221_chat_launch_source_test.py
+          python3 tests/rv221_network_priority_source_test.py
+          python3 tests/rv222_presence_source_test.py
+          python3 tests/rv221_guest_account_switch_source_test.py
+          python3 tests/rv221_news_summary_priority_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_sidebar_highscores_test.cpp -o "$RUNNER_TEMP/rv221-sidebar"
+          "$RUNNER_TEMP/rv221-sidebar"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_highscore_all_variants_test.cpp -o "$RUNNER_TEMP/rv221-all-variants"
+          "$RUNNER_TEMP/rv221-all-variants"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_prg1_cover_test.cpp -o "$RUNNER_TEMP/rv221-prg1-cover"
+          "$RUNNER_TEMP/rv221-prg1-cover"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/community_launch_queue_test.cpp -o "$RUNNER_TEMP/rv221-launch-queue"
+          "$RUNNER_TEMP/rv221-launch-queue"
+          python3 tests/community_fixture_select_routing_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/highscore_tracker_test.cpp -o "$RUNNER_TEMP/rv221-highscore-tracker"
+          "$RUNNER_TEMP/rv221-highscore-tracker"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/highscore_helper_handoff_test.cpp -o "$RUNNER_TEMP/rv221-highscore-helper"
+          "$RUNNER_TEMP/rv221-highscore-helper"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_REWARD_COLLECTION=1 tests/highscore_transport_test.cpp -o "$RUNNER_TEMP/rv221-highscore-transport"
+          "$RUNNER_TEMP/rv221-highscore-transport"
+          g++ -std=c++17 -Wall -Wextra -Werror tests/highscore_pending_probe_test.cpp -o "$RUNNER_TEMP/rv221-highscore-probes"
+          "$RUNNER_TEMP/rv221-highscore-probes"
+          g++ -std=c++17 -O0 -Iinclude tests/news_comment_list_test.cpp -o "$RUNNER_TEMP/rv221-comment-list"
+          "$RUNNER_TEMP/rv221-comment-list"
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/news_interactions_test.cpp -o "$RUNNER_TEMP/rv221-news-comments"
+          "$RUNNER_TEMP/rv221-news-comments"
+          python3 tests/rv221_readable_posts_source_test.py
+          cmake -S . -B "$RUNNER_TEMP/rv221-host" -DRV_HOST_TESTS=ON -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_REWARD_COLLECTION=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rv221-host" --target news_art_cache_test --parallel 2
+          "$RUNNER_TEMP/rv221-host/news_art_cache_test"
+      - name: Verify PC Engine / CD import, Wi-Fi and PS1 regression
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+          html=Path('src/transfer.cpp').read_text().split('R"HTML(',1)[1].split(')HTML"',1)[0]
+          Path('/tmp/rv222-wifi.js').write_text(re.search(r'<script>(.*?)</script>',html,re.S).group(1))
+          PYCODE
+          node --check /tmp/rv222-wifi.js
+          cmake -S . -B "$RUNNER_TEMP/rv222-pce-host" -DRV_HOST_TESTS=ON -DRV_WITH_PS1=ON -DRV_WITH_PCE=ON -DRV_WITH_SEGACD=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target rv222_pce_transfer_test ps1_media_test transfer_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/rv222-pce-host" --output-on-failure -R '^(rv222_pce_transfer_test|ps1_media_test|transfer_test)$'
+      - name: Verify PC Engine CD buffers, preferences and native audio regressions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O1 -Wall -Wextra -Wno-ignored-attributes -Werror -Iinclude tests/rv222_pce_cd_audio_test.cpp -o "$RUNNER_TEMP/rv222-pce-cd-audio"
+          "$RUNNER_TEMP/rv222-pce-cd-audio"
+          bash tools/test_native_audio.sh
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target player_helpers_test player_display_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/rv222-pce-host" --output-on-failure -R '^(player_helpers_test|player_display_test)$'
+      - name: Verify Sega CD isolated options, metadata, saves and audio
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O1 -Wall -Wextra -Wno-ignored-attributes -Werror -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD -Iinclude tests/rv222_segacd_test.cpp -o "$RUNNER_TEMP/rv222-segacd-check"
+          "$RUNNER_TEMP/rv222-segacd-check"
+          bash -n tools/build_sega_vita.sh
+      - name: Validate reward SQL on disposable local PostgreSQL only
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          PG="$(pg_config --bindir)"
+          qa="$(mktemp -d)"
+          mkdir -m 700 "$qa/socket"
+          "$PG/initdb" -D "$qa/data" -A trust --no-locale >/dev/null
+          "$PG/pg_ctl" -D "$qa/data" -l "$qa/log" -o "-h '' -k $qa/socket" -w start
+          trap '"$PG/pg_ctl" -D "$qa/data" -m fast -w stop >/dev/null || true' EXIT
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_rewards_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_highscores_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_drmario_rev1_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_global_presence_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv222_presence_sql_test.sql
+          "$PG/createdb" -h "$qa/socket" rv221_news_qa
+          "$PG/psql" -X -h "$qa/socket" -d rv221_news_qa -v ON_ERROR_STOP=1 -f tests/rv221_news_comment_timestamps_sql_test.sql
+      - name: Fetch pinned PCSX ReARMed source
+        run: |
+          set -euo pipefail
+          core="$RUNNER_TEMP/pcsx_rearmed"
+          commit=e18c57469424764a191275868fa292da5899cb42
+          git init "$core"
+          git -C "$core" remote add origin https://github.com/libretro/pcsx_rearmed.git
+          git -C "$core" fetch --no-tags --depth=1 origin "$commit"
+          git -C "$core" checkout --detach FETCH_HEAD
+          git -C "$core" submodule update --init --recursive
+          echo "PCSX_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCSX_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Fetch pinned Beetle PCE FAST source
+        run: |
+          set -euo pipefail
+          core="$RUNNER_TEMP/beetle_pce_fast"
+          git clone --no-checkout https://github.com/libretro/beetle-pce-fast-libretro.git "$core"
+          commit=$(git -C "$core" rev-parse --verify '95fbd9c51bf0^{commit}')
+          [[ "$commit" =~ ^95fbd9c51bf0[0-9a-f]{28}$ ]]
+          git -C "$core" checkout --detach "$commit"
+          test -f "$core/COPYING"
+          test -f "$core/Makefile"
+          echo "PCE_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCE_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Install VitaSDK and native libraries
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          export VITASDK="$RUNNER_TEMP/vitasdk"
+          export PATH="$VITASDK/bin:$PATH"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen
+      - name: Rebuild DS helper
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh
+          test -s build-ds/player_nds.self
+      - name: Build private RetroVault 2.22 VPK
+        working-directory: RetroVaultVita
+        env:
+          RV_KEY: ${{ inputs.publishable_key || vars.RV_R6_PUBLISHABLE_KEY || secrets.RV_R6_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RV_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]] || { echo 'Missing valid publishable key. Use input or the repository variable RV_R6_PUBLISHABLE_KEY.'; exit 1; }
+          echo "::add-mask::$RV_KEY"
+          cmake -S . -B build-ps1 -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_CLOSED_COMMUNITY_TEST=ON -DRV_CLOSED_DURABLE_FIXTURE_TEST=OFF \
+            -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_PUBLIC_COMPATIBILITY_CANDIDATE=ON \
+            -DRV_REWARD_COLLECTION=ON -DRV_R6_PUBLISHABLE_KEY="$RV_KEY" \
+            -DRV_DS_HELPER="$PWD/build-ds/player_nds.self" \
+            -DRV_WITH_PS1=ON -DRV_PCSX_REARMED_SOURCE="$PCSX_SOURCE" \
+            -DRV_PCSX_REARMED_COMMIT="$PCSX_COMMIT" \
+            -DRV_WITH_PCE=ON -DRV_WITH_SEGACD=ON -DRV_PCE_SOURCE="$PCE_SOURCE" -DRV_PCE_COMMIT="$PCE_COMMIT"
+          cmake --build build-ps1 --parallel 2
+          mkdir -p ../output
+          python3 tools/verify_release.py build-ps1/RetroVault.vpk --require-ds --require-pce --require-segacd > ../output/package-verification.json
+          cp build-ps1/RetroVault.vpk ../output/RetroVault-2.22-pce-segacd-presence-test.vpk
+          printf '%s\n' "$PCE_COMMIT" > ../output/PCE_COMMIT.txt
+          git -C "$PCE_SOURCE" archive --format=tar.gz --prefix=beetle-pce-fast/ "$PCE_COMMIT" > ../output/Beetle-PCE-Fast-source.tar.gz
+          cp "$RUNNER_TEMP/rv222-pce.patch" ../output/RetroVault-2.22-pce-integration.patch
+          cp "$RUNNER_TEMP/rv222-pce-cd-audio.patch" ../output/RetroVault-2.22-pce-cd-audio.patch
+          cp "$RUNNER_TEMP/rv222-segacd.patch" ../output/RetroVault-2.22-segacd-integration.patch
+          cp "$RUNNER_TEMP/rv222-presence.patch" ../output/RetroVault-2.22-presence.patch
+          cp supabase/rv221_drmario_rev1.sql supabase/rv221_account_rewards.sql supabase/rv221_highscores.sql supabase/rv221_global_presence.sql supabase/rv222_presence.sql supabase/rv221_news_comment_timestamps.sql tests/highscores-notes.md ../output/
+          python3 tools/estimate_incremental_update.py ../baseline/RetroVaultBeta-2.20.vpk build-ps1/RetroVault.vpk > ../output/incremental-size-estimate.json
+          (cd ../output && sha256sum RetroVault-2.22-pce-segacd-presence-test.vpk rv221_drmario_rev1.sql rv221_account_rewards.sql rv221_highscores.sql rv221_global_presence.sql rv222_presence.sql rv221_news_comment_timestamps.sql highscores-notes.md PCE_COMMIT.txt Beetle-PCE-Fast-source.tar.gz RetroVault-2.22-pce-integration.patch RetroVault-2.22-presence.patch RetroVault-2.22-pce-cd-audio.patch RetroVault-2.22-segacd-integration.patch > SHA256SUMS.txt)
+      - name: Upload private test candidate (not a release)
+        uses: actions/upload-artifact@v5
+        with:
+          name: RetroVault-2.22-PCE-SegaCD-Presence-R3-Test
+          path: output/
+          if-no-files-found: error
+          retention-days: 7

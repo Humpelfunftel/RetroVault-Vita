@@ -1,7 +1,17 @@
 {
   "schema": 1,
-  "revision": 41,
+  "revision": 42,
   "articles": [
+    {
+      "id": "eclipse-221-highscores-guide",
+      "title": "RetroVault Highscores - Christmas Challenge!",
+      "body": "THE RETROVAULT CHRISTMAS CHALLENGE!\n\n15 classic games. One community. Who will climb to the top? Everyone can participate, including guests!\n\nHOW TO JOIN\n1. Open Highscores in the left menu. Select a game and press Square to check the compatible versions and required game mode.\n2. In the rules, press X to enable Track All and confirm. It stays enabled until you turn it off.\n3. Open Library. Look for the golden trophy and start a fresh run in the required mode.\n4. Play fairly! No cheats, Continue, save states, loading or demos. Earn points before returning; points games can count even if you leave early. For Excitebike, complete Track 1 first.\n5. Press L + R + START to open the quick menu. Choose Return, not Reset. Stay online for automatic submission.\n6. Open the game's Highscores board and press X to refresh. Valid scores appear after checks under your nickname or generated guest alias.\n\nWANT MORE GAMES?\nWhich retro classic should get a leaderboard next? Share your suggestions in World Chat or our Discord. Include the game, console and preferred mode. Keep personal details private and respect other players.\n\nHave fun, challenge your personal best and Merry Christmas!\n- Humpelfunftel\n\nDEUTSCH - SO GEHT'S\n1. Highscores öffnen, Spiel wählen, mit Quadrat Versionen und Regeln prüfen.\n2. Mit X Track All aktivieren und bestätigen. Bleibt aktiv.\n3. In der Bibliothek ein Spiel mit goldener Trophäe frisch starten. Keine Cheats, Spielstände, Demos oder Continue.\n4. Punkte sammeln oder bei Excitebike Strecke 1 beenden. L + R + START, Zurück wählen, online bleiben und Rangliste mit X aktualisieren. Auch Gäste können teilnehmen!\nSpielwünsche? Nennt Spiel, Konsole und Modus im World Chat oder Discord. Keine persönlichen Daten teilen. Frohe Weihnachten!\n\nESPAÑOL - CÓMO PARTICIPAR\n1. Abre Highscores, elige un juego y pulsa Cuadrado para consultar versiones y reglas.\n2. Activa Track All con X y confirma. Seguirá activo.\n3. Inicia una partida nueva desde la biblioteca en un juego con trofeo dorado. Sin trucos, cargas, guardados, demos ni Continue.\n4. Consigue puntos o completa la pista 1 de Excitebike. Pulsa L + R + START, elige Volver, sigue conectado y actualiza la clasificación con X. ¡También pueden participar los invitados!\nPropón juegos, consola y modo en World Chat o Discord. No compartas datos personales. ¡Feliz Navidad!",
+      "date": "2026-12-25",
+      "art": "hd-5d7f6b891ddd60cf398d9f301268778da811e284648c3565dba1d0ba26d7dda0",
+      "tab": 1,
+      "revision": 42,
+      "featured": true
+    },
     {
       "id": "eclipse-221-release",
       "title": "RetroVault 2.21 - Highscores & Community Update",

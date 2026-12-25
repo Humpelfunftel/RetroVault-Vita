@@ -1,90 +1,13 @@
 {
-  "schema": 1,
-  "revision": 32,
-  "articles": [
-    {
-      "id": "retrovault-ps1-bios-setup",
-      "title": "PS1 BIOS - Quick Setup Reminder",
-      "body": "PLAYSTATION BIOS - QUICK SETUP\n\nIf you use PlayStation games in RetroVault, place your own legally obtained PS1 BIOS file here:\n\nux0:/data/RetroVault/system/\n\nUse an uncompressed 512 KiB (524288 byte) BIOS with one of these supported filenames:\nscph1001.bin, scph5500.bin, scph5501.bin, scph5502.bin or psxonpsp660.bin.\n\nYou can copy it using VitaShell, or open Settings > File Manager > Wi-Fi transfers, connect your phone or computer on the same local network, and select PS1 BIOS (512 KiB). RetroVault imports it into the correct folder. Do not put BIOS files in the ROM folder. BIOS files are not included with RetroVault.\n\nTUTORIALS\nSettings > Help & Community > Help Center > Game Library. This is where the expanded PS1 BIOS tutorial will be available in the upcoming RetroVault 2.21.\n\nDEUTSCH\nKopiere dein eigenes rechtmäßig erhaltenes PS1-BIOS (512 KiB / 524288 Byte, unkomprimiert) nach ux0:/data/RetroVault/system/. Die unterstützten Dateinamen stehen oben. Alternativ: Einstellungen > Dateimanager > WLAN-Übertragung, im selben lokalen Netzwerk öffnen und PS1 BIOS auswählen. Nicht in den ROM-Ordner kopieren. RetroVault enthält keine BIOS-Dateien.\n\nAnleitungen: Einstellungen > Hilfe & Community > Hilfezentrum > Spielebibliothek. Die erweiterte PS1-BIOS-Anleitung folgt dort in RetroVault 2.21.\n\nESPAÑOL\nCopia tu propia BIOS de PS1 obtenida legalmente (512 KiB / 524288 bytes, sin comprimir) en ux0:/data/RetroVault/system/. Usa uno de los nombres indicados arriba. También puedes abrir Ajustes > Gestor de archivos > Transferencia Wi-Fi, conectarte desde la misma red local y seleccionar PS1 BIOS. No la pongas en la carpeta de ROMs. RetroVault no incluye archivos BIOS.\n\nTutoriales: Ajustes > Ayuda y comunidad > Centro de ayuda > Biblioteca. La guía ampliada de BIOS PS1 estará disponible aquí en RetroVault 2.21.\n\n- Humpelfunftel",
-      "date": "2026-12-24",
-      "art": "hd-2a312eb57155e414173613431f07f96429cdae5500df951ac4ea109550a70906",
-      "tab": 1,
-      "revision": 32,
-      "featured": true,
-      "images": [
-        "hd-2a312eb57155e414173613431f07f96429cdae5500df951ac4ea109550a70906"
-      ]
-    },
-    {
-      "id": "retrovault-221-christmas-teaser",
-      "title": "Merry Christmas! RetroVault 2.21 Coming Soon",
-      "body": "Merry Christmas, RetroVault Community!\n\nThank you for making the RetroVault journey so special. Seeing the community grow and so many players enjoying their favorite classics means a lot!\n\nEnjoy the holidays, spend time with your loved ones and rediscover some legendary retro games.\n\nBut Christmas isn't the only surprise...\n\nRETROVAULT 2.21 IS COMING SOON!\n\nHere's a little sneak peek:\n- Global highscores and competitive retro gaming across supported games.\n- An improved live community experience with online, chat and in-game counters.\n- More readable World Chat and News Hub comments.\n- Further performance and stability improvements.\n\nAnd there's even more waiting for you! The next update is undergoing final testing. Until then, enjoy RetroVault 2.20 and have a wonderful Christmas.\n\nSee you on the leaderboards!\n\nDEUTSCH\nFrohe Weihnachten, RetroVault-Community! Vielen Dank für eure Unterstützung und die vielen Downloads. RetroVault 2.21 ist bereits in Arbeit: Geplant sind globale Bestenlisten für unterstützte Spiele, verbesserte Live-Spielerzahlen, besser lesbare Chats und Kommentare sowie weitere Leistungs- und Stabilitätsverbesserungen. Das Update wird derzeit getestet. Genießt die Feiertage mit RetroVault 2.20!\n\nESPAÑOL\n¡Feliz Navidad, comunidad de RetroVault! Gracias por vuestro apoyo y por todas las descargas. RetroVault 2.21 está en camino: clasificaciones mundiales para juegos compatibles, mejores contadores de jugadores activos, chats y comentarios más legibles y mejoras de rendimiento y estabilidad. La actualización está en fase de pruebas. ¡Disfrutad de las fiestas con RetroVault 2.20!\n\n- Humpelfunftel / Project Eclipse",
-      "date": "2026-12-24",
-      "art": "hd-84a9298875d27dd03a4ec0b2da25cc3c0cc728d48f45a758e6bdbe43b2684f6c",
-      "tab": 1,
-      "revision": 29,
-      "featured": true,
-      "images": [
-        "hd-84a9298875d27dd03a4ec0b2da25cc3c0cc728d48f45a758e6bdbe43b2684f6c"
-      ]
-    },
-    {
-      "id": "eclipse-content-update-1",
-      "title": "Thank You, RetroVault Community!",
-      "body": "Project Eclipse is officially live!\n\nThank you to everyone who has downloaded RetroVault, shared feedback and supported the project.\n\nThree new content updates are already available!\n\nDATABASE 9\n65 new detailed game descriptions across nine retro systems, each containing at least 70 words.\n\nCOVER DATABASE 3\n200 additional cover references: 161 NES, 12 SNES, 15 Game Boy Advance and 12 Mega Drive / Genesis.\n\nTRANSLATION PACK 2\n149 games added or improved. A total of 20,127 entries covering 6,709 game titles in English, German and Spanish.\n\nAll three updates are available through Settings > Update Center. No new VPK required!\n\nI'm constantly working to make RetroVault better, faster, smoother and more complete.\n\nProject Eclipse is only the beginning!\n\nThank you for keeping RetroVault alive!\n\n- Humpelfunftel",
-      "date": "2026-12-20",
-      "art": "release-news-features",
-      "tab": 1,
-      "revision": 21,
-      "featured": true
-    },
-    {
-      "id": "eclipse-world-chat-invitation",
-      "title": "Come Say Hello in World Chat!",
-      "body": "Thank you for supporting RetroVault and Project Eclipse!\n\nDid you know that RetroVault has its own World Chat? Discuss your favorite retro games and share gaming experiences directly from your PS Vita.\n\nGETTING STARTED\n\n1. Open Community > World Chat.\n2. Create an account with a nickname and password.\n3. Accept the community rules.\n4. Sign in and write your first message. If account approval is required, please wait for approval.\n\nYour game library, saves and local progress remain independent of your chat account.\n\nPlease respect other players, keep conversations friendly and never share personal information. Reporting and blocking are available.\n\nEnjoy exploring World Chat!\n\n- Humpelfunftel",
-      "date": "2026-12-20",
-      "art": "release-news-chat",
-      "tab": 1,
-      "revision": 22,
-      "featured": true
-    },
-    {
-      "id": "eclipse-219-release",
-      "title": "Project Eclipse 2.19 - A New Generation Begins",
-      "body": "Welcome to RetroVault 2.19!\n\nPLAYSTATION ARRIVES\nPlayStation is the 12th supported console. Enjoy optimized PCSX ReARMed emulation, CUE/BIN, CHD, ISO and compatible PBP games, multi-disc playlists, disc switching, memory cards, save states and fullscreen options. New PS1 console details, documented title counts and discovery facts are included.\n\nCOMMUNITY AND WORLD CHAT\nAutomatic startup login, persistent sessions, faster chat entry, separate global and chat player counters, standby recovery and improved connection handling. The Community Safety panel now explains account setup and automatic login.\n\nECLIPSE COMES TO LIFE\nAll 10 original companions feature upgraded portraits, outfits and animations. Discover unique animated Living Artifacts, smoother home animations, seasonal effects and morning, day, evening and night lighting. Character stories are available in English, German and Spanish.\n\nNEW ACHIEVEMENTS\n32 achievements instead of 24! Eight new PS1, collection and cross-console milestones, with new trophy icons and XP rewards.\n\nVAULTKEEPER COLLECTION\nA special founder-exclusive animated raccoon companion, avatar, outfits, banner, frame, home and unique artifact.\n\nEXPANDED DATABASES\n867 PlayStation catalogue entries and 1,001 game title aliases. Cover Database 4 contains 973 artwork references across supported systems. Database 10 introduces multilingual descriptions and information for 100 PS1 games. Additional titles will follow in future packs.\n\nUPDATE CENTER AND NEWS\nGame databases, covers, translations and customization packs can be updated independently. New News Hub support for downloadable artwork and enlarged image viewing.\n\nPERFORMANCE AND STABILITY\nImproved library responsiveness, animation resources, network recovery and PS1 performance. Existing saves, profiles, settings and achievements are preserved.\n\nTHANK YOU!\nRetroVault has reached over 1,500 downloads! Have a favorite game missing its cover or description? Share your requests on our Discord. Thank you for supporting the project.\n\nHappy retro gaming! - Humpelfunftel",
-      "date": "2026-12-22",
-      "art": "hd-7242c834dcfa337c69f7e31a0ef3d9f201083f0997c04dcd71e109a6d6a551ef",
-      "tab": 1,
-      "revision": 24,
-      "featured": true,
-      "images": [
-        "hd-7242c834dcfa337c69f7e31a0ef3d9f201083f0997c04dcd71e109a6d6a551ef",
-        "release-news-features",
-        "release-news-welcome"
-      ]
-    },
-    {
-      "id": "eclipse-218-roadmap",
-      "title": "RetroVault 2.20 - Christmas Roadmap",
-      "body": "RETROVAULT 2.20 - COMING TODAY\nWe're aiming to release 2.20 today, December 23, after successful hardware testing. Here's what's planned for this update:\n\nINTERACTIVE NEWS HUB - Article reactions, community polls and voting results. Latest News will display the newest articles first, with older articles below.\nPERFORMANCE & STABILITY - Faster loading, smoother navigation, efficient background work and continued testing across all 12 consoles.\nAUTOMATIC COVERS - Just like descriptions, recognized games should also get their missing artwork automatically when available, with optional background downloads.\n\nFUTURE UPDATES\n- PC Engine and PC Engine CD support.\n- Chat emojis, community titles and weekly gaming challenges with exclusive cosmetic rewards.\n- New animated companions, outfits, frames, homes, banners and Living Artifacts.\n- More multilingual game descriptions, covers and console facts.\n- Faster development builds by safely reusing unchanged emulator components.\n- Possible supporter recognition and customization packs.\nAll plans are subject to testing; future release dates are not confirmed.\n\nMerry Christmas to the entire RetroVault community! Thank you for your support, feedback and love of retro gaming. Enjoy the holidays! - Humpelfunftel\n\nDEUTSCH - UPDATE 2.20\nWir möchten 2.20 heute, am 23. Dezember, nach erfolgreichem Hardwaretest veröffentlichen. Geplant: Umfragen und Reaktionen im News Hub, neueste Nachrichten zuerst, bessere Leistung und Stabilität sowie optionale automatische Cover-Downloads für erkannte Spiele, ähnlich wie bei Beschreibungen.\nSpäter: PC Engine und PC Engine CD, Chat-Emojis, Community-Titel, Events und exklusive Belohnungen, neue Begleiter, Outfits, Rahmen, Häuser, Banner und Artefakte, mehr Spieldaten, schnellere Builds und mögliche Supporter-Designs. Künftige Termine sind noch offen.\nFrohe Weihnachten und danke für eure Unterstützung!\n\nESPAÑOL - ACTUALIZACIÓN 2.20\nQueremos publicar 2.20 hoy, 23 de diciembre, tras superar las pruebas en la consola. Está previsto añadir encuestas y reacciones al News Hub, noticias nuevas primero, mejorar el rendimiento y la estabilidad, y descargar opcionalmente las portadas que falten en juegos reconocidos, como ocurre con las descripciones.\nMás adelante: PC Engine y PC Engine CD, emojis en el chat, títulos, eventos y recompensas exclusivas, nuevos compañeros, atuendos, marcos, hogares, banners y artefactos, más información, compilaciones más rápidas y posibles diseños para colaboradores. Las próximas fechas no están confirmadas.\n¡Feliz Navidad y gracias por apoyar RetroVault!",
-      "date": "2026-12-23",
-      "art": "hd-4f8c45608646eb103a3ceb21a5ca1d717c90b0828681506bb33dfd9243642665",
-      "tab": 2,
-      "revision": 26,
-      "featured": false
-    },
-    {
-      "id": "eclipse-220-release",
-      "title": "RetroVault 2.20 - Community Update",
-      "body": "Welcome to RetroVault 2.20 - the final update of 2026!\n\nWHAT'S NEW\n- Interactive News Hub: likes, helpful reactions, hearts, comments and polls.\n- World Chat: join with an account or as a guest. Generated guest names and avatars, live player counters, reporting and blocking.\n- Automatic missing cover downloads when artwork is available.\n- Latest News first, separate Announcements and correct article ordering.\n- Faster background requests, improved profile restoration and more relaxed companion animations.\n\nThank you for supporting RetroVault! Share your feedback in the News Hub. Please keep personal details private in public discussions.\nMerry Christmas and a Happy New Year! - Humpelfunftel\n\nDEUTSCH\nRetroVault 2.20 ist da! Der News Hub bietet Reaktionen, Kommentare und Umfragen. Der World Chat ist auch als Gast verfügbar, mit automatisch vergebenem Namen und Avatar. Fehlende Cover werden bei Verfügbarkeit automatisch geladen. Neuigkeiten sind chronologisch sortiert; Hintergrundanfragen, Profil-Wiederherstellung und Begleiter-Animationen wurden verbessert. Persönliche Daten bitte nicht öffentlich teilen.\nFrohe Weihnachten und ein frohes neues Jahr!\n\nESPAÑOL\n¡RetroVault 2.20 ya está aquí! El News Hub incluye reacciones, comentarios y encuestas. También puedes entrar al chat mundial como invitado, con nombre y avatar generados automáticamente. Las portadas que falten se descargan si están disponibles. Mejoramos el orden de las noticias, las solicitudes en segundo plano, la restauración del perfil y las animaciones de los compañeros. No compartas datos personales en público.\n¡Feliz Navidad y próspero año nuevo!",
-      "date": "2026-12-23",
-      "art": "hd-d23e6bb80de7f92f91aa92bfe65d083f1c2886442e5412af40569bf86d5caa65",
-      "tab": 1,
-      "revision": 28,
-      "featured": true,
-      "images": [
-        "hd-d23e6bb80de7f92f91aa92bfe65d083f1c2886442e5412af40569bf86d5caa65"
-      ]
-    }
+  "id": "eclipse-221-release",
+  "title": "RetroVault 2.21 - Highscores & Community Update",
+  "body": "MERRY CHRISTMAS, RETROVAULT COMMUNITY!\n\nProject Eclipse continues! RetroVault 2.21 is officially here, bringing a huge new update to your PS Vita.\n\nGLOBAL HIGHSCORES\nCompete with players worldwide across 15 classic games! Eligible scores and race times are tracked automatically. Guests and registered players can participate. Look for the golden trophy next to compatible games in your library. Press Square in Highscores to read the detailed competition rules.\n\nCOMMUNITY UPDATE\nDiscover our new Community Hub banner, larger World Chat text, message timestamps and separate counters for online players, World Chat and players currently in games. We've also improved account restoration and background connections.\n\nNEWS HUB\nEnjoy more readable comments, posting times and improved loading of reactions and artwork.\n\nPERFORMANCE & POLISH\nImproved startup, menu responsiveness, profile restoration, game transitions and library recognition.\n\nNEW CONTENT PACKS\nCheck Settings > Update Center for additional covers, game descriptions and translations.\n\nThank you to everyone who downloads RetroVault, reports bugs and supports Project Eclipse. Enjoy the holidays, challenge your friends and become a RetroVault champion!\n\nMerry Christmas! - Humpelfunftel\n\nDEUTSCH\nFrohe Weihnachten! RetroVault 2.21 bringt globale Bestenlisten fuer 15 Klassiker, automatische Punkteerfassung, goldene Trophaeen in der Bibliothek, detaillierte Spielregeln und Teilnahme als Gast. Dazu kommen ein neuer Community-Banner, groessere Chat-Texte, Uhrzeiten, verbesserte Online-Zaehler, schnellere Hintergrundvorgaenge und zahlreiche Verbesserungen. Vielen Dank fuer eure Unterstuetzung!\n\nESPANOL\nFeliz Navidad! RetroVault 2.21 incluye clasificaciones mundiales para 15 juegos clasicos, registro automatico de puntuaciones, trofeos dorados en la biblioteca, reglas detalladas y participacion como invitado. Tambien incluye un nuevo banner comunitario, textos mas grandes, horas de publicacion, mejores contadores en linea y numerosas mejoras de rendimiento. Gracias por apoyar RetroVault!",
+  "date": "2026-12-25",
+  "art": "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf",
+  "tab": 1,
+  "revision": 40,
+  "featured": true,
+  "images": [
+    "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf"
   ]
 }

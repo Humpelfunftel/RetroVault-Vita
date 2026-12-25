@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "tag": "v2.20",
-  "name": "RetroVault 2.20 - Project Eclipse: Community Update",
-  "asset": "RetroVaultBeta-2.20.vpk",
-  "bytes": 100522624,
-  "sha256": "91cb986075a133bfc0bfc1a0c2fc2aeeca27f66ae4035fe95dcf75ee276f60af",
-  "changelog": "Interactive News Hub with reactions, comments and polls. Guest World Chat, guest avatars, improved online counters, automatic cover downloads, faster networking, improved profile restoration, smoother companion animations and stability improvements.",
+  "tag": "v2.21",
+  "name": "RetroVault 2.21 - Highscores & Community Update",
+  "asset": "RetroVault.vpk",
+  "bytes": 101381126,
+  "sha256": "d2e3937dda4aa792ce158df81eeb5b9169a70ee28a0fd828aea15c8119276c67",
+  "changelog": "15 global Highscore games, Library trophies, improved community counters, faster loading, larger chat text, posting timestamps and stability improvements.",
   "prerelease": false
 }

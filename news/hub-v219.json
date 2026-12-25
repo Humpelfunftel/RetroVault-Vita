@@ -1,13 +1,19 @@
 {
-  "id": "eclipse-221-release",
-  "title": "RetroVault 2.21 - Highscores & Community Update",
-  "body": "MERRY CHRISTMAS, RETROVAULT COMMUNITY!\n\nProject Eclipse continues! RetroVault 2.21 is officially here, bringing a huge new update to your PS Vita.\n\nGLOBAL HIGHSCORES\nCompete with players worldwide across 15 classic games! Eligible scores and race times are tracked automatically. Guests and registered players can participate. Look for the golden trophy next to compatible games in your library. Press Square in Highscores to read the detailed competition rules.\n\nCOMMUNITY UPDATE\nDiscover our new Community Hub banner, larger World Chat text, message timestamps and separate counters for online players, World Chat and players currently in games. We've also improved account restoration and background connections.\n\nNEWS HUB\nEnjoy more readable comments, posting times and improved loading of reactions and artwork.\n\nPERFORMANCE & POLISH\nImproved startup, menu responsiveness, profile restoration, game transitions and library recognition.\n\nNEW CONTENT PACKS\nCheck Settings > Update Center for additional covers, game descriptions and translations.\n\nThank you to everyone who downloads RetroVault, reports bugs and supports Project Eclipse. Enjoy the holidays, challenge your friends and become a RetroVault champion!\n\nMerry Christmas! - Humpelfunftel\n\nDEUTSCH\nFrohe Weihnachten! RetroVault 2.21 bringt globale Bestenlisten fuer 15 Klassiker, automatische Punkteerfassung, goldene Trophaeen in der Bibliothek, detaillierte Spielregeln und Teilnahme als Gast. Dazu kommen ein neuer Community-Banner, groessere Chat-Texte, Uhrzeiten, verbesserte Online-Zaehler, schnellere Hintergrundvorgaenge und zahlreiche Verbesserungen. Vielen Dank fuer eure Unterstuetzung!\n\nESPANOL\nFeliz Navidad! RetroVault 2.21 incluye clasificaciones mundiales para 15 juegos clasicos, registro automatico de puntuaciones, trofeos dorados en la biblioteca, reglas detalladas y participacion como invitado. Tambien incluye un nuevo banner comunitario, textos mas grandes, horas de publicacion, mejores contadores en linea y numerosas mejoras de rendimiento. Gracias por apoyar RetroVault!",
-  "date": "2026-12-25",
-  "art": "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf",
-  "tab": 1,
-  "revision": 40,
-  "featured": true,
-  "images": [
-    "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf"
+  "schema": 1,
+  "revision": 41,
+  "articles": [
+    {
+      "id": "eclipse-221-release",
+      "title": "RetroVault 2.21 - Highscores & Community Update",
+      "body": "MERRY CHRISTMAS, RETROVAULT COMMUNITY!\n\nProject Eclipse continues! RetroVault 2.21 is officially here!\n\nGLOBAL HIGHSCORES\nCompete with players worldwide across 15 classic games. Eligible points and race times are tracked automatically. Guests and registered players can participate. Look for the golden trophy next to compatible games in your library. Press Square in Highscores to read the competition rules.\n\nCOMMUNITY UPDATE\nNew Community Hub banner, larger World Chat text, message timestamps and separate Online, World Chat and In-Game counters.\n\nNEWS HUB\nImproved comments, posting times and faster loading of reactions and artwork.\n\nPERFORMANCE & POLISH\nImproved startup, menu responsiveness, profile restoration, game transitions and library recognition.\n\nNEW CONTENT PACKS\nCheck Settings > Update Center for additional covers, descriptions and translations.\n\nThank you for supporting RetroVault and Project Eclipse. Merry Christmas and happy retro gaming!\n\n- Humpelfunftel\n\nDEUTSCH\nFrohe Weihnachten! RetroVault 2.21 bringt globale Bestenlisten fuer 15 Klassiker, automatische Punkteerfassung, goldene Trophaeen, ausfuehrliche Regeln, verbesserte Online-Zaehler und zahlreiche Verbesserungen fuer die Community.\n\nESPANOL\nFeliz Navidad! RetroVault 2.21 incluye clasificaciones mundiales para 15 juegos, puntuaciones automaticas, trofeos dorados y numerosas mejoras para la comunidad.",
+      "date": "2026-12-25",
+      "art": "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf",
+      "tab": 1,
+      "revision": 41,
+      "featured": true,
+      "images": [
+        "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf"
+      ]
+    }
   ]
 }

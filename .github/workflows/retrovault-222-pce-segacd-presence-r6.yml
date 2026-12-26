@@ -1,0 +1,2110 @@
+name: RetroVault 2.22 - PC Engine + Sega CD + Retro Arena R6
+on:
+  workflow_dispatch:
+    inputs:
+      publishable_key:
+        description: Optional public Supabase sb_publishable_ key; use repo variable if blank
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout the exact source patch bundle
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: rv-build-inputs
+          sparse-checkout: |
+            RetroVault-2.22-source-patches.zip
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify and unpack source patches
+        run: |
+          set -euo pipefail
+          source="$GITHUB_WORKSPACE/rv-build-inputs/RetroVault-2.22-source-patches.zip"
+          if [[ ! -f "$source" ]]; then
+            echo "::error::RetroVault-2.22-source-patches.zip is missing from the repository root at this commit."
+            exit 1
+          fi
+          cp -- "$source" "$RUNNER_TEMP/RetroVault-2.22-source-patches.zip"
+          echo "2de33ce0e0d741a113a77efed42004d2e411f6aff26b2683b11d5da02191b67c  $RUNNER_TEMP/RetroVault-2.22-source-patches.zip" | sha256sum -c
+          python3 - "$RUNNER_TEMP/RetroVault-2.22-source-patches.zip" "$RUNNER_TEMP" <<'PY'
+          import sys, pathlib, zipfile
+          expected = ('rv221.patch', 'rv221-highscores.patch', 'rv221-repair.patch', 'rv221-presence-repair.patch', 'rv221-readable-posts.patch', 'rv221-final-three.patch', 'rv221-final-timing.patch', 'rv221-sidebar.patch', 'rv221-news-priority.patch', 'rv221-all-variants.patch', 'rv221-prg1-cover.patch', 'rv221-final-polish-r4.patch', 'rv222-presence.patch', 'rv222-pce.patch', 'rv222-pce-cd-audio.patch', 'rv222-segacd.patch')
+          archive, dest = sys.argv[1:]
+          with zipfile.ZipFile(archive) as z:
+              if sorted(z.namelist()) != sorted(expected):
+                  raise SystemExit("Unexpected source patch bundle contents")
+              for name in expected:
+                  (pathlib.Path(dest) / name).write_bytes(z.read(name))
+          PY
+      - name: Fetch and verify exact 2.20 release baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir baseline
+          gh release download v2.20 --repo "$GITHUB_REPOSITORY" --dir baseline --pattern RetroVault-2.20-final-source.tar.gz --pattern RetroVaultBeta-2.20.vpk
+          (cd baseline && sha256sum -c <<'HASHES'
+          3c1fe09c1615c0f5aa3d1cfbbe561a7a6578b9c4c51a18f2512e5e1711a98da1  RetroVault-2.20-final-source.tar.gz
+          91cb986075a133bfc0bfc1a0c2fc2aeeca27f66ae4035fe95dcf75ee276f60af  RetroVaultBeta-2.20.vpk
+          HASHES
+          )
+          tar -xzf baseline/RetroVault-2.20-final-source.tar.gz
+          test -f RetroVaultVita/include/version.hpp
+      - name: Apply exact cumulative 2.21 source changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '12cfe453308e16635350cf2176a3e18013f960f1997cf9d1a9064c9d425ae815  '"$RUNNER_TEMP/rv221.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221.patch"
+          git apply "$RUNNER_TEMP/rv221.patch"
+          grep -Fx '#define RV_TITLE_ID "RETROVLT1"' include/version.hpp
+          grep -Fx '#define RV_APP_VERSION "02.20"' include/version.hpp
+          sed -i -e 's/"2.20"/"2.21"/g' -e 's/"02.20"/"02.21"/g' include/version.hpp
+      - name: Apply all 15 Highscores, persistent Track All, aggregate presence and streamlined News Hub
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '0ea404bb1ad35f100fcfbd27a83cb2f358eb0d7de752d3d4237f44a797959237  '"$RUNNER_TEMP/rv221-highscores.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-highscores.patch"
+          git apply "$RUNNER_TEMP/rv221-highscores.patch"
+      - name: Apply exact score repair patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'fbcf77b16dfc5182e752932771dfe95ead84f9f6e18dcdb883c2a9d5ee2390d9  '"$RUNNER_TEMP/rv221-repair.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-repair.patch"
+          git apply "$RUNNER_TEMP/rv221-repair.patch"
+      - name: Apply exact presence and startup repair patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '5e341c8cea7fadef4d31281e19765fc8d3c203c9bfdece06afbb46a48cc87bf2  '"$RUNNER_TEMP/rv221-presence-repair.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-presence-repair.patch"
+          git apply "$RUNNER_TEMP/rv221-presence-repair.patch"
+      - name: Apply larger chat and comment text with posting timestamps
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '0729e7215c33e854f114f67c27b8d5c9e7c71c1d6e4007c0b3e0a9fa1dc09283  '"$RUNNER_TEMP/rv221-readable-posts.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-readable-posts.patch"
+          git apply "$RUNNER_TEMP/rv221-readable-posts.patch"
+      - name: Apply final presence, early score and rules fix
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '82dace2c80ad2fa1dc572aa53fbc6f500d26f4acb0ce66de578219e28533891b  '"$RUNNER_TEMP/rv221-final-three.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-three.patch"
+          git apply "$RUNNER_TEMP/rv221-final-three.patch"
+      - name: Apply remaining timing and score fixes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '160071b0803e0410ba7e6fd7765ec672a08ba685f0b18759742c17338e0d7c8d  '"$RUNNER_TEMP/rv221-final-timing.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-timing.patch"
+          git apply "$RUNNER_TEMP/rv221-final-timing.patch"
+      - name: Apply standalone Highscores sidebar
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '82e9e3d7c03a2def866e7c66dc3f85becba791532ea41965bc80187d52295275  '"$RUNNER_TEMP/rv221-sidebar.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-sidebar.patch"
+          git apply "$RUNNER_TEMP/rv221-sidebar.patch"
+      - name: Apply faster public news reactions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'cae234bbf6987bebb73a77cd60d826e00b4215b4f019e424d1b265a8d06d8991  '"$RUNNER_TEMP/rv221-news-priority.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-news-priority.patch"
+          git apply "$RUNNER_TEMP/rv221-news-priority.patch"
+      - name: Apply all 25 variant regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'c3744ac134238d8f5eb00e1c99f9b4b6bde7722ba0e9f757ddd44314ca7b9e5a  '"$RUNNER_TEMP/rv221-all-variants.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-all-variants.patch"
+          git apply "$RUNNER_TEMP/rv221-all-variants.patch"
+      - name: Apply exact PRG1 library artwork fallback
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "18839be2176cc32b863f965ee5dfeaa4de0864664c05363cc6995fe0ffb3edad  $RUNNER_TEMP/rv221-prg1-cover.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-prg1-cover.patch"
+          git apply "$RUNNER_TEMP/rv221-prg1-cover.patch"
+      - name: Apply final polish R4 with transparent library trophies
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "e04b2b3e50184d87c1b8cb8852d8e94377ab07d863f0dc7e038ce31a0eb8ba9d  $RUNNER_TEMP/rv221-final-polish-r4.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-polish-r4.patch"
+          git apply "$RUNNER_TEMP/rv221-final-polish-r4.patch"
+      - name: Apply 2.22 installation presence and DS handoff
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "07fbff6e54ac7384696006862095523891c31a7964e8828e34b408c4a7e8f8c9  $RUNNER_TEMP/rv222-presence.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-presence.patch"
+          git apply "$RUNNER_TEMP/rv222-presence.patch"
+          grep -Fx '#define RV_APP_VERSION "02.21"' include/version.hpp
+          sed -i -e 's/"2.21"/"2.22"/g' -e 's/"02.21"/"02.22"/g' include/version.hpp
+          grep -Fx '#define RV_APP_VERSION "02.22"' include/version.hpp
+      - name: Apply PC Engine and PC Engine CD integration
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "47151e938b1187d96b8444ae6ac1c9c66cc79c1f932b03d0d026da895c66a85a  $RUNNER_TEMP/rv222-pce.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce.patch"
+          git apply "$RUNNER_TEMP/rv222-pce.patch"
+      - name: Apply PC Engine CD audio compatibility
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "9a1727c3017fbc6ffd2d1872f519c53337610953bcb6f806af998097ca857726  $RUNNER_TEMP/rv222-pce-cd-audio.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce-cd-audio.patch"
+          git apply "$RUNNER_TEMP/rv222-pce-cd-audio.patch"
+      - name: Apply Sega CD integration
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "da801a02828bb4225d60d658d1a9459fb82d3ea3b1bc463f2d9a9cd523d8b76e  $RUNNER_TEMP/rv222-segacd.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-segacd.patch"
+          git apply "$RUNNER_TEMP/rv222-segacd.patch"
+      - name: Apply standalone PC Engine native link correction
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/rv222-pce-native-link-fix.patch" <<'RV222_LINK_PATCH'
+          --- a/tools/build_pce_vita.sh
+          +++ b/tools/build_pce_vita.sh
+          @@ -14,12 +14,38 @@
+           git -C "$work/core" checkout --quiet --detach "$commit"
+           # The pinned core is expected to vendor its dependencies.
+           [[ -z "$(git -C "$work/core" submodule status --recursive)" ]] || { echo "Unexpected submodules; review corresponding source before building" >&2; exit 1; }
+          +# The Vita static target assumes RetroArch provides libretro-common. Our
+          +# standalone helper must include those same support sources. Keep the upstream
+          +# static archive rule, Vita flags, and core pin; enable only the omitted source
+          +# block in the disposable checkout rather than switching to a shared build.
+          +python3 - "$work/core/Makefile.common" <<'PY_COMMON'
+          +from pathlib import Path
+          +import re, sys
+          +p = Path(sys.argv[1])
+          +s = p.read_text()
+          +# Select the STATIC_LINKING guard that actually encloses file_stream.c.
+          +pattern = r'^([ \t]*)ifneq[ \t]*\([ \t]*\$\(STATIC_LINKING\)[ \t]*,[ \t]*1[ \t]*\)[ \t]*$'
+          +found = []
+          +for m in re.finditer(pattern, s, re.M):
+          +    body = s[m.end():].split('endif', 1)[0]
+          +    if 'streams/file_stream.c' in body:
+          +        found.append(m)
+          +if len(found) != 1:
+          +    raise SystemExit('Expected exactly one static libretro-common source guard; inspect pinned Makefile.common')
+          +m = found[0]
+          +s = s[:m.start()] + m.group(1) + 'ifeq ($(platform),vita)' + s[m.end():]
+          +p.write_text(s)
+          +print('Enabled pinned libretro-common sources for standalone Vita archive')
+          +PY_COMMON
+           make -C "$work/core" platform=vita CACHE_CD=0 HAVE_CHD=1 -j"${JOBS:-2}"
+           archive="$work/core/mednafen_pce_fast_libretro_vita.a"
+           test -s "$archive"
+           arm-vita-eabi-nm --defined-only -g "$archive" > "$work/symbols"
+          -for symbol in retro_init retro_load_game retro_run retro_serialize chd_open; do
+          +for symbol in retro_init retro_load_game retro_run retro_serialize chd_open \
+          +    filestream_open filestream_read filestream_write filestream_seek filestream_tell \
+          +    filestream_close filestream_get_size; do
+               grep -Eq " [Tt] ${symbol}$" "$work/symbols" || { echo "Missing required core symbol: $symbol" >&2; exit 1; }
+           done
+           mkdir -p "$(dirname "$output")"
+          -cp "$archive" "$output"
+          +cp "$archive" "$output.tmp"
+          +mv "$output.tmp" "$output"
+          --- a/CMakeLists.txt
+          +++ b/CMakeLists.txt
+          @@ -833,10 +833,14 @@
+           vita_create_self(player_sega.self player_sega UNSAFE)
+           set(RV_ENGINE_FILES "${CMAKE_CURRENT_BINARY_DIR}/player_sega.self" "player_sega.self")
+           if(RV_WITH_SEGACD)
+          -  add_custom_target(rv-segacd-core
+          +  # Build once: the early helper link check and full VPK share this archive.
+          +  file(GLOB_RECURSE RV_SEGACD_INPUTS CONFIGURE_DEPENDS
+          +    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cores/genesis_plus_gx/*")
+          +  add_custom_command(OUTPUT "${RV_CORE_DIR}/libgenesis_plus_gx_segacd_vita.a"
+               COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_sega_vita.sh" cd
+          -    BYPRODUCTS "${RV_CORE_DIR}/libgenesis_plus_gx_segacd_vita.a"
+          +    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_sega_vita.sh" ${RV_SEGACD_INPUTS}
+               WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" VERBATIM)
+          +  add_custom_target(rv-segacd-core DEPENDS "${RV_CORE_DIR}/libgenesis_plus_gx_segacd_vita.a")
+             add_executable(player_segacd src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_sega.cpp)
+             rv_native_target(player_segacd)
+             target_compile_definitions(player_segacd PRIVATE RV_SEGA_CD_HELPER=1)
+          @@ -889,11 +893,15 @@
+                 "${RV_PCSX_REARMED_SOURCE}/COPYING" "docs/ps1-licenses/COPYING")
+           endif()
+           if(RV_WITH_PCE)
+          -  set(RV_PCE_ARCHIVE "${CMAKE_CURRENT_BINARY_DIR}/libbeetle_pce_fast_vita.a")
+          -  add_custom_target(rv-pce-core
+          +  # The pinned commit is part of the output name so changing pins rebuilds it.
+          +  set(RV_PCE_ARCHIVE "${CMAKE_CURRENT_BINARY_DIR}/libbeetle_pce_fast_${RV_PCE_COMMIT}_vita.a")
+          +  add_custom_command(OUTPUT "${RV_PCE_ARCHIVE}"
+               COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_pce_vita.sh"
+                 "${RV_PCE_SOURCE}" "${RV_PCE_COMMIT}" "${RV_PCE_ARCHIVE}"
+          -    BYPRODUCTS "${RV_PCE_ARCHIVE}" VERBATIM)
+          +    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_pce_vita.sh"
+          +      "${RV_PCE_SOURCE}/Makefile" "${RV_PCE_SOURCE}/Makefile.common"
+          +    VERBATIM)
+          +  add_custom_target(rv-pce-core DEPENDS "${RV_PCE_ARCHIVE}")
+             add_executable(player_pce src/player_main.cpp src/model.cpp src/player.cpp src/core_registry_pce.cpp)
+             rv_native_target(player_pce)
+             add_dependencies(player_pce rv-pce-core)
+          RV222_LINK_PATCH
+          echo "6ccb56e83512b96273527a0e5aa1a47e7ec55766a4d26b961f5337c199c32667  $RUNNER_TEMP/rv222-pce-native-link-fix.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce-native-link-fix.patch"
+          git apply "$RUNNER_TEMP/rv222-pce-native-link-fix.patch"
+      - name: Apply R5 Retro Arena, notifications and folder polish
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/rv222-r5-retro-arena.patch" <<'RV222_R5_PATCH'
+          diff --git a/include/arena_definitions.hpp b/include/arena_definitions.hpp
+          new file mode 100644
+          --- /dev/null
+          +++ b/include/arena_definitions.hpp
+          @@ -0,0 +1,104 @@
+          +#pragma once
+          +#include "json.hpp"
+          +#include <algorithm>
+          +#include <array>
+          +#include <cstdio>
+          +#include <cstdint>
+          +#include <fstream>
+          +#include <string>
+          +#include <vector>
+          +namespace rv::highscores::arena {
+          +// Data only: no scripts, arbitrary paths, RAM writes or executable downloads.
+          +inline constexpr int Base=1000, Limit=32;
+          +inline constexpr size_t MaxBytes=32768;
+          +struct Definition {
+          + int slot=0,console=0,fps=60,mapper=0;
+          + uint32_t size=0,crc=0,maximum=0,step=1,state=0,menu=0,active=0,end=0,offset=0,width=0;
+          + std::string group,id,title,encoding;
+          + std::array<std::string,3> mode;
+          +};
+          +struct Pack {unsigned revision=0;std::vector<Definition> games;};
+          +inline Pack current;
+          +inline const Definition* find(int value){for(const auto& d:current.games)if(Base+d.slot==value)return &d;return nullptr;}
+          +inline const Definition* byGroup(const std::string& g){for(const auto& d:current.games)if(d.group==g)return &d;return nullptr;}
+          +inline const Definition* byId(const std::string& g){for(const auto& d:current.games)if(d.id==g)return &d;return nullptr;}
+          +inline bool sizeMatch(int console,uint64_t size){for(const auto& d:current.games)if(d.console==console&&d.size==size)return true;return false;}
+          +inline int identify(int console,size_t bytes,uint32_t crc,const uint8_t* h=nullptr){
+          + for(const auto& d:current.games)if(d.console==console&&d.size==bytes&&d.crc==crc){
+          +  if(console==0&&(!h||bytes<16||h[0]!='N'||h[1]!='E'||h[2]!='S'||h[3]!=26||(h[6]&4)||(h[7]&12)==8||bytes!=16+size_t(h[4])*16384+size_t(h[5])*8192||((h[6]>>4)|(h[7]&240))!=d.mapper))continue;
+          +  return Base+d.slot;
+          + }
+          + return 0;
+          +}
+          +inline bool safeText(const std::string& s,size_t max){return !s.empty()&&s.size()<=max&&std::none_of(s.begin(),s.end(),[](unsigned char c){return c<32||c==127;});}
+          +inline bool safeGroup(const std::string& s){return s.size()>6&&s.size()<=28&&s.compare(0,6,"arena-")==0&&std::all_of(s.begin()+6,s.end(),[](char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-';});}
+          +inline bool parse(const std::string& data,Pack& out){
+          + if(data.empty()||data.size()>MaxBytes)return false;
+          + try{
+          +  using J=nlohmann::json;
+          +  auto j=J::parse(data,[](int depth,J::parse_event_t,J&){if(depth>6)throw std::runtime_error("Arena nesting");return true;});
+          +  auto u=[](const J& o,const char* k,uint32_t hi){const auto& v=o.at(k);if(!v.is_number_integer()||v<0||v>hi)throw std::runtime_error(k);return v.get<uint32_t>();};
+          +  if(u(j,"schema",1)!=1)return false;
+          +  Pack p;p.revision=u(j,"revision",1000000);if(!p.revision)return false;
+          +  auto& rows=j.at("definitions");if(!rows.is_array()||rows.size()>Limit)return false;
+          +  for(const auto& x:rows){
+          +   Definition d;
+          +   d.slot=u(x,"slot",Limit-1);d.console=u(x,"console",8);d.fps=u(x,"fps",60);d.mapper=u(x,"mapper",255);
+          +   d.size=u(x,"rom_size",4*1024*1024);d.crc=u(x,"crc32",UINT32_MAX);
+          +   d.maximum=u(x,"maximum",999999999);d.step=u(x,"step",1000000);
+          +   d.state=u(x,"state_offset",65535);d.menu=u(x,"menu",255);d.active=u(x,"active",255);d.end=u(x,"end",255);
+          +   d.offset=u(x,"score_offset",65535);d.width=u(x,"score_bytes",4);
+          +   d.group=x.at("group").get<std::string>();d.id=d.group+"-v1";d.title=x.at("title").get<std::string>();d.encoding=x.at("encoding").get<std::string>();
+          +   if(!x.at("mode").is_array()||x.at("mode").size()!=3)return false;
+          +   for(size_t i=0;i<3;++i){d.mode[i]=x.at("mode")[i].get<std::string>();if(!safeText(d.mode[i],128))return false;}
+          +   unsigned ram=d.console==0?2048:d.console==2?8192:65536;
+          +   if((d.console!=0&&d.console!=2&&d.console!=8)||(d.fps!=50&&d.fps!=60)||!d.size||!d.crc||!d.maximum||!d.step||d.step>d.maximum||!d.width||
+          +      d.state>=ram||d.offset+d.width>ram||(d.state>=d.offset&&d.state<d.offset+d.width)||
+          +      d.menu==d.active||d.menu==d.end||d.active==d.end||!safeGroup(d.group)||!safeText(d.title,75)||
+          +      (d.encoding!="ule"&&d.encoding!="ube"&&d.encoding!="bcdle"&&d.encoding!="bcdbe")||
+          +      (d.console==0&&(d.size<16400||d.size>16+1024*1024||(d.size-16)%8192))||
+          +      (d.console==2&&(d.size<32768||d.size>2*1024*1024))||
+          +      (d.console!=0&&d.mapper!=0))return false;
+          +   for(const auto& prev:p.games)if(prev.slot==d.slot||prev.group==d.group||(prev.console==d.console&&prev.crc==d.crc&&prev.size==d.size))return false;
+          +   p.games.push_back(std::move(d));
+          +  }
+          +  std::sort(p.games.begin(),p.games.end(),[](const Definition& a,const Definition& b){return a.slot<b.slot;});
+          +  out=std::move(p);return true;
+          + }catch(...){return false;}
+          +}
+          +inline std::string path(const std::string& root){return root+"/retro-arena-definitions.json";}
+          +inline bool read(const std::string& root,Pack& p){
+          + std::ifstream f(path(root),std::ios::binary);if(!f)return false;
+          + std::string s;char buf[4096];while(f){f.read(buf,sizeof(buf));s.append(buf,size_t(f.gcount()));if(s.size()>MaxBytes)return false;}
+          + return f.eof()&&parse(s,p);
+          +}
+          +inline void load(const std::string& root){Pack p;if(read(root,p))current=std::move(p);else current={};}
+          +inline bool same(const Definition& a,const Definition& b){
+          + return a.slot==b.slot&&a.console==b.console&&a.fps==b.fps&&a.mapper==b.mapper&&a.size==b.size&&a.crc==b.crc&&a.maximum==b.maximum&&a.step==b.step&&a.state==b.state&&a.menu==b.menu&&a.active==b.active&&a.end==b.end&&a.offset==b.offset&&a.width==b.width&&a.group==b.group&&a.encoding==b.encoding;
+          +}
+          +inline bool install(const std::string& root,const std::string& data){
+          + Pack next,prior;if(!parse(data,next))return false;
+          + if(read(root,prior)){
+          +  if(next.revision<=prior.revision)return false;
+          +  for(const auto& old:prior.games)if(std::none_of(next.games.begin(),next.games.end(),[&](const Definition& d){return same(old,d);}))return false;
+          + }
+          + auto dest=path(root),tmp=dest+".tmp";
+          + auto* f=std::fopen(tmp.c_str(),"wb");if(!f)return false;
+          + bool ok=std::fwrite(data.data(),1,data.size(),f)==data.size();if(std::fclose(f)!=0)ok=false;
+          + if(ok)ok=std::rename(tmp.c_str(),dest.c_str())==0;
+          + if(!ok)std::remove(tmp.c_str());
+          + return ok;
+          +}
+          +inline bool score(const Definition& d,const uint8_t* p,size_t n,uint32_t& v){
+          + if(!p||d.offset+d.width>n||d.state>=n)return false;
+          + uint64_t value=0;const bool le=d.encoding=="ule"||d.encoding=="bcdle";
+          + const bool bcd=d.encoding=="bcdle"||d.encoding=="bcdbe";
+          + for(unsigned i=0;i<d.width;++i){
+          +  auto b=p[d.offset+(le?d.width-1-i:i)];
+          +  if(bcd){if((b>>4)>9||(b&15)>9)return false;value=value*100+(b>>4)*10+(b&15);}
+          +  else value=value*256+b;
+          + }
+          + if(value>d.maximum||value%d.step)return false;
+          + v=uint32_t(value);return true;
+          +}
+          +}
+          diff --git a/include/community_wire.hpp b/include/community_wire.hpp
+          --- a/include/community_wire.hpp
+          +++ b/include/community_wire.hpp
+          @@ -21,7 +21,7 @@
+               if(name=="rv221_world_account_status"||name=="rv221_world_account_feed"||name=="rv221_world_guest_read")return true;
+           #endif
+               if(name=="rv222_presence_touch"||name=="rv222_presence_counts"||name=="rv221_presence_join"||name=="rv221_presence_ping"||name=="rv221_presence_counts")return true;
+          -    if(name=="rv221_highscore_board"||name=="rv221_highscore_submit"||name=="rv221_highscore_submit_named")return true;
+          +    if(name=="rv222_arena_events"||name=="rv221_highscore_board"||name=="rv221_highscore_submit"||name=="rv221_highscore_submit_named")return true;
+               return name=="rv220_world_guest"||name=="rv220_world_account_status"||name=="rv220_world_account_feed"||name=="rv220_world_account_block"||name=="rv220_world_account_report"||name=="rv220_news_summary"||name=="rv220_news_interact_v2"||name=="rv220_news_guest"||name=="rv220_news_interact"||name=="rv218_join"||name=="rv218_my_status"||name=="rv218_r6_access"||name=="rv219_presence_status"||
+                      name=="rv218_test_count"||name=="rv218_test_heartbeat"||name=="rv218_test_status"||
+                      name=="rv219_founder_status"||name=="rv219_founder_profile_publish"||name=="rv219_founder_feed"||
+          @@ -64,7 +64,7 @@
+           #endif
+           #ifdef RV_R6_EXPERIMENTAL_LIVE
+                   target=="/rest/v1/rpc/rv222_presence_touch"||target=="/rest/v1/rpc/rv222_presence_counts"||target=="/rest/v1/rpc/rv221_presence_join"||target=="/rest/v1/rpc/rv221_presence_ping"||target=="/rest/v1/rpc/rv221_presence_counts"||
+          -        target=="/rest/v1/rpc/rv221_highscore_board"||
+          +        target=="/rest/v1/rpc/rv222_arena_events"||target=="/rest/v1/rpc/rv221_highscore_board"||
+           #endif
+                   target=="/rest/v1/rpc/rv220_world_guest"||target=="/rest/v1/rpc/rv220_news_guest"||target=="/rest/v1/rpc/rv220_news_summary";
+               const bool optionalBearer=
+          diff --git a/include/eclipse_discovery.hpp b/include/eclipse_discovery.hpp
+          --- a/include/eclipse_discovery.hpp
+          +++ b/include/eclipse_discovery.hpp
+          @@ -15,15 +15,15 @@
+            {"~13M",354,"Alex Kidd in Miracle World / Phantasy Star / Sonic the Hedgehog"},
+            {"~10.62M",378,"Sonic the Hedgehog 2 / Columns / Sonic Chaos"},
+            {"~30.75M",959,"Sonic the Hedgehog / Sonic 2 / Streets of Rage 2"},
+          - {"",11,"Pocket Tennis / King of Fighters R-1 / Baseball Stars"},
+          - {"",73,"SNK vs. Capcom: Match of the Millennium / Metal Slug 1st Mission / Sonic Pocket Adventure"}
+          + {"~100K JP 03/99",9,"Pocket Tennis / King of Fighters R-1 / Baseball Stars"},
+          + {"~200K JP 03/99",73,"SNK vs. Capcom: Match of the Millennium / Metal Slug 1st Mission / Sonic Pocket Adventure"}
+           #ifdef RV_WITH_PS1
+            ,{">102.4M",5278,"Crash Bandicoot / Final Fantasy VII / Gran Turismo"}
+           #ifdef RV_WITH_PCE
+          - ,{"",-1,"Bonk's Adventure / R-Type / Neutopia"}
+          - ,{"",-1,"Ys I & II / Gate of Thunder / Star Parodier"}
+          -#ifdef RV_WITH_SEGACD
+          - ,{"",-1,"Sonic CD / Lunar: The Silver Star / Final Fight CD"}
+          + ,{"~3.92M JP",300,"Bonk's Adventure / R-Type / Neutopia"}
+          + ,{"~1.92M JP",382,"Ys I & II / Gate of Thunder / Star Parodier"}
+          +#ifdef RV_WITH_SEGACD
+          + ,{"~2.24M",207,"Sonic CD / Lunar: The Silver Star / Final Fight CD"}
+           #endif
+           #endif
+           #endif
+          @@ -89,7 +89,7 @@
+            {9,{{"Pocket Tennis and King of Fighters R-1 were among the original system’s early titles.","Pocket Tennis und King of Fighters R-1 zählten zu den frühen Spielen des Originalsystems.","Pocket Tennis y King of Fighters R-1 estuvieron entre los primeros títulos del sistema original."}}},
+            {9,{{"The original monochrome model was never officially released in North American or European shops.","Das monochrome Originalmodell erschien nicht offiziell im nordamerikanischen oder europäischen Einzelhandel.","El modelo monocromático original no se lanzó oficialmente en tiendas de Norteamérica ni Europa."}}},
+            {9,{{"A reliable worldwide lifetime hardware sales total is not established in the sources used here.","Die verwendeten Quellen belegen keine verlässliche weltweite Gesamtverkaufszahl.","Las fuentes utilizadas no establecen una cifra fiable de ventas mundiales totales."}}},
+          - {9,{{"A physical-game catalogue listed 11 titles for this system on 1 December 2026; this is not a definitive licensed-game count.","Ein Katalog physischer Spiele führte am 1.12.2026 11 Titel für dieses System; keine endgültige Lizenzspielzahl.","Un catálogo de juegos físicos registraba 11 títulos el 1/12/2026; no es una cifra definitiva de juegos con licencia."}}},
+          + {9,{{"A physical-game catalogue listed 9 titles for this system on 1 December 2026; this is not a definitive licensed-game count.","Ein Katalog physischer Spiele führte am 1.12.2026 9 Titel für dieses System; keine endgültige Lizenzspielzahl.","Un catálogo de juegos físicos registraba 9 títulos el 1/12/2026; no es una cifra definitiva de juegos con licencia."}}},
+            {10,{{"SNK followed the monochrome handheld with Neo Geo Pocket Color in 1999.","SNK ließ 1999 auf den monochromen Handheld den Neo Geo Pocket Color folgen.","SNK sucedió a su portátil monocromática con Neo Geo Pocket Color en 1999."}}},
+            {10,{{"The handheld used a distinctive microswitch-based digital directional stick.","Der Handheld nutzte einen charakteristischen digitalen Richtungsstick mit Mikroschaltern.","La portátil usaba una palanca direccional digital con microinterruptores."}}},
+            {10,{{"SNK withdrew Neo Geo Pocket Color from North American and European markets in 2000.","SNK zog Neo Geo Pocket Color 2000 aus den nordamerikanischen und europäischen Märkten zurück.","SNK retiró Neo Geo Pocket Color de los mercados de Norteamérica y Europa en 2000."}}},
+          diff --git a/include/global_presence.hpp b/include/global_presence.hpp
+          --- a/include/global_presence.hpp
+          +++ b/include/global_presence.hpp
+          @@ -76,9 +76,12 @@
+           inline bool saveToken(const std::string& root,const std::string& s) {
+               if(!validToken(s))return false;
+               auto p=root+"/rv221-presence-token";
+          -    auto* f=std::fopen(p.c_str(),"wb");if(!f)return false;
+          +    const auto old=readToken(root);if(!old.empty())return old==s;
+          +    const auto temp=p+".tmp";
+          +    auto* f=std::fopen(temp.c_str(),"wb");if(!f)return false;
+               bool ok=std::fwrite(s.data(),1,s.size(),f)==s.size();if(std::fclose(f)!=0)ok=false;
+          -    if(!ok)std::remove(p.c_str());
+          +    if(ok)ok=std::rename(temp.c_str(),p.c_str())==0;
+          +    if(!ok)std::remove(temp.c_str());
+               return ok;
+           }
+           #ifdef RV_R6_EXPERIMENTAL_LIVE
+          @@ -159,6 +162,7 @@
+                   }
+                   // Never add a claimed lifetime installation before its token is durable.
+                   if(!token_.empty()&&!tokenSaved_){
+          +            const auto existing=readToken(root_);if(!existing.empty())token_=existing;
+                       tokenSaved_=saveToken(root_,token_);
+                       if(!tokenSaved_){pendingDiagnostic_="TOKEN SAVE";return {};}
+                   }
+          diff --git a/include/highscore_catalog.hpp b/include/highscore_catalog.hpp
+          --- a/include/highscore_catalog.hpp
+          +++ b/include/highscore_catalog.hpp
+          @@ -41,6 +41,14 @@
+            {"covers/md/md_79040c6b4c21.jpg","","PP",172,217,99},
+            {"covers/nes/nes_ec8195994e0c.jpg","","YC",234,180,111}
+           }};
+          +inline constexpr int MaxCards=CardCount+arena::Limit;
+          +inline int cardCount(){return CardCount+int(arena::current.games.size());}
+          +inline Card cardAt(size_t i){
+          + if(i<Cards.size())return Cards[i];
+          + const auto& d=arena::current.games.at(i-Cards.size());
+          + return {Family(arena::Base+d.slot),d.title.c_str(),d.console==0?"NES":d.console==2?"GB":"Mega Drive",{d.mode[0].c_str(),d.mode[1].c_str(),d.mode[2].c_str()}};
+          +}
+          +inline CardCover coverAt(size_t i){return i<CardCovers.size()?CardCovers[i]:CardCover{"","","RA",171,121,240};}
+           inline constexpr int windowStart(int selected,int first){
+            return selected<first?selected:selected>=first+3?selected-2:first;
+           }
+          diff --git a/include/highscore_library.hpp b/include/highscore_library.hpp
+          --- a/include/highscore_library.hpp
+          +++ b/include/highscore_library.hpp
+          @@ -6,11 +6,12 @@
+           namespace rv::highscores::library {
+           // Derived, local UI cache only; never authorizes a submission. Bump if the
+           // ROM whitelist or header requirements change so previously checked files refresh.
+          -inline constexpr unsigned CacheRevision = 1;
+          +inline constexpr unsigned CacheRevision = 2;
+          +inline unsigned cacheRevision(){return CacheRevision+arena::current.revision;}
+           inline constexpr bool possibleSize(Console c, uint64_t bytes) {
+          -    return c==Console::NES ? bytes==24592||bytes==40976||bytes==49168||bytes==65552||bytes==196624 :
+          -           c==Console::GB ? bytes==32768||bytes==262144 :
+          -           c==Console::MD ? bytes==131072||bytes==524288 : false;
+          +    return c==Console::NES ? bytes==24592||bytes==40976||bytes==49168||bytes==65552||bytes==196624||arena::sizeMatch(int(c),bytes) :
+          +           c==Console::GB ? bytes==32768||bytes==262144||arena::sizeMatch(int(c),bytes) :
+          +           c==Console::MD ? bytes==131072||bytes==524288||arena::sizeMatch(int(c),bytes) : false;
+           }
+           inline constexpr bool familyOnConsole(Family f, Console c) {
+               if(f==Family::Tetris) return c==Console::NES||c==Console::GB;
+          @@ -25,6 +26,8 @@
+           // ordinary catalogue recognition. Names/covers alone never produce a badge.
+           inline bool candidate(const Game& g, uint64_t bytes) {
+               if(!possibleSize(g.console,bytes)) return false;
+          +    // Small Mega Drive candidates must be checked by exact fingerprint, even with localized/renamed titles.
+          +    if(g.console==Console::MD||arena::sizeMatch(int(g.console),bytes))return true;
+               const auto title=Catalog::normalizeAlias(g.title), filename=Catalog::normalizeAlias(g.filename);
+               auto matches=[&](const std::string& key){
+                   return title==key||filename==key||
+          @@ -47,7 +50,7 @@
+                      (g.console==Console::GB&&matches("kirby no pinball"));
+           }
+           inline bool cached(const Game& g,uint64_t bytes,int64_t mtime) {
+          -    return g.highscoreCheckRevision==CacheRevision&&g.highscoreRomSize==bytes&&g.highscoreRomMtime==mtime&&possibleSize(g.console,bytes);
+          +    return g.highscoreCheckRevision==cacheRevision()&&g.highscoreRomSize==bytes&&g.highscoreRomMtime==mtime&&possibleSize(g.console,bytes);
+           }
+           inline bool marked(const Game& g) {
+               return cached(g,g.size,g.romMtime)&&versionOnConsole(g.highscoreVersion,g.console);
+          diff --git a/include/highscore_tracker.hpp b/include/highscore_tracker.hpp
+          --- a/include/highscore_tracker.hpp
+          +++ b/include/highscore_tracker.hpp
+          @@ -2,6 +2,7 @@
+           #include <cstddef>
+           #include <cstdint>
+           #include <string>
+          +#include "arena_definitions.hpp"
+           namespace rv::highscores {
+           // Exact, read-only score definitions; see tests/highscores-notes.md.
+           enum class Family { None, Tetris, DonkeyKong, SuperMarioBros, PacMan, Galaga, SpaceInvaders, DrMario,
+          @@ -31,10 +32,10 @@
+            case Version::PuyoJapan60:return Family::PuyoPuyo;
+            case Version::YoshiUSA60:return Family::YoshiCookie;
+            case Version::YoshiEurope50:return Family::YoshiCookie;
+          - default:return Family::None;}
+          + default:return int(v)>=arena::Base&&arena::find(int(v))?Family(int(v)):Family::None;}
+           }
+           inline constexpr const char* group(Family f){
+          - switch(f){case Family::Tetris:return Group;case Family::DonkeyKong:return "donkey-kong";case Family::SuperMarioBros:return "super-mario-bros";case Family::BalloonFight:return "balloon-fight";case Family::PacMan:return "pac-man";case Family::DrMario:return "dr-mario";case Family::IceClimber:return "ice-climber";case Family::Excitebike:return "excitebike";case Family::Galaga:return "galaga";case Family::SpaceInvaders:return "space-invaders";case Family::KirbyPinball:return "kirby-pinball-land";case Family::Gradius:return "gradius";case Family::Columns:return "columns";case Family::PuyoPuyo:return "puyo-puyo";case Family::YoshiCookie:return "yoshis-cookie";default:return "";}
+          + switch(f){case Family::Tetris:return Group;case Family::DonkeyKong:return "donkey-kong";case Family::SuperMarioBros:return "super-mario-bros";case Family::BalloonFight:return "balloon-fight";case Family::PacMan:return "pac-man";case Family::DrMario:return "dr-mario";case Family::IceClimber:return "ice-climber";case Family::Excitebike:return "excitebike";case Family::Galaga:return "galaga";case Family::SpaceInvaders:return "space-invaders";case Family::KirbyPinball:return "kirby-pinball-land";case Family::Gradius:return "gradius";case Family::Columns:return "columns";case Family::PuyoPuyo:return "puyo-puyo";case Family::YoshiCookie:return "yoshis-cookie";default:return int(f)>=arena::Base&&arena::find(int(f))?arena::find(int(f))->group.c_str():"";}
+           }
+           inline constexpr bool supported(Family f){return *group(f)!=0;}
+           // All is a local launch policy, never a game or server leaderboard id.
+          @@ -61,18 +62,20 @@
+            case Version::ColumnsUE50:return "md-columns-ue-normal-50-v1";
+            case Version::PuyoJapan60:return "md-puyo-japan-endless-normal-v1";
+            case Version::YoshiUSA60:return "nes-yoshi-cookie-usa-normal-v1";
+          - case Version::YoshiEurope50:return "nes-yoshi-cookie-europe-normal-v1";default:return "";}
+          + case Version::YoshiEurope50:return "nes-yoshi-cookie-europe-normal-v1";default:return int(v)>=arena::Base&&arena::find(int(v))?arena::find(int(v))->id.c_str():"";}
+           }
+           inline Family familyByGroup(const std::string& name){
+            for(auto v:Versions)if(name==group(family(v)))return family(v);
+          + if(auto* d=arena::byGroup(name))return Family(arena::Base+d->slot);
+            return Family::None;
+           }
+           inline Version versionById(const std::string& name){
+            for(auto v:Versions)if(name==id(v))return v;
+          + if(auto* d=arena::byId(name))return Version(arena::Base+d->slot);
+            return Version::None;
+           }
+          -inline constexpr bool sega(Family f){return f==Family::Columns||f==Family::PuyoPuyo;}
+          -inline constexpr bool gameBoy(Version v){return v==Version::GbWorldRev1||v==Version::KirbyWorld;}
+          +inline constexpr bool sega(Family f){return f==Family::Columns||f==Family::PuyoPuyo||(int(f)>=arena::Base&&arena::find(int(f))&&arena::find(int(f))->console==8);}
+          +inline constexpr bool gameBoy(Version v){return v==Version::GbWorldRev1||v==Version::KirbyWorld||(int(v)>=arena::Base&&arena::find(int(v))&&arena::find(int(v))->console==2);}
+           inline constexpr bool timed(Family f){return f==Family::Excitebike;}
+           inline constexpr bool better(Family f,uint32_t a,uint32_t b){return a>0&&(!b||(timed(f)?a<b:a>b));}
+           inline constexpr uint32_t maxScore(Version v){
+          @@ -84,10 +87,11 @@
+            case Family::YoshiCookie:return 9999999u;
+            case Family::IceClimber:return 99999999u;
+            case Family::Excitebike:return 53999u; // game clock centiseconds, below time-up
+          - default:return 999999u;
+          + default:return int(v)>=arena::Base&&arena::find(int(v))?arena::find(int(v))->maximum:999999u;
+            }
+           }
+           inline constexpr bool validScore(Version v,uint32_t score){
+          + if(int(v)>=arena::Base){auto* d=arena::find(int(v));return d&&score>0&&score<=d->maximum&&score%d->step==0;}
+            const auto f=family(v);
+            return f!=Family::None&&score>0&&score<=maxScore(v)&&
+              ((f!=Family::SuperMarioBros&&f!=Family::BalloonFight&&f!=Family::PacMan&&f!=Family::DrMario&&f!=Family::Galaga&&f!=Family::Gradius&&f!=Family::SpaceInvaders&&f!=Family::KirbyPinball)||score%10==0);
+          @@ -97,7 +101,7 @@
+           }
+           inline bool tetrisHeader(const uint8_t* p,size_t n){return nesHeader(p,n,2,2,1);}
+           inline constexpr Version nesVersion(uint32_t crc){return crc==TetrisCrc?Version::NesUSA:crc==TetrisPalCrc?Version::NesEurope:Version::None;}
+          -inline constexpr Version gbVersion(size_t n,uint32_t crc){return n==32768&&crc==TetrisGbCrc?Version::GbWorldRev1:n==262144&&crc==0x31CB6526?Version::KirbyWorld:Version::None;}
+          +inline constexpr Version gbVersion(size_t n,uint32_t crc){return n==32768&&crc==TetrisGbCrc?Version::GbWorldRev1:n==262144&&crc==0x31CB6526?Version::KirbyWorld:Version(arena::identify(2,n,crc));}
+           inline Version identifyNes(const uint8_t* p,size_t n,uint32_t crc){
+            if(nesHeader(p,n,8,8,4)){
+             if(crc==0x52B58732)return Version::YoshiUSA60;
+          @@ -109,7 +113,7 @@
+            }
+            if(nesHeader(p,n,2,4,1)&&crc==0x198C2F41)return Version::DrMarioJU60;
+            if(nesHeader(p,n,2,4,1)&&crc==0xDE581355)return Version::DrMarioJURev1_60;
+          - if(tetrisHeader(p,n))return nesVersion(crc);
+          + if(tetrisHeader(p,n)&&nesVersion(crc)!=Version::None)return nesVersion(crc);
+            if(nesHeader(p,n,1,1,0)){if(crc==0x6F97C721)return Version::DkWorld60;if(crc==0x401349A8)return Version::BalloonUSA60;
+             if(crc==0x9E4E9CC2)return Version::PacNamcoUSA60;
+             if(crc==0x5CDB2823)return Version::PacJapanRevA60;
+          @@ -122,12 +126,12 @@
+             if(crc==0xD445F698)return Version::MarioWorld60;
+             if(crc==0x9A2DB086)return Version::MarioEurope50;
+            }
+          - return Version::None;
+          + return Version(arena::identify(0,n,crc,p));
+           }
+           inline Version identifyMd(size_t n,uint32_t crc){
+            if(n==131072&&crc==0xD783C244)return Version::ColumnsUE60;
+            if(n==524288&&crc==0x7F26614E)return Version::PuyoJapan60;
+          - return Version::None;
+          + return Version(arena::identify(8,n,crc));
+           }
+           inline Version timedVersion(Version v,double fps){
+            if(v==Version::DkWorld60&&fps>=48&&fps<=52)return Version::DkWorld50;
+          @@ -135,7 +139,7 @@
+            if(v==Version::ColumnsUE60&&fps>=48&&fps<=52)return Version::ColumnsUE50;
+            return v;
+           }
+          -inline bool correctTiming(Version v,double fps){return v!=Version::None&&((v==Version::NesEurope||v==Version::DkWorld50||v==Version::MarioEurope50||v==Version::IceWorld50||v==Version::GalagaEurope50||v==Version::GradiusEurope50||v==Version::ColumnsUE50||v==Version::YoshiEurope50)?fps>=48&&fps<=52:fps>=58&&fps<=62);}
+          +inline bool correctTiming(Version v,double fps){if(auto* d=arena::find(int(v)))return fps>=d->fps-2&&fps<=d->fps+2;return v!=Version::None&&((v==Version::NesEurope||v==Version::DkWorld50||v==Version::MarioEurope50||v==Version::IceWorld50||v==Version::GalagaEurope50||v==Version::GradiusEurope50||v==Version::ColumnsUE50||v==Version::YoshiEurope50)?fps>=48&&fps<=52:fps>=58&&fps<=62);}
+           struct Candidate {uint32_t points=0,frames=0;Version version=Version::None;};
+           // Local-only test telemetry: no filenames, account identifiers or RAM dumps.
+           enum class RunStatus { Off, RomMismatch, TimingMismatch, MemoryUnavailable, WaitingStart, WaitingFinish, Interrupted, InvalidEnd, Assisted, Captured };
+          @@ -178,7 +182,7 @@
+            // Only the explicit Return-to-RetroVault action may capture an unfinished
+            // points run. Never rank partial timed races, reset/invalidated runs or demos.
+            Candidate resultOnExit()const{
+          -  if(!running||timed(family(version_))||frames<60||!validScore(version_,last))return best;
+          +  if(int(version_)>=arena::Base||!running||timed(family(version_))||frames<60||!validScore(version_,last))return best;
+             return better(family(version_),last,best.points)?Candidate{last,frames,version_}:best;
+            }
+            void tick(const void* ptr,size_t n,const void* high=nullptr,size_t hn=0,bool startHeld=false,bool menuInput=false){
+          @@ -211,6 +215,19 @@
+             if(!enabled())return;
+             const auto* p=static_cast<const uint8_t*>(ptr);
+             const auto f=family(version_);
+          +  if(const auto* d=int(version_)>=arena::Base?arena::find(int(version_)):nullptr){
+          +   uint32_t v=0;if(!arena::score(*d,p,n,v)){reset();return;}
+          +   auto state=p[d->state];
+          +   if(state==d->menu){const bool was=armed;reset();armed=was||startHeld;return;}
+          +   if(!running){
+          +    if(armed&&state==d->active&&v==0){running=true;armed=false;frames=1;}
+          +    else reset();
+          +    return;
+          +   }
+          +   if((state!=d->active&&state!=d->end)||!advance(v)){reset();return;}
+          +   if(state==d->end)finish(v);
+          +   return;
+          +  }
+             if(f==Family::Galaga){
+              if(!p||n<0x497){reset();return;}
+              if(p[0x40]==0xb0){reset();armed=p[0xdf]==1;return;}
+          diff --git a/include/model.hpp b/include/model.hpp
+          --- a/include/model.hpp
+          +++ b/include/model.hpp
+          @@ -168,6 +168,7 @@
+               // Creates folders/default files and loads persisted data, but never scans ROM folders.
+               // Returns cache-load success. Defaults retain normal metadata/artwork refresh.
+               bool initialize(bool refreshCacheMetadata = true);
+          +    void ensureImportFolders();
+               // Preserves live edits on matching ids and saves the cache; progress is monotonic 0..1.
+               // Startup may opt into authoritative external overrides in the same pass.
+               // Also salvages ordinary/legacy cache data if strict loading left games empty.
+          diff --git a/include/news_interactions.hpp b/include/news_interactions.hpp
+          --- a/include/news_interactions.hpp
+          +++ b/include/news_interactions.hpp
+          @@ -54,7 +54,7 @@
+           #ifdef RV_REWARD_COLLECTION
+              !guestRead&&
+           #endif
+          -   method!="rv221_highscore_board"&&method!="rv221_highscore_submit"&&method!="rv221_highscore_submit_named"&&method!="rv220_world_guest"&&method!="rv220_news_guest"&&method!="rv220_news_interact"&&method!="rv220_news_interact_v2"&&method!="rv220_news_summary")||!args.is_object()||!fetch)return nullptr;
+          +   method!="rv222_arena_events"&&method!="rv221_highscore_board"&&method!="rv221_highscore_submit"&&method!="rv221_highscore_submit_named"&&method!="rv220_world_guest"&&method!="rv220_news_guest"&&method!="rv220_news_interact"&&method!="rv220_news_interact_v2"&&method!="rv220_news_summary")||!args.is_object()||!fetch)return nullptr;
+            try{online::HttpRequest q;q.url=std::string("https://")+community::wire::Host+"/rest/v1/rpc/"+method;q.allowedHosts={community::wire::Host};q.caBundlePath="app0:/assets/certs/mozilla-ca.crt";q.maxRedirects=0;q.maxBytes=method=="rv220_world_guest"||guestRead?65536:16384;q.timeoutMs=9000;q.communityJson=true;q.communityPublishableKey=key;q.communityBearer=bearer;q.communityBody=args.dump();
+            struct Clear{online::HttpRequest& q;~Clear(){beta::clearSecret(q.communityBearer);beta::clearSecret(q.communityBody);}}clear{q};
+            std::string headers;if(!community::wire::makeHeaders(community::wire::Host,"/rest/v1/rpc/"+method,key,bearer,q.communityBody,headers))return nullptr;beta::clearSecret(headers);
+          diff --git a/include/official_update_transport.hpp b/include/official_update_transport.hpp
+          --- a/include/official_update_transport.hpp
+          +++ b/include/official_update_transport.hpp
+          @@ -13,6 +13,7 @@
+           inline constexpr std::string_view Covers = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/cover-updates/manifest.json";
+           inline constexpr std::string_view Database219 = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/database-updates/database-219.json";
+           inline constexpr std::string_view Covers219 = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/cover-updates/covers-219.json";
+          +inline constexpr std::string_view Arena = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/retro-arena/definitions.json";
+           inline constexpr std::string_view Translations = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/translation-updates/manifest.json";
+           inline constexpr std::string_view AppManifest = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/app-updates/manifest.json";
+           inline constexpr std::string_view Customization = "https://raw.githubusercontent.com/Humpelfunftel/RetroVault-Vita/main/customization-updates/manifest.json";
+          @@ -77,6 +78,7 @@
+               std::string_view url(r.url);
+               if(r.headOnly)return asset(url)==Asset::App&&assetHosts(r.allowedHosts,Asset::App)&&r.maxBytes<=JsonByteLimit;
+               if(r.maxRedirects!=0)return false; // exact no-redirect metadata routes
+          +    if(url==Arena)return r.maxBytes<=32768&&r.fresh&&r.allowedHosts==std::vector<std::string>{"raw.githubusercontent.com"};
+               if(url==Database||url==Covers||url==Database219||url==Covers219||url==Translations||url==Customization||url==Customization219||url==AppManifest)
+                   return r.maxBytes<=16*1024&&r.fresh&&r.allowedHosts==std::vector<std::string>{"raw.githubusercontent.com"};
+               if(r.maxBytes>JsonByteLimit)return false;
+          diff --git a/include/return_state.hpp b/include/return_state.hpp
+          --- a/include/return_state.hpp
+          +++ b/include/return_state.hpp
+          @@ -323,6 +323,7 @@
+           inline bool initializeHelper(Library& lib, const std::string& id, int64_t now) {
+               // True means the validated strict fast path was used, not just cache-load
+               // success. Keep every game: native helpers still write global metadata/cache.
+          +    highscores::arena::load(lib.root);
+               try {
+                   Pending p;
+                   if (readHelperPending(lib.root, id, now, p) && lib.initialize(false) && validateHelperCache(lib, p, id)) return true;
+          diff --git a/src/arena_notices_ui.inc b/src/arena_notices_ui.inc
+          new file mode 100644
+          --- /dev/null
+          +++ b/src/arena_notices_ui.inc
+          @@ -0,0 +1,127 @@
+          +    // Public, read-only Arena feed. No user identity is sent by this worker.
+          +#if defined(RV_CLOSED_COMMUNITY_TEST) && defined(RV_R6_EXPERIMENTAL_LIVE)
+          +    update::detail::Worker ecArenaWorker;
+          +    std::atomic<bool> ecArenaDone{false},ecArenaCancel{false};
+          +    bool ecArenaBusy=false,ecArenaUpdate=false,ecArenaRead=false,ecArenaEnabled=true,ecArenaLoaded=false,ecArenaFresh=false;
+          +    uint64_t ecArenaNext=0,ecArenaSeen=0,ecArenaNewest=0;
+          +    unsigned ecArenaInstalled=0;
+          +    std::string ecArenaStatus,ecArenaDownload;
+          +    nlohmann::json ecArenaReply;
+          +    struct ArenaEvent {uint64_t id;std::string group,kind;unsigned score,rank;};
+          +    std::vector<ArenaEvent> ecArenaEvents;
+          +    std::string ecArenaName(const std::string& group){
+          +        auto f=highscores::familyByGroup(group);
+          +        for(int i=0;i<highscores::cardCount();++i){auto c=highscores::cardAt(i);if(c.family==f)return c.title;}
+          +        return group;
+          +    }
+          +    void ecArenaInit(){
+          +        if(ecArenaLoaded)return;ecArenaLoaded=true;ecArenaNext=sceKernelGetProcessTimeWide()+15000000ULL;
+          +        const auto pref=lib.root+"/retro-arena-notices.flag";
+          +        std::ifstream in(pref);char c=0;if(in.get(c)&&c=='0')ecArenaEnabled=false;
+          +        std::ifstream seen(lib.root+"/retro-arena-notices.seen");seen>>ecArenaSeen;
+          +        highscores::arena::Pack pack;if(highscores::arena::read(lib.root,pack))ecArenaInstalled=pack.revision;
+          +    }
+          +    bool ecArenaWrite(const std::string& name,const std::string& text){
+          +        auto path=lib.root+"/"+name,tmp=path+".tmp";
+          +        std::ofstream f(tmp,std::ios::binary|std::ios::trunc);f<<text;f.close();
+          +        if(f&&std::rename(tmp.c_str(),path.c_str())==0)return true;
+          +        std::remove(tmp.c_str());return false;
+          +    }
+          +    void ecArenaStop(){
+          +        ecArenaCancel=true;std::string error;if(!ecArenaWorker.join(error))std::terminate();
+          +        ecArenaBusy=false;ecArenaDone=false;ecArenaNext=sceKernelGetProcessTimeWide()+30000000ULL;
+          +    }
+          +    void ecArenaBegin(bool download){
+          +        ecArenaInit();if(ecArenaBusy||!lib.settings.legalNoticeAccepted)return;
+          +        ecArenaBusy=true;ecArenaUpdate=download;ecArenaDone=false;ecArenaCancel=false;
+          +        ecArenaReply=nullptr;ecArenaDownload.clear();
+          +        std::string error;
+          +        if(!ecArenaWorker.start([this,download]{
+          +            try{
+          +                if(download){
+          +                    online::HttpRequest q;q.url=std::string(online::official_updates::Arena);
+          +                    q.allowedHosts={"raw.githubusercontent.com"};q.caBundlePath="app0:/assets/certs/mozilla-ca.crt";
+          +                    q.maxRedirects=0;q.maxBytes=highscores::arena::MaxBytes;q.timeoutMs=9000;q.fresh=true;
+          +                    auto r=online::fetch(q,[this]{return ecArenaCancel.load();});
+          +                    if(r.ok&&!r.cancelled&&r.httpStatus==200&&r.finalUrl==q.url)
+          +                        ecArenaDownload.assign(r.body.begin(),r.body.end());
+          +                }else{
+          +                    ecArenaReply=news_interactions::rpc(EcLiveKey,{},"rv222_arena_events",nlohmann::json::object(),[this](const online::HttpRequest& q){
+          +                        return online::fetchR6Community(q,[this]{return ecArenaCancel.load();});});
+          +                }
+          +            }catch(...){ecArenaReply=nullptr;ecArenaDownload.clear();}
+          +            ecArenaDone.store(true,std::memory_order_release);
+          +        },error)){ecArenaBusy=false;ecArenaNext=sceKernelGetProcessTimeWide()+120000000ULL;}
+          +    }
+          +    bool ecArenaDecode(){
+          +        try{
+          +            if(!ecArenaReply.is_array()||ecArenaReply.size()>20)return false;
+          +            std::vector<ArenaEvent> rows;uint64_t newest=0;
+          +            for(const auto& j:ecArenaReply){
+          +                if(!j.at("id").is_number_integer()||j.at("id")<=0||!j.at("score").is_number_integer()||j.at("score")<=0||j.at("score")>999999999||!j.at("rank").is_number_integer()||j.at("rank")<1||j.at("rank")>50)return false;
+          +                ArenaEvent e{j.at("id").get<uint64_t>(),j.at("group").get<std::string>(),j.at("kind").get<std::string>(),j.at("score").get<unsigned>(),j.at("rank").get<unsigned>()};
+          +                if((highscores::familyByGroup(e.group)==highscores::Family::None&&!highscores::arena::safeGroup(e.group))||(e.kind!="record"&&e.kind!="entry"&&e.kind!="improved"))return false;
+          +                newest=std::max(newest,e.id);
+          +                if(std::none_of(rows.begin(),rows.end(),[&](const ArenaEvent& x){return x.id==e.id;}))rows.push_back(e);
+          +            }
+          +            std::sort(rows.begin(),rows.end(),[](const ArenaEvent& a,const ArenaEvent& b){return a.id>b.id;});
+          +            ecArenaEvents=std::move(rows);ecArenaNewest=std::max(ecArenaNewest,newest);ecArenaRead=true;return true;
+          +        }catch(...){return false;}
+          +    }
+          +    void ecArenaPoll(){
+          +        ecArenaInit();auto now=sceKernelGetProcessTimeWide();
+          +        if(ecArenaBusy&&ecArenaDone.load(std::memory_order_acquire)){
+          +            std::string err;if(!ecArenaWorker.join(err))std::terminate();
+          +            ecArenaBusy=false;ecArenaDone=false;
+          +            if(ecArenaUpdate){
+          +                highscores::arena::Pack p;
+          +                if(highscores::arena::parse(ecArenaDownload,p)&&p.revision<=ecArenaInstalled)
+          +                    ecArenaStatus=el("Up to date","Aktuell","Actualizado");
+          +                else if(highscores::arena::install(lib.root,ecArenaDownload)){
+          +                    ecArenaInstalled=p.revision;ecArenaStatus=el("Installed · restart RetroVault","Installiert · RetroVault neu starten","Instalado · reinicia RetroVault");
+          +                }else ecArenaStatus=el("Update unavailable · existing rules retained","Update nicht verfügbar · Regeln bleiben erhalten","Actualización no disponible · reglas conservadas");
+          +                ecArenaDownload.clear();
+          +            }else if(!ecArenaCancel){(void)ecArenaDecode();}
+          +            ecArenaNext=now+90000000ULL;
+          +        }
+          +        // Never start while entering a game, chat, another network job, or transfer.
+          +        if(!ecArenaBusy&&ecArenaEnabled&&now>=ecArenaNext&&lib.settings.legalNoticeAccepted&&!ecCommunityLaunch.pending()&&
+          +           screen!=Screen::EclipseCommunity&&!ecAutoRestoring&&!ecLiveSigning&&!ecPresenceHandoffPending&&!ecHighBusy&&!ecEngageBusy&&!ecChecksRunning()&&!onlineBusy()&&!updateBusy()&&!transferSession){
+          +            ecArenaNext=now+90000000ULL;ecArenaBegin(false);
+          +        }
+          +    }
+          +    bool ecArenaUnread()const{return ecArenaEnabled&&ecArenaNewest>ecArenaSeen;}
+          +    std::string ecArenaState(){
+          +        if(!ecArenaEnabled)return el("Notifications OFF","Mitteilungen AUS","Avisos NO");
+          +        if(ecArenaUnread())return el("New leaderboard activity","Neue Ranglisten-Aktivität","Nueva actividad");
+          +        return ecArenaRead?el("Recent leaderboard activity","Letzte Ranglisten-Aktivität","Actividad reciente"):el("Waiting for updates","Warte auf Neuigkeiten","Esperando novedades");
+          +    }
+          +    void ecArenaToggle(){
+          +        ecArenaInit();const bool next=!ecArenaEnabled;if(!ecArenaWrite("retro-arena-notices.flag",next?"1":"0")){notice(tr("save_failed"));return;}
+          +        ecArenaEnabled=next;ecArenaNext=0;if(!next&&!ecArenaUpdate)ecArenaCancel=true;
+          +    }
+          +    void ecArenaShow(){
+          +        ecArenaInit();std::string body;
+          +        if(!ecArenaEnabled)body=el("Notifications are disabled. Press Triangle in Notification Center to enable them.","Mitteilungen sind deaktiviert. Dreieck in der Mitteilungszentrale zum Einschalten.","Avisos desactivados. Pulsa Triángulo en el centro para activarlos.");
+          +        else{
+          +            unsigned n=0;std::vector<std::string> groups;
+          +            for(const auto& e:ecArenaEvents){
+          +                if(std::find(groups.begin(),groups.end(),e.group)!=groups.end())continue;groups.push_back(e.group);
+          +                if(n++)body+="\n\n";
+          +                auto value=std::to_string(e.score);
+          +                if(highscores::timed(highscores::familyByGroup(e.group)))value=std::to_string(e.score/6000)+":"+((e.score/100)%60<10?"0":"")+std::to_string((e.score/100)%60)+"."+(e.score%100<10?"0":"")+std::to_string(e.score%100);
+          +                body+=ecArenaName(e.group)+" · "+(e.kind=="record"?el("New record","Neuer Rekord","Nuevo récord"):e.kind=="entry"?el("New leaderboard entry","Neuer Ranglisten-Eintrag","Nueva entrada"):el("Score improved","Punktestand verbessert","Puntuación mejorada"))+"\n#"+std::to_string(e.rank)+" · "+value;
+          +            }
+          +            if(body.empty())body=el("No recent approved score events.","Keine neuen bestätigten Ergebnisse.","No hay resultados aprobados recientes.");
+          +            if(ecArenaWrite("retro-arena-notices.seen",std::to_string(ecArenaNewest)))ecArenaSeen=ecArenaNewest;
+          +        }
+          +        ecNoticeOpen=false;showReport("Retro Arena",body);
+          +    }
+          +    void ecArenaDownloadAction(){
+          +        if(ecArenaBusy){notice(el("Connection busy. Try again shortly.","Verbindung belegt. Gleich erneut versuchen.","Conexión ocupada. Inténtalo en breve."));return;}
+          +        ecArenaStatus=el("Checking…","Prüfe…","Comprobando…");ecArenaBegin(true);
+          +    }
+          +#else
+          +    void ecArenaStop(){}void ecArenaPoll(){}bool ecArenaUnread()const{return false;}void ecArenaToggle(){}void ecArenaShow(){}void ecArenaDownloadAction(){}
+          +    std::string ecArenaState(){return "Offline";}bool ecArenaBusy=false;std::string ecArenaStatus;
+          +#endif
+          diff --git a/src/eclipse_alpha_ui.inc b/src/eclipse_alpha_ui.inc
+          --- a/src/eclipse_alpha_ui.inc
+          +++ b/src/eclipse_alpha_ui.inc
+          @@ -95,7 +95,7 @@
+                   for(int i=0;i<3;++i){int xx=x+w/2+i*unit*3,hh=h/4+(i==1?unit*3:0);vita2d_draw_rectangle(xx,y+h/2-hh/2,unit*2,hh,color(18,16,42));vita2d_draw_rectangle(xx+unit/2,y+h/2-hh/2+unit*2,unit/2+1,unit,color(223,154,255));}
+               }
+               std::string ecSectionLabel(int i) const {
+          -        switch(i){case 0:return el("Main Page","Startseite","Inicio");case 1:return tr("library");case 2:return tr("profiles");case 3:return el("Community","Community","Comunidad");case 4:return el("News Hub","News Hub","Noticias");case 6:return el("Highscores","Bestenliste","Puntuaciones");default:return tr("settings");}
+          +        switch(i){case 0:return el("Main Page","Startseite","Inicio");case 1:return tr("library");case 2:return tr("profiles");case 3:return el("Community","Community","Comunidad");case 4:return el("News Hub","News Hub","Noticias");case 6:return el("Retro Arena","Retro Arena","Retro Arena");default:return tr("settings");}
+               }
+               void ecSidebar(int active,int focused=-1){
+                   rounded(0,68,180,423,6,lib.settings.dark?color(12,13,28):panel());
+          @@ -304,7 +304,7 @@
+                   const char* icons[]={"trophy","nav1","quick3"};
+                   for(int i=0;i<3;++i){eclipse::Rect box{190+i*254,303,244,56};ecCard(box);ecAsset(icons[i],box.x+8,box.y+13,29,29);text(box.x+44,box.y+19,labels[i],11,muted(),box.w-49);text(box.x+44,box.y+43,values[i],17,ink(),box.w-49);}
+                   ecCard({190,366,758,65});text(201,381,el("Notable games — a selection of classics","Bekannte Spiele — eine Auswahl an Klassikern","Juegos destacados — una selección de clásicos"),13,ecFocus(),720);std::string titles=details.titles;size_t start=0;for(int i=0;i<3;++i){auto end=titles.find(" / ",start);auto name=titles.substr(start,end==std::string::npos?end:end-start);text(202+i*248,398,name,12,ink(),238);const auto& kind=eclipse::discovery::GameKinds[size_t(c)][i];text(202+i*248,412,el(kind[0],kind[1],kind[2]),10,ecFocus(),238);if(end==std::string::npos)break;start=end+3;}
+          -        text(201,426,isPs1(Console(c))?el("Sony worldwide sell-in • documented catalogue, not licensed total","Sony weltweit ausgeliefert • dokumentierter Katalog, keine Lizenzsumme","Ventas de Sony al canal • catálogo documentado, no total con licencia"):el("~ estimated sales • physical catalogue, not licensed total","~ geschätzte Verkäufe • physischer Katalog, keine Lizenzsumme","~ ventas estimadas • catálogo físico, no total de licencias"),10,muted(),733);
+          +        text(201,426,isPs1(Console(c))?el("Sony worldwide sell-in • documented catalogue, not licensed total","Sony weltweit ausgeliefert • dokumentierter Katalog, keine Lizenzsumme","Ventas de Sony al canal • catálogo documentado, no total con licencia"):el("~ estimates • JP = Japan only • documented catalogue","~ Schätzwerte • JP = nur Japan • dokumentierter Katalog","~ estimaciones • JP = solo Japón • catálogo documentado"),10,muted(),733);
+                   ecLabel(eclipse::completion::BrowseButton,el("X  Browse games","X  Spiele durchsuchen","X  Explorar juegos"),true,17);
+                   ecFooter(el("X Browse games    O Back","X Spiele durchsuchen    O Zurück","X Explorar juegos    O Atrás"));
+               }
+          diff --git a/src/eclipse_notices_ui.inc b/src/eclipse_notices_ui.inc
+          --- a/src/eclipse_notices_ui.inc
+          +++ b/src/eclipse_notices_ui.inc
+          @@ -4,10 +4,11 @@
+               int ecNoticeRow=0,ecNoticePreviousMask=0;
+               uint64_t ecNoticeUntil=0;
+               int ecNoticeNewMask=0;
+          -    static constexpr int EcNoticeCount=8,EcCosmeticsTile=7,EcCosmeticsBit=1<<7;
+          +    static constexpr int EcNoticeCount=10,EcCosmeticsTile=7,EcCosmeticsBit=1<<7,EcArenaTile=8,EcArenaBit=1<<8,EcArenaDefinitionsTile=9;
+               bool ecChecksRunning()const{return newsStarted||startupStage==StartupCheckStage::News||startupStage==StartupCheckStage::Data||startupStage==StartupCheckStage::App||startupStage==StartupCheckStage::Cover||startupStage==StartupCheckStage::Translation||startupStage==StartupCheckStage::Customization;}
+          -    int ecNoticeMask(){return ((newsPending.enabled||ecHubHasUnread())?1:0)|(startupAppPending?2:0)|(startupDataPending&&!lib.activeDescriptionRecovery&&startupDataStatus.manifest.pack.revision>lib.activeDescriptionRevision?4:0)|(startupCoverPending&&startupCoverStatus.manifest.pack.revision>coverRevision()?8:0)|(startupTranslationPending&&startupTranslationStatus.manifest.pack.revision>translationRevision()?16:0)|(startupCosmeticPending&&startupCosmeticStatus.manifest.revision>cosmeticCollection.installed?EcCosmeticsBit:0);}
+          -    void ecNoticePoll(){if(!eclipseNative())return;int mask=ecNoticeMask();if(mask&~ecNoticePreviousMask){ecNoticeNewMask=mask&~ecNoticePreviousMask;ecNoticeUntil=frame+180;}ecNoticePreviousMask=mask;}
+          +    #include "arena_notices_ui.inc"
+          +    int ecNoticeMask(){return (ecArenaUnread()?EcArenaBit:0)|((newsPending.enabled||ecHubHasUnread())?1:0)|(startupAppPending?2:0)|(startupDataPending&&!lib.activeDescriptionRecovery&&startupDataStatus.manifest.pack.revision>lib.activeDescriptionRevision?4:0)|(startupCoverPending&&startupCoverStatus.manifest.pack.revision>coverRevision()?8:0)|(startupTranslationPending&&startupTranslationStatus.manifest.pack.revision>translationRevision()?16:0)|(startupCosmeticPending&&startupCosmeticStatus.manifest.revision>cosmeticCollection.installed?EcCosmeticsBit:0);}
+          +    void ecNoticePoll(){if(!eclipseNative())return;ecArenaPoll();int mask=ecNoticeMask();if(mask&~ecNoticePreviousMask){ecNoticeNewMask=mask&~ecNoticePreviousMask;ecNoticeUntil=frame+180;}ecNoticePreviousMask=mask;}
+               bool ecNoticeEligible()const{return !modal&&capture==Capture::Closed&&workPurpose==WorkPurpose::None&&!updateBusy()&&!transferSession&&!onlineBusy();}
+               void ecToggleAutoChecks(){const bool old=lib.settings.autoUpdateChecks;lib.settings.autoUpdateChecks=!old;if(!lib.saveSettings()){lib.settings.autoUpdateChecks=old;notice(tr("save_failed"));return;}
+                   // Turning off applies to future automatic runs; the current bounded
+          @@ -22,11 +23,11 @@
+                   else if(ecChecksRunning()||onlineBusy())vita2d_draw_fill_circle(675,22,2+int(frame/12%2),color(102,226,240));
+               }
+               void ecNoticeToast(){if(!ecNoticeEligible()||ecNoticeOpen||frame>=ecNoticeUntil||!ecNoticeMask()||screen!=Screen::EclipseHome)return;
+          -        ecCard({638,69,310,49},true);ecAsset("alive-bell",648,77,28,30);text(685,89,(ecNoticeNewMask&EcCosmeticsBit)?el("New customization pack","Neue Design-Kollektion","Nueva colección de diseño"):el("New content available","Neue Inhalte verfügbar","Nuevo contenido disponible"),14,ink(),254);text(685,106,el("SELECT / bell: view","SELECT / Glocke: ansehen","SELECT / campana: ver"),11,ecFocus(),254);
+          +        ecCard({638,69,310,49},true);ecAsset("alive-bell",648,77,28,30);text(685,89,(ecNoticeNewMask&EcArenaBit)?el("New Retro Arena score","Neues Retro Arena Ergebnis","Nueva puntuación Retro Arena"):(ecNoticeNewMask&EcCosmeticsBit)?el("New customization pack","Neue Design-Kollektion","Nueva colección de diseño"):el("New content available","Neue Inhalte verfügbar","Nuevo contenido disponible"),14,ink(),254);text(685,106,el("SELECT / bell: view","SELECT / Glocke: ansehen","SELECT / campana: ver"),11,ecFocus(),254);
+               }
+          -    static constexpr eclipse::Rect ecNoticeTile(int i){return {190+(i%2)*382,114+(i/2)*93,374,85};}
+          -    std::string ecNoticeTitle(int i)const{switch(i){case 0:return el("Announcements","Mitteilungen","Avisos");case 1:return el("App updates","App-Updates","Actualizaciones de app");case 2:return el("Game database","Spieldatenbank","Base de juegos");case 3:return el("Cover database","Cover-Datenbank","Base de portadas");case 4:return el("Translations","Übersetzungen","Traducciones");case 5:return el("Check now","Jetzt prüfen","Comprobar ahora");case EcCosmeticsTile:return el("Customization","Design-Kollektionen","Personalización");default:return el("Automatic checks","Automatische Prüfung","Comprobación automática");}}
+          -    std::string ecNoticeState(int i){if(i==0){if(newsStarted)return el("Checking…","Prüfung läuft…","Comprobando…");if(newsPending.enabled||ecHubHasUnread())return el("New announcement","Neue Mitteilung","Nuevo aviso");if(ecLastNews.enabled)return el("Read announcement","Mitteilung lesen","Leer aviso");if(startupStage==StartupCheckStage::Offline)return el("Offline – not checked","Offline – nicht geprüft","Sin conexión – sin comprobar");if(newsLastRevision==0)return el("Not checked / unavailable","Nicht geprüft / nicht verfügbar","Sin comprobar / no disponible");return el("No unread announcement","Keine ungelesene Mitteilung","Sin avisos sin leer");}if(i==5)return ecChecksRunning()?el("Background checks running","Hintergrundprüfung läuft","Comprobación en curso"):el("Refresh availability","Verfügbarkeit prüfen","Actualizar disponibilidad");if(i==6)return tr(lib.settings.autoUpdateChecks?"on":"off");if(i==EcCosmeticsTile)return updateCenterStatus(help::CustomizationAction);return updateCenterStatus(i==1?CheckUpdates:i==2?UpdateDatabase:i==3?UpdateCovers:UpdateTranslations);}
+          +    static constexpr eclipse::Rect ecNoticeTile(int i){return {190+(i%2)*382,114+(i/2)*75,374,69};}
+          +    std::string ecNoticeTitle(int i)const{switch(i){case EcArenaTile:return "Retro Arena";case EcArenaDefinitionsTile:return el("Arena definitions","Arena-Spielregeln","Reglas de Arena");case 0:return el("Announcements","Mitteilungen","Avisos");case 1:return el("App updates","App-Updates","Actualizaciones de app");case 2:return el("Game database","Spieldatenbank","Base de juegos");case 3:return el("Cover database","Cover-Datenbank","Base de portadas");case 4:return el("Translations","Übersetzungen","Traducciones");case 5:return el("Check now","Jetzt prüfen","Comprobar ahora");case EcCosmeticsTile:return el("Customization","Design-Kollektionen","Personalización");default:return el("Automatic checks","Automatische Prüfung","Comprobación automática");}}
+          +    std::string ecNoticeState(int i){if(i==EcArenaTile)return ecArenaState();if(i==EcArenaDefinitionsTile)return ecArenaStatus.empty()?el("Check / install new games","Neue Spiele prüfen / laden","Buscar / instalar juegos"):ecArenaStatus;if(i==0){if(newsStarted)return el("Checking…","Prüfung läuft…","Comprobando…");if(newsPending.enabled||ecHubHasUnread())return el("New announcement","Neue Mitteilung","Nuevo aviso");if(ecLastNews.enabled)return el("Read announcement","Mitteilung lesen","Leer aviso");if(startupStage==StartupCheckStage::Offline)return el("Offline – not checked","Offline – nicht geprüft","Sin conexión – sin comprobar");if(newsLastRevision==0)return el("Not checked / unavailable","Nicht geprüft / nicht verfügbar","Sin comprobar / no disponible");return el("No unread announcement","Keine ungelesene Mitteilung","Sin avisos sin leer");}if(i==5)return ecChecksRunning()?el("Background checks running","Hintergrundprüfung läuft","Comprobación en curso"):el("Refresh availability","Verfügbarkeit prüfen","Actualizar disponibilidad");if(i==6)return tr(lib.settings.autoUpdateChecks?"on":"off");if(i==EcCosmeticsTile)return updateCenterStatus(help::CustomizationAction);return updateCenterStatus(i==1?CheckUpdates:i==2?UpdateDatabase:i==3?UpdateCovers:UpdateTranslations);}
+               void ecCustomizationNoticeIcon(int x,int y){
+                   // Original purple paintbrush emblem drawn with bounded native primitives.
+                   const unsigned violet=color(185,124,249),bright=color(236,212,255),shadow=color(112,60,182);
+          @@ -41,13 +42,15 @@
+               void ecDrawNotices(){
+                   ecHeader(el("Notification Center","Mitteilungszentrale","Centro de avisos"));ecSidebar(4);
+                   text(190,108,ecChecksRunning()?el("Checking quietly in the background…","Prüfung läuft im Hintergrund…","Comprobando en segundo plano…"):el("Announcements and available updates","Mitteilungen und verfügbare Updates","Avisos y actualizaciones disponibles"),12,ecFocus(),750);
+          -        for(int i=0;i<EcNoticeCount;++i){auto b=ecNoticeTile(i);ecCard(b,i==ecNoticeRow);if(i==EcCosmeticsTile)ecCustomizationNoticeIcon(b.x+10,b.y+11);else ecAsset(i==0?"alive-bell":i==1?"setting0":i==2?"setting1":i==3?"setting6":i==4?"setting7":i==5?"setting4":"setting2",b.x+10,b.y+11,54,54);
+          -            text(b.x+76,b.y+26,ecNoticeTitle(i),17,ink(),b.w-85);wrap(b.x+76,b.y+43,ecNoticeState(i),b.w-85,12,muted(),2);
+          -            if((i<5||i==EcCosmeticsTile)&&(ecNoticeMask()&(1<<i)))text(b.x+76,b.y+74,el("New content","Neue Inhalte","Nuevo contenido"),11,color(247,205,105),b.w-85);
+          +        for(int i=0;i<EcNoticeCount;++i){auto b=ecNoticeTile(i);ecCard(b,i==ecNoticeRow);if(i==EcCosmeticsTile)ecCustomizationNoticeIcon(b.x+10,b.y+11);else ecAsset(i==EcArenaTile?"trophy":i==EcArenaDefinitionsTile?"setting1":i==0?"alive-bell":i==1?"setting0":i==2?"setting1":i==3?"setting6":i==4?"setting7":i==5?"setting4":"setting2",b.x+10,b.y+8,48,48);
+          +            text(b.x+76,b.y+22,ecNoticeTitle(i),17,ink(),b.w-85);wrap(b.x+76,b.y+39,ecNoticeState(i),b.w-85,12,muted(),2);
+          +            if((i<5||i==EcCosmeticsTile||i==EcArenaTile)&&(ecNoticeMask()&(1<<i)))text(b.x+76,b.y+63,el("New content","Neue Inhalte","Nuevo contenido"),11,color(247,205,105),b.w-85);
+                   }
+          -        ecFooter(el("X Open    O Back    SELECT Close","X Öffnen    O Zurück    SELECT Schließen","X Abrir    O Atrás    SELECT Cerrar"));
+          +        ecFooter(el("X Open    TRI Arena alerts    O Back","X Öffnen    TRI Arena-Mitteilungen    O Zurück","X Abrir    TRI avisos Arena    O Atrás"));
+               }
+               void ecNoticeAction(int i){
+          +        if(i==EcArenaTile){ecArenaShow();return;}
+          +        if(i==EcArenaDefinitionsTile){ecArenaDownloadAction();return;}
+                   if(i==6){ecToggleAutoChecks();return;}
+                   if(i==5){if(!ecChecksRunning()&&ecNoticeEligible())checkAllUpdates();return;}
+                   if(i==0){ecHubFromBell();return;}
+          @@ -59,6 +62,7 @@
+               }
+               bool ecNoticeInput(unsigned pressed,unsigned movement){
+                   if(!ecNoticeOpen){if((screen==Screen::EclipseHome||screen==Screen::EclipseNews)&&(pressed&SCE_CTRL_SELECT)&&ecNoticeEligible()){ecNoticeOpen=true;ecNoticeRow=0;return true;}return false;}
+          +        if(pressed&SCE_CTRL_TRIANGLE){ecArenaToggle();return true;}
+                   if(pressed&(SCE_CTRL_CIRCLE|SCE_CTRL_SELECT)){ecNoticeOpen=false;return true;}
+                   int delta=(movement&SCE_CTRL_RIGHT?1:0)-(movement&SCE_CTRL_LEFT?1:0)+2*((movement&SCE_CTRL_DOWN?1:0)-(movement&SCE_CTRL_UP?1:0));ecNoticeRow=std::clamp(ecNoticeRow+delta,0,EcNoticeCount-1);if(pressed&SCE_CTRL_CROSS)ecNoticeAction(ecNoticeRow);return true;
+               }
+          diff --git a/src/global_presence_ui.inc b/src/global_presence_ui.inc
+          --- a/src/global_presence_ui.inc
+          +++ b/src/global_presence_ui.inc
+          @@ -84,7 +84,7 @@
+                   const auto mode=ecGlobalOn()?(ds?presence::Mode::GameDS:presence::Mode::Game):presence::Mode::Leave;
+                   if(ecGlobalPreparing!=mode){ecGlobalPreparing=mode;ecGlobalPrepareAt=now;}
+                   ecGlobalPublisher.tick(mode,now);
+          -        return (mode==presence::Mode::Leave?ecGlobalPublisher.privateSynced():ecGlobalPublisher.confirmed(mode,now))||now-ecGlobalPrepareAt>=(ds?6000000ULL:1200000ULL);
+          +        return (mode==presence::Mode::Leave?ecGlobalPublisher.privateSynced():ecGlobalPublisher.confirmed(mode,now))||now-ecGlobalPrepareAt>=(ds?6000000ULL:200000ULL);
+               }
+               void ecGlobalPoll(uint64_t now){
+                   ecGlobalLoad();
+          @@ -93,7 +93,7 @@
+           #if defined(RV_CLOSED_COMMUNITY_TEST)
+                   const bool room=hub&&ecCommunityPage==1;
+                   const bool connecting=room&&(ecGuestMode?!guestChat:(ecLiveViewLoading||ecLiveOpenPending||!ecLiveConnected()));
+          -        const bool foreground=connecting||ecLiveSigning||ecLiveRenewing||ecCommunityLaunch.pending();
+          +        const bool foreground=connecting||ecLiveSigning||ecLiveRenewing||ecAutoRestoring||ecPresenceHandoffPending||ecCommunityLaunch.pending();
+           #else
+                   const bool foreground=hub&&ecCommunityPage==1&&!guestChat;
+           #endif
+          @@ -125,7 +125,13 @@
+               void ecGlobalGameTick(){if(ecGlobalOn())ecGlobalPublisher.tick(presence::Mode::Game,sceKernelGetProcessTimeWide());}
+               void ecGlobalReturn(){
+                   ecGlobalLoad();ecGlobalPreparing=presence::Mode::Off;ecGlobalNextPoll=0;
+          -        if(lib.settings.legalNoticeAccepted)ecGlobalPublisher.tick(ecGlobalOn()?presence::Mode::Menu:presence::Mode::Leave,sceKernelGetProcessTimeWide());
+          +        if(lib.settings.legalNoticeAccepted){
+          +            bool prioritizeAccount=false;
+          +#if defined(RV_CLOSED_COMMUNITY_TEST)
+          +            prioritizeAccount=ecAutoRestoring||ecPresenceHandoffPending||ecLiveSigning||ecLiveRenewing;
+          +#endif
+          +            ecGlobalPublisher.tick(ecGlobalOn()?presence::Mode::Menu:presence::Mode::Leave,sceKernelGetProcessTimeWide(),prioritizeAccount);
+          +        }
+               }
+               void ecGlobalStop(){ecGlobalPublisher.stop();ecGlobalPreparing=presence::Mode::Off;ecGlobalNextPoll=0;}
+           #else
+          diff --git a/src/highscores_ui.inc b/src/highscores_ui.inc
+          --- a/src/highscores_ui.inc
+          +++ b/src/highscores_ui.inc
+          @@ -17,11 +17,11 @@
+                       ecHighMessageUser==(ecLiveHubHasSession()?ecLiveUser:std::string{})&&!ecEngageRestoringAccount();
+               }
+               highscores::Family ecHighGameFamily(const Game& g){
+          -        for(int i=0;i<highscores::CardCount;++i)if(ecHighMatches(g,i))return ecHighFamily(i);
+          +        for(int i=0;i<highscores::cardCount();++i)if(ecHighMatches(g,i))return ecHighFamily(i);
+                   return highscores::Family::None;
+               }
+          -    std::array<std::string,highscores::CardCount> ecHighCovers{};
+          -    std::array<bool,highscores::CardCount> ecHighCoversReady{};
+          +    std::array<std::string,highscores::MaxCards> ecHighCovers{};
+          +    std::array<bool,highscores::MaxCards> ecHighCoversReady{};
+               uint64_t ecHighGeneration=0;
+               std::string ecHighProfile,ecHighMessage,ecHighReturnUser,ecHighRunUser;
+               bool ecHighAwaitReturn=false;
+          @@ -31,7 +31,7 @@
+               struct HighRow{std::string name;uint32_t points;std::string version;};
+               std::vector<HighRow> ecHighRows;
+               bool ecHighScope()const{return ecHighProfile==profileStore.activeId()&&ecHighAccount==ecLiveHubHasSession()&&(!ecHighAccount||(ecLive.generation()==ecHighGeneration&&ecLiveUser==ecHighRunUser))&&!ecEngageRestoringAccount();}
+          -    highscores::Family ecHighFamily(int i)const{return highscores::Cards[size_t(i)].family;}
+          +    highscores::Family ecHighFamily(int i)const{return highscores::cardAt(size_t(i)).family;}
+               bool ecHighSupported(int i)const{return highscores::supported(ecHighFamily(i));}
+               void ecHighResetView(){ecHighConfirm=false;ecHighRules=false;ecHighRulePage=0;ecHighDetail=false;ecHighRow=ecHighScroll=ecHighFirst=0;ecHighRead=false;ecHighLoaded=false;ecHighRows.clear();ecHighCoversReady={};ecHighCovers={};}
+               void ecHighStop(){ecHighCancel=true;std::string err;if(!ecHighWorker.join(err))std::terminate();ecHighBusy=false;ecHighDone=false;}
+          @@ -83,7 +83,7 @@
+               std::string ecHighScoreLabel(const highscores::Candidate& score)const{
+                   const auto f=highscores::family(score.version);
+                   std::string name;
+          -        for(const auto& card:highscores::Cards)if(card.family==f){name=card.title;break;}
+          +        for(int i=0;i<highscores::cardCount();++i){auto card=highscores::cardAt(i);if(card.family==f){name=card.title;break;}}
+                   std::string value=std::to_string(score.points);
+                   if(highscores::timed(f)){
+                       auto two=[](uint32_t q){return (q<10?"0":"")+std::to_string(q);};
+          @@ -208,8 +208,7 @@
+                                       std::vector<HighRow> rows;uint32_t previous=0;
+                                       for(const auto& r:ecHighReply.at("rows")){
+                                           auto name=r.at("name").get<std::string>();auto points=r.at("score");auto version=r.at("game").get<std::string>();
+          -                                auto v=highscores::Version::None;
+          -                                for(auto known:highscores::Versions)if(version==highscores::id(known))v=known;
+          +                                auto v=highscores::versionById(version);
+                                           if(!news::safeText(name,40,false)||!news_interactions::count(points)||highscores::family(v)!=ecHighRequested||!highscores::validScore(v,points.get<uint32_t>())||(previous&&highscores::better(ecHighRequested,points.get<uint32_t>(),previous)))
+                                               throw std::runtime_error("score response");
+                                           previous=points.get<uint32_t>();rows.push_back({std::move(name),previous,std::move(version)});
+          @@ -224,12 +223,13 @@
+                   if(ecHighPending.points&&ecHighRetry&&ecHighScope()&&ecHighPrefKnown&&ecHighTrackAll){ecHighStart(true);if(ecHighBusy)return;}
+                   if(screen==Screen::EclipseNews&&ecHubTab==3&&ecHighDetail&&ecHighSupported(ecHighRow)&&ecHighRead)ecHighStart(false);
+               }
+          -    std::string ecHighTitle(int i){return highscores::Cards[size_t(i)].title;}
+          -    std::string ecHighMode(int i){const auto& m=highscores::Cards[size_t(i)].mode;return el(m[0],m[1],m[2]);}
+          +    std::string ecHighTitle(int i){return highscores::cardAt(size_t(i)).title;}
+          +    std::string ecHighMode(int i){const auto& m=highscores::cardAt(size_t(i)).mode;return el(m[0],m[1],m[2]);}
+               bool ecHighMatches(const Game& g,int i){
+          +        if(int(ecHighFamily(i))>=highscores::arena::Base)return highscores::family(g.highscoreVersion)==ecHighFamily(i);
+                   if(g.console==Console::NES&&((ecHighFamily(i)==highscores::Family::DonkeyKong&&g.catalogId=="nes_0332bf4a87cc")||
+                           (ecHighFamily(i)==highscores::Family::DrMario&&g.catalogId=="nes_dd6d76e64f3d")))return true;
+          -        const auto& c=highscores::CardCovers[size_t(i)];
+          +        const auto& c=highscores::coverAt(size_t(i));
+                   for(const auto* local:{c.primary,c.alternate}){
+                       if(!*local)continue;
+                       const std::string path=local;
+          @@ -261,7 +261,7 @@
+                   }
+                   // Canonical installed art works without requiring the player to own the ROM.
+                   if(ecHighCovers[size_t(i)].empty()){
+          -            const auto& c=highscores::CardCovers[size_t(i)];
+          +            const auto& c=highscores::coverAt(size_t(i));
+                       for(const auto* local:{c.primary,c.alternate}){
+                           if(!*local)continue;
+                           const auto path=lib.root+"/database/"+local;
+          @@ -276,7 +276,7 @@
+                   auto* art=ecHighCovers[size_t(i)].empty()?nullptr:image(ecHighCovers[size_t(i)]);
+                   if(art){fit(art,x+2,y+2,w-4,h-4);return;}
+                   // Original, non-box-art badge for this title, if no local image is installed.
+          -        const auto& c=highscores::CardCovers[size_t(i)];
+          +        const auto& c=highscores::coverAt(size_t(i));
+                   const int cx=x+w/2,cy=y+h/2;
+                   rounded(x+3,y+3,w-6,h-6,5,color(c.r/5,c.g/5,c.b/5));
+                   const int box=std::min(w,h)/2;
+          @@ -286,6 +286,7 @@
+                   text(cx-(c.initials[1]?12:6),cy+5,c.initials,17,color(245,239,255),box);
+               }
+               std::string ecHighRegions(int i){
+          +        if(auto* d=highscores::arena::find(int(ecHighFamily(i))))return std::string(highscores::cardAt(size_t(i)).platforms)+" · "+std::to_string(d->fps)+" Hz";
+                   switch(ecHighFamily(i)){
+                   case highscores::Family::Tetris:return el("NES USA / Europe · GB World Rev 1","NES USA / Europa · GB World Rev 1","NES USA / Europa · GB World Rev 1");
+                   case highscores::Family::DonkeyKong:return "NES World (Rev 1) · 50 / 60 Hz";
+          @@ -300,7 +301,7 @@
+                   case highscores::Family::KirbyPinball:return "GB USA / Europe";
+                   case highscores::Family::Columns:return el("Mega Drive USA / Europe (50 / 60 Hz)","Mega Drive USA / Europa (50 / 60 Hz)","Mega Drive USA / Europa (50 / 60 Hz)");
+                   case highscores::Family::PuyoPuyo:return "Mega Drive Japan (60 Hz)";
+          -        default:return highscores::Cards[size_t(i)].platforms;
+          +        default:return highscores::cardAt(size_t(i)).platforms;
+                   }
+               }
+               void ecHighOpen(){
+          @@ -308,6 +309,7 @@
+                   if(ecHighSupported(ecHighRow)){ecHighRead=true;ecHighNext=0;}
+               }
+               std::string ecHighModeDetail(int i){
+          +        if(int(ecHighFamily(i))>=highscores::arena::Base)return el("Start from the title/menu; finish the complete run.","Vom Titelmenü starten; Runde vollständig beenden.","Inicia en el menú inicial; termina la partida completa.");
+                   switch(ecHighFamily(i)){
+                   case highscores::Family::Tetris:return el("Not B-Type, hard mode, multiplayer or demo.","Kein B-Type, Hard Mode, Mehrspieler oder Demo.","Sin tipo B, modo difícil, multijugador ni demo.");
+                   case highscores::Family::DonkeyKong:return el("Start a fresh solo Game A, with the original three lives.","Neues Solo-Spiel A mit den ursprünglichen drei Leben.","Inicia juego A en solitario con las tres vidas originales.");
+          @@ -355,7 +357,7 @@
+                       else text(206,321,ecHighMode(ecHighRow),15,ink(),714);
+                       text(206,345,ecHighModeDetail(ecHighRow),13,muted(),714);
+                       text(206,367,time?el("Complete Track 1; the fastest valid finish time wins.","Strecke 1 beenden; die schnellste gültige Zeit gewinnt.","Completa la pista 1; gana el mejor tiempo válido."):
+          -                el("Highest valid points win. Game over or normal Return counts.","Höchste gültige Punkte gewinnen. Game Over oder Zurück zählt.","Gana la mayor puntuación válida. Fin de partida o Volver cuenta."),14,ink(),714);
+          +                (int(ecHighFamily(ecHighRow))>=highscores::arena::Base?el("Only completed games count.","Nur abgeschlossene Partien zählen.","Solo cuentan partidas completas."):el("Highest valid points win. Game over or normal Return counts.","Höchste gültige Punkte gewinnen. Game Over oder Zurück zählt.","Gana la mayor puntuación válida. Fin de partida o Volver cuenta.")),14,ink(),714);
+                   }else{
+                       text(206,224,el("1. Enable Track All (X). It stays ON after restart.","1. Alle erfassen (X). Bleibt nach Neustart AN.","1. Activa Registro total (X). Sigue activo al reiniciar."),15,ink(),714);
+                       text(206,249,el("2. Open Library > Play Game. Start fresh in the required mode.","2. Bibliothek > Spielen. Neu im Pflichtmodus starten.","2. Biblioteca > Jugar. Inicia de cero en el modo requerido."),15,ink(),714);
+          @@ -387,9 +389,9 @@
+                   if(ecHighConfirm){ecHighDrawConfirm();return;}
+                   if(ecHighRules){ecHighDrawRules();return;}
+                   if(!ecHighDetail){
+          -            text(190,138,std::to_string(ecHighRow+1)+" / "+std::to_string(highscores::CardCount),14,muted(),90);
+          +            text(190,138,std::to_string(ecHighRow+1)+" / "+std::to_string(highscores::cardCount()),14,muted(),90);
+                       ecLabel({580,117,368,36},ecHighTrackAll?el("TRI Track All: ON","TRI Alle erfassen: AN","TRI Registrar todo: SÍ"):el("TRI Track All: OFF","TRI Alle erfassen: AUS","TRI Registrar todo: NO"),ecHighTrackAll,15);
+          -            for(int j=0;j<3&&ecHighFirst+j<highscores::CardCount;++j){
+          +            for(int j=0;j<3&&ecHighFirst+j<highscores::cardCount();++j){
+                           int i=ecHighFirst+j;auto b=ecHighCard(j);ecCard(b,i==ecHighRow);ecHighArtwork(i,b.x+9,b.y+8,80,86);
+                           text(b.x+105,b.y+29,ecHighTitle(i),22,ink(),455);
+                           text(b.x+105,b.y+54,ecHighRegions(i),14,ecHighSupported(i)?color(121,219,179):muted(),445);
+          @@ -435,7 +437,7 @@
+                   if(pressed&SCE_CTRL_SQUARE){ecHighShowRules();return true;}
+                   if(ecHighDetail){if(pressed&SCE_CTRL_CIRCLE){ecHighDetail=false;return true;}if(!ecHighSupported(ecHighRow))return true;if(pressed&SCE_CTRL_CROSS){ecHighNext=0;ecHighRead=true;ecHighRetry=true;ecHighCoversReady={};}if(movement&SCE_CTRL_UP)ecHighScroll=std::max(0,ecHighScroll-1);if(movement&SCE_CTRL_DOWN)ecHighScroll=std::min(std::max(0,int(ecHighRows.size())-6),ecHighScroll+1);return true;}
+                   if(pressed&SCE_CTRL_CIRCLE){ecOpenHome();return true;}if(eclipse::unified::step(pressed))return false;
+          -        if(movement&SCE_CTRL_UP)ecHighRow=std::max(0,ecHighRow-1);if(movement&SCE_CTRL_DOWN)ecHighRow=std::min(highscores::CardCount-1,ecHighRow+1);ecHighFirst=highscores::windowStart(ecHighRow,ecHighFirst);if(pressed&SCE_CTRL_CROSS)ecHighOpen();return true;
+          +        if(movement&SCE_CTRL_UP)ecHighRow=std::max(0,ecHighRow-1);if(movement&SCE_CTRL_DOWN)ecHighRow=std::min(highscores::cardCount()-1,ecHighRow+1);ecHighFirst=highscores::windowStart(ecHighRow,ecHighFirst);if(pressed&SCE_CTRL_CROSS)ecHighOpen();return true;
+               }
+               bool ecHighTouch(int x,int y){
+                   if(x<180||y<114)return false;
+          @@ -443,11 +445,11 @@
+                   if(ecHighRules){if(y>=497)ecHighRules=false;else if(ecHighSupported(ecHighRow)&&x>=206&&x<=924){if(y>=389&&y<431)ecHighToggleRequest();else if(y>=439&&y<474)ecHighRulePage=1-ecHighRulePage;}return true;}
+                   if(ecHighDetail){if(y>=497){ecHighDetail=false;return true;}if(x>=749&&y>=125&&y<172){ecHighShowRules();return true;}if(ecHighSupported(ecHighRow)&&y>=214&&y<415){if(!ecHighLoaded){ecHighNext=0;ecHighRead=true;ecHighRetry=true;ecHighCoversReady={};}else ecHighScroll=std::clamp(ecHighScroll+(y<310?-1:1),0,std::max(0,int(ecHighRows.size())-6));}return true;}
+                   if(y>=114&&y<153&&x>=580){ecHighToggleRequest();return true;}
+          -        for(int j=0;j<3&&ecHighFirst+j<highscores::CardCount;++j){auto b=ecHighCard(j);if(b.contains(x,y)){ecHighRow=ecHighFirst+j;if(x>=b.x+558&&y>=b.y+53)ecHighShowRules();else ecHighOpen();return true;}}return true;
+          +        for(int j=0;j<3&&ecHighFirst+j<highscores::cardCount();++j){auto b=ecHighCard(j);if(b.contains(x,y)){ecHighRow=ecHighFirst+j;if(x>=b.x+558&&y>=b.y+53)ecHighShowRules();else ecHighOpen();return true;}}return true;
+               }
+           
+           #else
+               void ecHighResetView(){}void ecHighStop(){}void ecHighPoll(){}bool ecHighBeforePlay(){return true;}highscores::Family ecHighTake(const Game&,bool){return highscores::Family::None;}void ecHighFinish(highscores::Family,const PlayResult&){}void ecHighPrepareHelper(const Game&,bool,return_state::Pending&){}void ecHighRestoreHelper(bool,const return_state::Attempt&){}
+          -    void ecHighDraw(){ecCard({190,114,758,373});text(206,160,"Highscores unavailable",20,ink(),714);}
+          +    void ecHighDraw(){ecCard({190,114,758,373});text(206,160,"Retro Arena unavailable",20,ink(),714);}
+               bool ecHighInput(unsigned,unsigned){return false;}bool ecHighTouch(int,int){return false;}
+           #endif
+          diff --git a/src/main.cpp b/src/main.cpp
+          --- a/src/main.cpp
+          +++ b/src/main.cpp
+          @@ -2,6 +2,7 @@
+           // No game ROM, BIOS or commercial game artwork is bundled.
+           #include "model.hpp"
+           #include "global_presence.hpp"
+          +#include "official_update_transport.hpp"
+           #include "community_launch_queue.hpp"
+           #include "eclipse_ui.hpp"
+           #include "eclipse_alpha.hpp"
+          @@ -1416,7 +1417,7 @@
+                   if(pickerEntries.empty())wrap(40,180,pickerError.empty()?tr("directory_empty"):tr("file_read_failed")+": "+pickerError,880,18,muted(),5);
+                   text(32,489,std::to_string(pickerEntries.empty()?0:pickerRow+1)+" / "+std::to_string(pickerEntries.size()),12,muted(),880);footer(pickerSearchFolder?"controls_folder_search":"controls_picker");
+               }
+          -    void openFiles() {filesReturn=viewState();filesMode=FilesMode::Actions;filesRow=0;screen=Screen::Files;}
+          +    void openFiles() {lib.ensureImportFolders();filesReturn=viewState();filesMode=FilesMode::Actions;filesRow=0;screen=Screen::Files;}
+               void beginFileAction(ImportKind kind) {
+                   importKind=kind;filesRow=0;
+                   if(kind==ImportKind::Bios){filesMode=FilesMode::BiosConsoles;return;}
+          @@ -2145,8 +2146,7 @@
+                   return accountReady&&guestReady;
+               }
+               void ecDeferCommunityLaunch(bool resume,int slot){
+          -        if(ecCommunityLaunch.defer({ecCommunityLaunchScope(),resume,slot},sceKernelGetProcessTimeWide()))
+          -            notice(el("Preparing game… Circle to cancel.","Spiel wird vorbereitet… Kreis zum Abbrechen.","Preparando juego… Círculo para cancelar."));
+          +        (void)ecCommunityLaunch.defer({ecCommunityLaunchScope(),resume,slot},sceKernelGetProcessTimeWide());
+               }
+               void ecPollCommunityLaunch(uint64_t now){
+                   if(!ecCommunityLaunch.pending())return;
+          @@ -2157,7 +2157,7 @@
+                       ecCancelCommunityLaunch();
+                       notice(el("Connection is still closing. Try Play again.","Verbindung wird noch geschlossen. Erneut spielen.","La conexión aún se está cerrando. Intenta jugar de nuevo."));return;
+                   }
+          -        if(!ecCommunityReadyForPlay()){toastUntil=std::max(toastUntil,frame+2);return;}
+          +        if(!ecCommunityReadyForPlay())return;
+                   if(detailIndex<lib.games.size()&&!bundledHelper(lib.games[detailIndex].console).empty()&&
+                      !ecGlobalPrepareGame(lib.games[detailIndex].console==Console::NDS,now))return;
+                   const auto request=ecCommunityLaunch.consume();toast.clear();toastUntil=0;
+          @@ -2187,6 +2187,7 @@
+                      !ecGlobalPrepareGame(lib.games[detailIndex].console==Console::NDS,sceKernelGetProcessTimeWide())){
+                       ecDeferCommunityLaunch(continueGame,exactSlot);return;
+                   }
+          +        ecArenaStop();
+                   stopTransfers();
+                   stopNews();stopStartupChecks(); // Cancel pending read-only startup requests before gameplay/exec.
+                   if(detailIndex>=lib.games.size())return;
+          @@ -2670,7 +2671,7 @@
+                   fallback=vita2d_load_default_pgf();logo=vita2d_load_PNG_file("app0:/assets/logo.png");
+               }
+               ~App() {
+          -        ecHighStop();ecGlobalStop();
+          +        ecArenaStop();ecHighStop();ecGlobalStop();
+                   ecGuestStop();
+           #ifdef RV_CLOSED_COMMUNITY_TEST
+                   ecLiveStop();
+          @@ -2689,6 +2690,7 @@
+                   cosmeticCollection.reload(lib.root);
+                   const uint64_t startupBegin=sceKernelGetProcessTimeWide();
+                   eclipseReturning=returned;
+          +        highscores::arena::load(lib.root);
+                   const auto attempt=return_state::consume(lib.root,returned,std::time(nullptr));
+                   const bool cached=lib.initialize(false); // Decide scan/refresh before doing any whole-library enrichment.
+                   const uint64_t cacheReady=sceKernelGetProcessTimeWide();
+          @@ -2707,7 +2709,6 @@
+                   // No opt-in means Guest; a bad/missing sidecar must never block startup.
+                   // A validated helper-return login takes precedence and is not overwritten.
+                   if(profilesReady&&!profileStore.active())(void)profileStore.restoreRememberedLogin();
+          -        ecGlobalReturn(); // Register the installation / restore the menu state before background account login.
+           #if defined(RV_CLOSED_COMMUNITY_TEST) && defined(RV_R6_EXPERIMENTAL_LIVE)
+                   // Use the short-lived, profile-bound helper access token first.
+                   // It is provisional until the background worker proves server access.
+          @@ -2725,6 +2726,8 @@
+                       (void)ecLiveStartDurable(sceKernelGetProcessTimeWide());
+                   }
+           #endif
+          +        // Queue verified account restoration first; aggregate presence must not monopolize TLS.
+          +        ecGlobalReturn(); // Register the installation after scheduling saved-account restoration.
+                   ecHighRestoreHelper(fastReturn,attempt);
+                   eclipseReturning=fastReturn;
+                   // Begin the loading scene after the validated cache/profile gate.
+          diff --git a/src/model.cpp b/src/model.cpp
+          --- a/src/model.cpp
+          +++ b/src/model.cpp
+          @@ -25,6 +25,9 @@
+           #include <set>
+           #include <sstream>
+           #include <sys/stat.h>
+          +#if defined(__vita__) && !defined(RV_HOST_TEST)
+          +#include <psp2/io/stat.h>
+          +#endif
+           #include <unordered_map>
+           #include <unordered_set>
+           #include <utility>
+          @@ -79,7 +82,12 @@
+           
+           bool directory(const std::string& path) {
+               struct stat st {};
+          -    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+          +    if (stat(path.c_str(), &st) == 0) return S_ISDIR(st.st_mode);
+          +#ifdef __vita__
+          +    SceIoStat native{}; return sceIoGetstat(path.c_str(), &native)>=0 && SCE_S_ISDIR(native.st_mode);
+          +#else
+          +    return false;
+          +#endif
+           }
+           
+           bool regularFile(const std::string& path, struct stat* result = nullptr) {
+          @@ -98,6 +106,9 @@
+                   if (parent.back() != ':' && !makeDirectories(parent, warning)) return false;
+               }
+               if (mkdir(path.c_str(), 0755) == 0 || (errno == EEXIST && directory(path))) return true;
+          +    #ifdef __vita__
+          +    if(sceIoMkdir(path.c_str(),0777)>=0 || directory(path)) return true;
+          +#endif
+               warn(warning, "Cannot create directory: " + path);
+               return false;
+           }
+          @@ -478,7 +489,7 @@
+                   if(reused)game.highscoreVersion=scoreProbe.version;
+                   if(reused||(validRom&&highscores::library::candidate(game,uint64_t(rom.st_size))&&
+                      Catalog::verifyHighscore(game,uint64_t(rom.st_size),rom.st_mtime,game.highscoreVersion))){
+          -            game.highscoreCheckRevision=highscores::library::CacheRevision;
+          +            game.highscoreCheckRevision=highscores::library::cacheRevision();
+                       game.highscoreRomSize=uint64_t(rom.st_size);
+                       game.highscoreRomMtime=rom.st_mtime;
+                   }
+          @@ -703,12 +714,22 @@
+               if (!root.empty() && root.back() == ':') root += '/';
+           }
+           
+          +void Library::ensureImportFolders(){
+          +#ifdef RV_WITH_PCE
+          +    for(const char* folder:{"roms/pce","roms/pcecd","system/pce"})makeDirectories(join(root,folder),warning);
+          +#endif
+          +#ifdef RV_WITH_SEGACD
+          +    for(const char* folder:{"roms/segacd","system/segacd","saves/segacd"})makeDirectories(join(root,folder),warning);
+          +#endif
+          +}
+           bool Library::initialize(bool refreshCacheMetadata) {
+               warning.clear();
+          +    highscores::arena::load(root);
+               if (!makeDirectories(root, warning)) return false;
+               makeDirectories(join(root, "covers"), warning);
+               makeDirectories(join(root, "screenshots"), warning);
+               makeDirectories(join(root, "music"), warning);
+          +    ensureImportFolders();
+           #ifdef RV_WITH_PS1
+               std::string biosError;
+               if(!media::ensurePs1System(root,biosError))warn(warning,"Cannot prepare PS1 BIOS directory: "+biosError);
+          @@ -942,7 +963,7 @@
+                   // Optional backward-compatible badge cache, never reject a library for it.
+                   uint64_t badgeRevision=0,badgeSize=0,badgeTime=0;
+                   if(entry.contains("highscore_cache_revision")&&unsignedInteger(entry["highscore_cache_revision"],badgeRevision)&&
+          -           badgeRevision==highscores::library::CacheRevision&&entry.contains("highscore_rom_size")&&
+          +           badgeRevision==highscores::library::cacheRevision()&&entry.contains("highscore_rom_size")&&
+                      unsignedInteger(entry["highscore_rom_size"],badgeSize)&&entry.contains("highscore_rom_mtime")&&
+                      unsignedInteger(entry["highscore_rom_mtime"],badgeTime)&&badgeTime<=INT64_MAX&&
+                      entry.contains("highscore_version")&&entry["highscore_version"].is_string()&&
+          diff --git a/src/player.cpp b/src/player.cpp
+          --- a/src/player.cpp
+          +++ b/src/player.cpp
+          @@ -1227,13 +1227,13 @@
+                           scoreTrackingRequested=true;
+                           scoreDiagnostic.status=highscores::RunStatus::RomMismatch;
+                           scoreDiagnostic.romBytes=static_cast<uint32_t>(rom.size());
+          -                if(game.console==Console::NES&&rom.size()>=16&&rom.size()<=16+196608){
+          +                if(game.console==Console::NES&&rom.size()>=16&&(rom.size()<=16+196608||highscores::arena::sizeMatch(int(game.console),rom.size()))){
+                               scoreDiagnostic.crc=crc32(0,rom.data()+16,rom.size()-16);
+                               scoreVersion=highscores::identifyNes(rom.data(),rom.size(),scoreDiagnostic.crc);
+          -                }else if(game.console==Console::GB&&(rom.size()==32768||rom.size()==262144)){
+          +                }else if(game.console==Console::GB&&(rom.size()==32768||rom.size()==262144||highscores::arena::sizeMatch(int(game.console),rom.size()))){
+                               scoreDiagnostic.crc=crc32(0,rom.data(),rom.size());
+                               scoreVersion=highscores::gbVersion(rom.size(),scoreDiagnostic.crc);
+          -                }else if(game.console==Console::MD&&(rom.size()==131072||rom.size()==524288)){
+          +                }else if(game.console==Console::MD&&(rom.size()==131072||rom.size()==524288||highscores::arena::sizeMatch(int(game.console),rom.size()))){
+                               scoreDiagnostic.crc=crc32(0,rom.data(),rom.size());
+                               scoreVersion=highscores::identifyMd(rom.size(),scoreDiagnostic.crc);
+                           }
+          diff --git a/supabase/rv222_retro_arena.sql b/supabase/rv222_retro_arena.sql
+          new file mode 100644
+          --- /dev/null
+          +++ b/supabase/rv222_retro_arena.sql
+          @@ -0,0 +1,153 @@
+          +-- RetroVault 2.22 R5. Run once in Supabase SQL Editor as the project owner.
+          +-- Existing scores, identities, moderation and automatic approval are retained.
+          +BEGIN;
+          +SET LOCAL lock_timeout='5s';
+          +SET LOCAL statement_timeout='60s';
+          +DO $$ BEGIN
+          + IF to_regclass('rv221_scores.runs') IS NULL OR to_regprocedure('rv221_scores.game_group(text)') IS NULL OR to_regprocedure('public.rv221_highscore_board(text)') IS NULL THEN
+          +  RAISE EXCEPTION 'RetroVault 2.21 highscore schema required';
+          + END IF;
+          +END $$;
+          +CREATE TABLE IF NOT EXISTS rv221_scores.arena_definitions(
+          + version_id text PRIMARY KEY CHECK(version_id ~ '^arena-[a-z0-9-]{1,22}-v1$'),
+          + board_group text NOT NULL UNIQUE CHECK(board_group ~ '^arena-[a-z0-9-]{1,22}$'),
+          + maximum integer NOT NULL CHECK(maximum BETWEEN 1 AND 999999999),
+          + score_step integer NOT NULL CHECK(score_step BETWEEN 1 AND 1000000 AND score_step<=maximum),
+          + accepting boolean NOT NULL DEFAULT true,
+          + CHECK(version_id=board_group||'-v1')
+          +);
+          +ALTER TABLE rv221_scores.arena_definitions ENABLE ROW LEVEL SECURITY;
+          +REVOKE ALL ON rv221_scores.arena_definitions FROM PUBLIC,anon,authenticated;
+          +-- Retain the live server's exact 2.21 validation, including any Rev 1 fixes.
+          +DO $$ BEGIN
+          + IF to_regprocedure('rv221_scores.game_group_r5_legacy(text)') IS NULL THEN
+          +  ALTER FUNCTION rv221_scores.game_group(text) RENAME TO game_group_r5_legacy;
+          +  ALTER FUNCTION rv221_scores.valid_score(text,integer) RENAME TO valid_score_r5_legacy;
+          +  ALTER FUNCTION rv221_scores.check_game(text) RENAME TO check_game_r5_legacy;
+          +  ALTER FUNCTION public.rv221_highscore_board(text) RENAME TO rv221_highscore_board_r5_legacy;
+          + END IF;
+          +END $$;
+          +CREATE OR REPLACE FUNCTION rv221_scores.game_group(version_in text)
+          +RETURNS text LANGUAGE sql STABLE SET search_path='' AS $$
+          + SELECT coalesce(rv221_scores.game_group_r5_legacy(version_in),
+          + (SELECT board_group FROM rv221_scores.arena_definitions WHERE version_id=version_in));
+          +$$;
+          +CREATE OR REPLACE FUNCTION rv221_scores.valid_score(version_in text,score_in integer)
+          +RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
+          + SELECT CASE WHEN version_in LIKE 'arena-%' THEN
+          +  EXISTS(SELECT 1 FROM rv221_scores.arena_definitions WHERE version_id=version_in AND score_in BETWEEN 1 AND maximum AND score_in%score_step=0)
+          + ELSE rv221_scores.valid_score_r5_legacy(version_in,score_in) END;
+          +$$;
+          +CREATE OR REPLACE FUNCTION rv221_scores.check_game(game_in text)
+          +RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
+          +BEGIN
+          + IF game_in LIKE 'arena-%' THEN
+          +  IF NOT EXISTS(SELECT 1 FROM rv221_scores.arena_definitions WHERE version_id=game_in AND accepting)
+          +     OR NOT EXISTS(SELECT 1 FROM rv221_scores.control WHERE singleton AND enabled) THEN
+          +    RAISE EXCEPTION 'Score service unavailable' USING ERRCODE='42501';
+          +  END IF;
+          + ELSE PERFORM rv221_scores.check_game_r5_legacy(game_in);
+          + END IF;
+          +END $$;
+          +-- Do not remove any records. Existing constraints might differ with Rev 1,
+          +-- therefore preserve their old allowlist as the legacy validation function.
+          +ALTER TABLE rv221_scores.runs DROP CONSTRAINT IF EXISTS runs_game_check;
+          +ALTER TABLE rv221_scores.runs DROP CONSTRAINT IF EXISTS runs_score_check;
+          +ALTER TABLE rv221_scores.runs ADD CONSTRAINT runs_game_check CHECK(rv221_scores.game_group(game) IS NOT NULL);
+          +ALTER TABLE rv221_scores.runs ADD CONSTRAINT runs_score_check CHECK(rv221_scores.valid_score(game,score));
+          +-- Use the legacy board endpoint for built-ins (all existing behavior remains).
+          +CREATE OR REPLACE FUNCTION public.rv221_highscore_board(game_in text)
+          +RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+          +DECLARE version_key text; scores jsonb;
+          +BEGIN
+          + IF game_in NOT LIKE 'arena-%' THEN RETURN public.rv221_highscore_board_r5_legacy(game_in); END IF;
+          + SELECT version_id INTO version_key FROM rv221_scores.arena_definitions
+          + WHERE board_group=game_in OR version_id=game_in;
+          + PERFORM rv221_scores.check_game(version_key);
+          + SELECT coalesce(jsonb_agg(jsonb_build_object('name',display_name,'score',score,'game',game) ORDER BY score DESC,display_name,actor),'[]'::jsonb) INTO scores FROM (
+          +  SELECT best.*, CASE
+          +   WHEN best.actor LIKE 'g:%' THEN 'Vita-User-'||substr(encode(sha256(convert_to(best.actor,'UTF8')),'hex'),1,12)
+          +   WHEN best.public_name AND m.nickname ~ '^[A-Za-z0-9_]{3,20}$' AND m.nickname !~ '[0-9]{7,}' THEN m.nickname
+          +   ELSE best.alias END AS display_name
+          +  FROM (
+          +   SELECT DISTINCT ON(actor) actor,alias,score,game,public_name FROM rv221_scores.runs r
+          +   WHERE game=version_key AND state='approved' AND
+          +    ((actor LIKE 'g:%' AND EXISTS(SELECT 1 FROM rv220_news.guests g WHERE 'g:'||g.secret_hash=r.actor AND NOT g.disabled)) OR
+          +     (actor LIKE 'm:%' AND EXISTS(SELECT 1 FROM rv218_community.members m WHERE 'm:'||m.member_id::text=r.actor AND NOT m.suspended)))
+          +   ORDER BY actor,score DESC,id
+          +  ) best LEFT JOIN rv218_community.members m ON best.actor='m:'||m.member_id::text
+          +  ORDER BY score DESC,display_name,actor LIMIT 50
+          + ) ranked;
+          + RETURN jsonb_build_object('game',game_in,'rows',scores);
+          +END $$;
+          +REVOKE ALL ON FUNCTION rv221_scores.game_group_r5_legacy(text),rv221_scores.valid_score_r5_legacy(text,integer),rv221_scores.check_game_r5_legacy(text),public.rv221_highscore_board_r5_legacy(text) FROM PUBLIC,anon,authenticated;
+          +REVOKE ALL ON FUNCTION rv221_scores.game_group(text),rv221_scores.valid_score(text,integer),rv221_scores.check_game(text),public.rv221_highscore_board(text) FROM PUBLIC,anon,authenticated;
+          +GRANT EXECUTE ON FUNCTION public.rv221_highscore_board(text) TO anon,authenticated;
+          +
+          +-- Public activity events, not direct messages. No player name, token or account
+          +-- ID is returned. Only approved scores that improve the player's best and
+          +-- enter/improve a top-50 board produce an event. Existing scores aren't replayed.
+          +CREATE TABLE IF NOT EXISTS rv221_scores.arena_events(
+          + id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+          + run_id bigint NOT NULL UNIQUE REFERENCES rv221_scores.runs(id) ON DELETE CASCADE,
+          + board_group text NOT NULL,
+          + event_kind text NOT NULL CHECK(event_kind IN ('record','entry','improved')),
+          + score integer NOT NULL,
+          + rank integer NOT NULL CHECK(rank BETWEEN 1 AND 50),
+          + created_at timestamptz NOT NULL DEFAULT now()
+          +);
+          +ALTER TABLE rv221_scores.arena_events ENABLE ROW LEVEL SECURITY;
+          +REVOKE ALL ON rv221_scores.arena_events FROM PUBLIC,anon,authenticated;
+          +REVOKE ALL ON SEQUENCE rv221_scores.arena_events_id_seq FROM PUBLIC,anon,authenticated;
+          +CREATE INDEX IF NOT EXISTS rv222_arena_event_created ON rv221_scores.arena_events(created_at);
+          +CREATE OR REPLACE FUNCTION rv221_scores.arena_visible(actor_in text)
+          +RETURNS boolean LANGUAGE sql STABLE SET search_path='' AS $$
+          + SELECT (actor_in LIKE 'g:%' AND EXISTS(SELECT 1 FROM rv220_news.guests g WHERE 'g:'||g.secret_hash=actor_in AND NOT g.disabled))
+          + OR (actor_in LIKE 'm:%' AND EXISTS(SELECT 1 FROM rv218_community.members m WHERE 'm:'||m.member_id::text=actor_in AND NOT m.suspended));
+          +$$;
+          +CREATE OR REPLACE FUNCTION rv221_scores.arena_event()
+          +RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+          +DECLARE board text; metric integer; prior integer; leaders integer; top_metric integer; kind text;
+          +BEGIN
+          + IF NEW.state<>'approved' THEN RETURN NEW; END IF;
+          + IF TG_OP='UPDATE' THEN IF OLD.state='approved' THEN RETURN NEW; END IF; END IF;
+          + board:=rv221_scores.game_group(NEW.game);
+          + IF board IS NULL OR NOT rv221_scores.arena_visible(NEW.actor) THEN RETURN NEW; END IF;
+          + PERFORM pg_advisory_xact_lock(hashtextextended(board,222));
+          + metric:=rv221_scores.rank_value(NEW.game,NEW.score);
+          + SELECT max(rv221_scores.rank_value(r.game,r.score)) INTO prior FROM rv221_scores.runs r
+          + WHERE r.actor=NEW.actor AND r.id<>NEW.id AND r.state='approved' AND rv221_scores.game_group(r.game)=board;
+          + IF prior IS NOT NULL AND prior>=metric THEN RETURN NEW; END IF;
+          + SELECT count(*) FILTER(WHERE best>metric), max(best) INTO leaders,top_metric FROM (
+          +  SELECT max(rv221_scores.rank_value(r.game,r.score)) AS best FROM rv221_scores.runs r
+          +  WHERE r.id<>NEW.id AND r.actor<>NEW.actor AND r.state='approved' AND rv221_scores.game_group(r.game)=board
+          +    AND rv221_scores.arena_visible(r.actor) GROUP BY r.actor
+          + ) b;
+          + IF leaders>=50 THEN RETURN NEW; END IF;
+          + -- A tied score is not a new world record.
+          + kind:=CASE WHEN top_metric IS NULL OR metric>top_metric THEN 'record' WHEN prior IS NULL THEN 'entry' ELSE 'improved' END;
+          + INSERT INTO rv221_scores.arena_events(run_id,board_group,event_kind,score,rank)
+          + VALUES(NEW.id,board,kind,NEW.score,leaders+1) ON CONFLICT(run_id) DO NOTHING;
+          + RETURN NEW;
+          +END $$;
+          +DROP TRIGGER IF EXISTS rv222_arena_events ON rv221_scores.runs;
+          +CREATE TRIGGER rv222_arena_events AFTER INSERT OR UPDATE OF state ON rv221_scores.runs
+          +FOR EACH ROW EXECUTE FUNCTION rv221_scores.arena_event();
+          +CREATE OR REPLACE FUNCTION public.rv222_arena_events()
+          +RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+          + SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'group',board_group,'kind',event_kind,'score',score,'rank',rank) ORDER BY id DESC),'[]'::jsonb)
+          + FROM (
+          +  SELECT e.id,e.board_group,e.event_kind,e.score,e.rank FROM rv221_scores.arena_events e
+          +  JOIN rv221_scores.runs r ON r.id=e.run_id
+          +  WHERE e.created_at>now()-interval '7 days' AND r.state='approved' AND rv221_scores.arena_visible(r.actor)
+          +  ORDER BY e.id DESC LIMIT 20
+          + ) recent;
+          +$$;
+          +REVOKE ALL ON FUNCTION rv221_scores.arena_visible(text),rv221_scores.arena_event(),public.rv222_arena_events() FROM PUBLIC,anon,authenticated;
+          +GRANT EXECUTE ON FUNCTION public.rv222_arena_events() TO anon,authenticated;
+          +NOTIFY pgrst,'reload schema';
+          +COMMIT;
+          +-- New game: insert matching version_id, board_group, maximum, score_step only
+          +-- after testing the exact ROM and state machine. Commit matching JSON next.
+          +-- Do not delete definitions with existing runs. Pause submissions using accepting=false.
+          +-- Optional owner maintenance: DELETE FROM rv221_scores.arena_events WHERE created_at<now()-interval '30 days';
+          diff --git a/tests/rv221_highscore_rules_source_test.py b/tests/rv221_highscore_rules_source_test.py
+          --- a/tests/rv221_highscore_rules_source_test.py
+          +++ b/tests/rv221_highscore_rules_source_test.py
+          @@ -21,7 +21,7 @@
+           assert 'highscores::family(v)!=ecHighRequested' in ui
+           assert 'windowStart(ecHighRow,ecHighFirst)' in ui
+           assert 'ecHighPrepareCover(i)' in ui
+          -assert 'CardCount' in ui
+          +assert 'cardCount()' in ui
+           anchor=alpha.index('if(screen==Screen::EclipseCommunity&&!ecCommunityPage&&(pressed&SCE_CTRL_TRIANGLE))')
+           assert 'ecPresenceToggle();' in alpha[anchor:anchor+260]
+           assert 'highscores::timed(ecHighFamily(ecHighRow))' in ui
+          @@ -54,7 +54,7 @@
+           assert 'invalidateScoreForSnapshot();' in player
+           assert 'if(scoreTracker.enabled())return false;' not in player
+           assert 'HS::Assisted' in ui
+          -assert 'CardCovers' in ui
+          +assert 'coverAt(' in ui
+           assert 'lib.root+"/database/"+local' in ui
+           print("PASS: save states restored with ranked-session invalidation, diagnostics and independent local artwork")
+           
+          diff --git a/tests/rv221_network_priority_source_test.py b/tests/rv221_network_priority_source_test.py
+          --- a/tests/rv221_network_priority_source_test.py
+          +++ b/tests/rv221_network_priority_source_test.py
+          @@ -8,6 +8,6 @@
+           assert 'foregroundBusy&&m!=Mode::Game&&m!=Mode::GameDS&&busy_&&running_!=Mode::Leave' in publisher
+           assert 'work!=Mode::Leave&&work!=Mode::Game' in publisher
+           assert presence.index('if(now<ecGlobalNextPoll&&yield==ecGlobalWasYielding)return;')<presence.index('ecLive.snapshot().feedAvailable')
+          -assert 'ecLiveSigning||ecLiveRenewing||ecCommunityLaunch.pending()' in presence
+          +assert 'ecLiveSigning||ecLiveRenewing||ecAutoRestoring||ecPresenceHandoffPending||ecCommunityLaunch.pending()' in presence
+           assert 'if(roomActive&&!ecLiveModeCancelled&&!ecPresenceHandoffPending&&' in account and 'ecLiveRequestAction==CommunityAction::Status&&ecLive.setStatusOnly(ecLive.generation(),true,true)' in account
+           print('PASS: idle startup checks, bounded chat priority, preserved game/withdraw heartbeats and safe parked read cancellation')
+          diff --git a/tests/rv222_arena_test.cpp b/tests/rv222_arena_test.cpp
+          new file mode 100644
+          --- /dev/null
+          +++ b/tests/rv222_arena_test.cpp
+          @@ -0,0 +1,28 @@
+          +#include "highscore_library.hpp"
+          +#include "official_update_transport.hpp"
+          +#include <cassert>
+          +#include <filesystem>
+          +#include <iostream>
+          +#include <unistd.h>
+          +namespace rv::online { const std::vector<std::string>& defaultAllowedHosts(){static const std::vector<std::string> empty;return empty;} }
+          +using namespace rv::highscores;
+          +int main(){
+          + char tmp[]="/tmp/rv-arena-XXXXXX";assert(mkdtemp(tmp));const std::string root=tmp;
+          + const std::string body=R"({"schema":1,"revision":1,"definitions":[{"slot":1,"console":0,"fps":60,"mapper":0,"rom_size":24592,"crc32":123456789,"maximum":9999,"step":1,"state_offset":0,"menu":1,"active":2,"end":3,"score_offset":1,"score_bytes":2,"encoding":"ule","group":"arena-synthetic","title":"Synthetic fixture","mode":["Fresh run","Neustart","Inicio"]}]})";
+          + arena::Pack p;assert(arena::parse(body,p));assert(arena::install(root,body));assert(!arena::install(root,body));arena::load(root);
+          + assert(cardCount()==16);auto v=versionById("arena-synthetic-v1");
+          + assert(v!=Version::None&&familyByGroup("arena-synthetic")==family(v)&&validScore(v,9)&&!validScore(v,10000));
+          + uint8_t h[16]={'N','E','S',26,1,1};assert(identifyNes(h,24592,123456789)==v);assert(identifyNes(h,24592,123456788)==Version::None);
+          + h[6]=4;assert(identifyNes(h,24592,123456789)==Version::None);h[6]=0;
+          + assert(correctTiming(v,60)&&!correctTiming(v,50));assert(library::cacheRevision()==library::CacheRevision+1);
+          + Tracker t;std::array<uint8_t,2048> ram{};t.enable(v);ram[0]=1;t.tick(ram.data(),ram.size(),nullptr,0,true);
+          + ram[0]=2;t.tick(ram.data(),ram.size());for(int i=0;i<70;++i){ram[1]=i;t.tick(ram.data(),ram.size());}
+          + assert(t.resultOnExit().points==0);ram[0]=3;ram[1]=90;t.tick(ram.data(),ram.size());assert(t.result().points==90);
+          + t.enable(v);ram[0]=2;ram[1]=0;for(int i=0;i<80;++i)t.tick(ram.data(),ram.size());ram[0]=3;ram[1]=90;t.tick(ram.data(),ram.size());assert(!t.result().points);
+          + auto j=nlohmann::json::parse(body);j["revision"]=2;j["definitions"][0]["score_offset"]=2048;assert(!arena::install(root,j.dump()));
+          + j=nlohmann::json::parse(body);j["revision"]=2;j["definitions"][0]["maximum"]=100;assert(!arena::install(root,j.dump()));
+          + j=nlohmann::json::parse(body);j["revision"]=2;j["definitions"].push_back(j["definitions"][0]);assert(!arena::parse(j.dump(),p));
+          + rv::online::HttpRequest q;q.url=std::string(rv::online::official_updates::Arena);q.allowedHosts={"raw.githubusercontent.com"};q.caBundlePath="assets/certs/mozilla-ca.crt";q.maxRedirects=0;q.maxBytes=32768;q.timeoutMs=9000;q.fresh=true;
+          + assert(rv::online::official_updates::allowed(q));q.url+="?other=1";assert(!rv::online::official_updates::allowed(q));
+          + std::filesystem::remove_all(root);std::cout<<"PASS: bounded data-only Arena definitions, immutable prior rules, exact ROM, verified start/finish, bounded score and fixed transport\n";
+          +}
+          diff --git a/tests/rv222_pce_transfer_test.cpp b/tests/rv222_pce_transfer_test.cpp
+          --- a/tests/rv222_pce_transfer_test.cpp
+          +++ b/tests/rv222_pce_transfer_test.cpp
+          @@ -46,6 +46,15 @@
+               char tmp[]="/tmp/rv-pce-test-XXXXXX";CHECK(mkdtemp(tmp));const fs::path root=fs::path(tmp)/"library";
+               Library lib(root.string());lib.initialize();
+               for(auto folder:{"roms/pce","roms/pcecd","system/pce"})CHECK(fs::is_directory(root/folder));
+          +    fs::remove_all(root/"roms/pcecd");fs::remove_all(root/"system/pce");
+          +#ifdef RV_WITH_SEGACD
+          +    fs::remove_all(root/"roms/segacd");fs::remove_all(root/"system/segacd");
+          +#endif
+          +    lib.ensureImportFolders();
+          +    for(auto folder:{"roms/pce","roms/pcecd","system/pce"})CHECK(fs::is_directory(root/folder));
+          +#ifdef RV_WITH_SEGACD
+          +    for(auto folder:{"roms/segacd","system/segacd","saves/segacd"})CHECK(fs::is_directory(root/folder));
+          +#endif
+               write(root/"roms/pce/Existing.pce","synthetic original fixture");
+               write(root/"roms/pcecd/Existing.chd","MComprHD"+std::string(80,'x'));
+               lib.scan();CHECK(lib.games.size()==2);
+          diff --git a/tests/rv222_presence_source_test.py b/tests/rv222_presence_source_test.py
+          --- a/tests/rv222_presence_source_test.py
+          +++ b/tests/rv222_presence_source_test.py
+          @@ -8,7 +8,7 @@
+           assert 'choice!=presence::Visibility::Off' in ui
+           assert 'ecGlobalCounting=presence::countEnabled(lib.root)' in ui
+           assert 'ecGlobalPublisher.privateSynced()' in ui
+          -assert '6000000ULL:1200000ULL' in ui
+          +assert '6000000ULL:200000ULL' in ui
+           assert 'ecGlobalPrepareGame(lib.games[detailIndex].console==Console::NDS' in main
+           assert main.index('ecGlobalStop(); // Game lease published')<main.index('code=sceAppMgrLoadExec(helper.c_str()')
+           assert 'ecGlobalReturn(); // Register the installation' in main
+          diff --git a/tests/rv222_retro_arena_sql_test.sql b/tests/rv222_retro_arena_sql_test.sql
+          new file mode 100644
+          --- /dev/null
+          +++ b/tests/rv222_retro_arena_sql_test.sql
+          @@ -0,0 +1,52 @@
+          +\set ON_ERROR_STOP on
+          +RESET ROLE;
+          +\ir ../supabase/rv222_retro_arena.sql
+          +\ir ../supabase/rv222_retro_arena.sql
+          +BEGIN;
+          +UPDATE rv221_scores.control SET enabled=true;
+          +UPDATE rv220_news.guests SET disabled=false;
+          +UPDATE rv221_scores.runs SET created_at=now()-interval '31 seconds';
+          +SELECT set_config('request.jwt.claim.sub','',true);
+          +DO $$ BEGIN
+          + ASSERT rv221_scores.game_group('nes-drmario-ju-r1-med-l0-v1')='dr-mario';
+          + ASSERT NOT rv221_scores.valid_score('nes-drmario-ju-r1-med-l0-v1',1001);
+          + ASSERT NOT has_table_privilege('anon','rv221_scores.arena_definitions','INSERT');
+          + ASSERT NOT has_table_privilege('anon','rv221_scores.arena_events','INSERT');
+          + ASSERT (SELECT count(*) FROM rv221_scores.arena_events)=0;
+          +END $$;
+          +INSERT INTO rv221_scores.arena_definitions(version_id,board_group,maximum,score_step)
+          +VALUES('arena-fixture-v1','arena-fixture',1000,10);
+          +SET ROLE anon;
+          +DO $$ BEGIN
+          + ASSERT public.rv221_highscore_submit('arena-fixture-v1',100,120,repeat('a',64))->'accepted'='true'::jsonb;
+          + ASSERT jsonb_array_length(public.rv222_arena_events())=0;
+          + BEGIN PERFORM public.rv221_highscore_submit('arena-fixture-v1',111,120,repeat('a',64));RAISE EXCEPTION 'invalid score accepted';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+          +END $$;
+          +RESET ROLE;
+          +UPDATE rv221_scores.runs SET state='approved' WHERE game='arena-fixture-v1';
+          +SET ROLE anon;
+          +DO $$ BEGIN
+          + ASSERT public.rv221_highscore_board('arena-fixture')#>>'{rows,0,score}'='100';
+          + ASSERT public.rv222_arena_events()#>>'{0,kind}'='record';
+          + ASSERT public.rv222_arena_events()#>>'{0,group}'='arena-fixture';
+          + ASSERT NOT ((public.rv222_arena_events()->0) ? 'actor');
+          +END $$;
+          +RESET ROLE;
+          +UPDATE rv221_scores.runs SET created_at=now()-interval '31 seconds';
+          +SET ROLE anon;
+          +DO $$ BEGIN ASSERT public.rv221_highscore_submit('arena-fixture-v1',90,125,repeat('a',64))->'accepted'='true'::jsonb; END $$;
+          +RESET ROLE;
+          +UPDATE rv221_scores.runs SET state='approved' WHERE game='arena-fixture-v1';
+          +DO $$ BEGIN ASSERT (SELECT count(*) FROM rv221_scores.arena_events)=1;END $$;
+          +UPDATE rv221_scores.runs SET created_at=now()-interval '31 seconds';
+          +SET ROLE anon;
+          +DO $$ BEGIN ASSERT public.rv221_highscore_submit('arena-fixture-v1',200,130,repeat('a',64))->'accepted'='true'::jsonb; END $$;
+          +RESET ROLE;
+          +UPDATE rv221_scores.runs SET state='approved' WHERE game='arena-fixture-v1';
+          +DO $$ BEGIN ASSERT (SELECT count(*) FROM rv221_scores.arena_events)=2;END $$;
+          +UPDATE rv221_scores.runs SET state='rejected' WHERE game='arena-fixture-v1' AND score=200;
+          +SET ROLE anon;
+          +DO $$ BEGIN ASSERT jsonb_array_length(public.rv222_arena_events())=1;END $$;
+          +RESET ROLE;
+          +ROLLBACK;
+          +\echo PASS: new game without VPK, existing Rev 1 rules, approved-only activity, invalid units and duplicates rejected, moderation and private fields
+          RV222_R5_PATCH
+          echo "f3aa6ca3618ed1c480f7b400475c28aac8e408238b65034d37b4750ef30726f4  $RUNNER_TEMP/rv222-r5-retro-arena.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-r5-retro-arena.patch"
+          git apply "$RUNNER_TEMP/rv222-r5-retro-arena.patch"
+      - name: Apply R6 CD audio preference persistence and recommended label
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/rv222-r6-cd-audio-preference.patch" <<'RV222_R6_PATCH'
+          --- a/include/pce_cd_audio.hpp
+          +++ b/include/pce_cd_audio.hpp
+          @@ -35,23 +35,48 @@
+               bytes[bytes.size()-2]=mode==AudioMode::Standard?'0':'1';bytes.back()='\n';
+               return bytes;
+           }
+          -inline AudioMode decode(const char* bytes,size_t size){
+          -    if(!bytes||size!=preferenceBytes||std::memcmp(bytes,preferencePrefix,sizeof(preferencePrefix)-1)||bytes[size-1]!='\n')
+          -        return AudioMode::Compatibility;
+          -    return bytes[size-2]=='0'?AudioMode::Standard:AudioMode::Compatibility;
+          +inline constexpr AudioMode defaultMode=AudioMode::Compatibility;
+          +inline bool decodeRecord(const char* bytes,size_t size,AudioMode& mode){
+          +    if(!bytes||size!=preferenceBytes||std::memcmp(bytes,preferencePrefix,sizeof(preferencePrefix)-1)||
+          +       bytes[size-1]!='\n'||(bytes[size-2]!='0'&&bytes[size-2]!='1'))return false;
+          +    mode=bytes[size-2]=='0'?AudioMode::Standard:AudioMode::Compatibility;
+          +    return true;
+           }
+          -inline AudioMode loadPreference(const std::string& base){
+          -    const auto path=preferencePath(base);if(path.empty())return AudioMode::Compatibility;
+          -    FILE* f=std::fopen(path.c_str(),"rb");if(!f)return AudioMode::Compatibility;
+          +inline bool readRecord(const std::string& path,AudioMode& mode){
+          +    FILE* f=std::fopen(path.c_str(),"rb");if(!f)return false;
+               std::array<char,preferenceBytes+1> bytes{};
+               auto n=std::fread(bytes.data(),1,bytes.size(),f);
+               bool okay=!std::ferror(f)&&std::feof(f);bool closed=std::fclose(f)==0;
+          -    return okay&&closed?decode(bytes.data(),n):AudioMode::Compatibility;
+          +    return okay&&closed&&decodeRecord(bytes.data(),n,mode);
+           }
+          -// Separate atomic preference file; never overwrite a SRAM/state/display file.
+          +inline AudioMode loadPreference(const std::string& base){
+          +    const auto path=preferencePath(base);if(path.empty())return defaultMode;
+          +    AudioMode mode=defaultMode;
+          +    if(readRecord(path,mode)||readRecord(path+".previous",mode))return mode;
+          +    return defaultMode;
+          +}
+          +enum class PreferenceKind { Missing, File, Unsafe };
+          +// Vita storage may refuse rename-over-existing. Stage and verify the tiny
+          +// record, move the previous value aside, publish to an absent name. Keep a
+          +// recoverable previous value if interrupted. Never touch SRAM or save states.
+           template<class IO> bool savePreference(const std::string& base,AudioMode m,IO& io){
+               auto path=preferencePath(base);if(path.empty())return false;
+          -    const auto temp=path+".tmp";const auto bytes=encode(m);
+          +    const auto temp=path+".tmp",previous=path+".previous";const auto bytes=encode(m);
+          +    auto current=io.kind(path.c_str()),backup=io.kind(previous.c_str());
+          +    const auto staged=io.kind(temp.c_str());
+          +    if(current==PreferenceKind::Unsafe||backup==PreferenceKind::Unsafe||staged==PreferenceKind::Unsafe)return false;
+          +    AudioMode old=defaultMode;
+          +    if(backup==PreferenceKind::File){
+          +        // Recovery: a valid live value wins. Otherwise retain/restore the
+          +        // previous record before attempting another publication.
+          +        if(current==PreferenceKind::File&&readRecord(path,old)){
+          +            if(!io.remove(previous.c_str()))return false;
+          +        }else if(readRecord(previous,old)){
+          +            if(current==PreferenceKind::File&&!io.remove(path.c_str()))return false;
+          +            if(!io.replace(previous.c_str(),path.c_str()))return false;
+          +            current=PreferenceKind::File;
+          +        }else if(!io.remove(previous.c_str()))return false;
+          +    }
+               const int fd=io.open(temp.c_str());if(fd<0)return false;
+               size_t off=0;
+               while(off<bytes.size()){
+          @@ -59,9 +84,27 @@
+                   if(n<=0||size_t(n)>bytes.size()-off)break;
+                   off+=size_t(n);
+               }
+          -    const bool sync=off==bytes.size()&&io.sync(fd);
+          +    const bool synced=off==bytes.size()&&io.sync(fd);
+               const bool closed=io.close(fd);
+          -    if(!sync||!closed||!io.replace(temp.c_str(),path.c_str())){io.remove(temp.c_str());return false;}
+          +    AudioMode check=defaultMode;
+          +    if(off!=bytes.size()||!closed||(!synced&&!io.syncDevice())||
+          +       !readRecord(temp,check)||check!=m){io.remove(temp.c_str());return false;}
+          +    const bool hadPrevious=current==PreferenceKind::File;
+          +    if(hadPrevious&&!io.replace(path.c_str(),previous.c_str())){io.remove(temp.c_str());return false;}
+          +    if(!io.replace(temp.c_str(),path.c_str())){
+          +        if(hadPrevious&&io.kind(path.c_str())==PreferenceKind::Missing)
+          +            (void)io.replace(previous.c_str(),path.c_str());
+          +        io.remove(temp.c_str());return false;
+          +    }
+          +    if(!readRecord(path,check)||check!=m){
+          +        if(hadPrevious&&io.kind(path.c_str())==PreferenceKind::File&&io.remove(path.c_str()))
+          +            (void)io.replace(previous.c_str(),path.c_str());
+          +        return false;
+          +    }
+          +    // A verified publication is successful even if backup cleanup must wait.
+          +    // Best-effort directory metadata flush after the rename.
+          +    (void)io.syncDevice();
+          +    if(hadPrevious)(void)io.remove(previous.c_str());
+               return true;
+           }
+           struct CueInfo { unsigned audioTracks=0,dataTracks=0; };
+          --- a/lang/de.json
+          +++ b/lang/de.json
+          @@ -420,7 +420,7 @@
+             "pce": "PC Engine",
+             "pcecd": "PC Engine CD",
+             "player_pce_audio_mode": "CD-Audiopuffer",
+          -  "player_pce_audio_compatibility": "Kompatibilität (128 ms)",
+          +  "player_pce_audio_compatibility": "Kompatibilität (128 ms) (empfohlen)",
+             "player_pce_audio_standard": "Standard (64 ms)",
+             "player_pce_audio_controls": "CD-Audio: Links/Rechts/X ändert und speichert den Modus",
+             "player_pce_audio_save_failed": "Audioeinstellung nur für diese Sitzung geändert; Speichern fehlgeschlagen.",
+          --- a/lang/en.json
+          +++ b/lang/en.json
+          @@ -420,7 +420,7 @@
+             "pce": "PC Engine",
+             "pcecd": "PC Engine CD",
+             "player_pce_audio_mode": "CD audio buffer",
+          -  "player_pce_audio_compatibility": "Compatibility (128 ms)",
+          +  "player_pce_audio_compatibility": "Compatibility (128 ms) (recommended)",
+             "player_pce_audio_standard": "Standard (64 ms)",
+             "player_pce_audio_controls": "CD audio: Left/Right/X to switch and save for this game",
+             "player_pce_audio_save_failed": "Audio setting changed for this session; could not save.",
+          --- a/lang/es.json
+          +++ b/lang/es.json
+          @@ -420,7 +420,7 @@
+             "pce": "PC Engine",
+             "pcecd": "PC Engine CD",
+             "player_pce_audio_mode": "Búfer de audio CD",
+          -  "player_pce_audio_compatibility": "Compatibilidad (128 ms)",
+          +  "player_pce_audio_compatibility": "Compatibilidad (128 ms) (recomendado)",
+             "player_pce_audio_standard": "Estándar (64 ms)",
+             "player_pce_audio_controls": "Audio CD: Izq./Der./X cambia y guarda el modo para este juego",
+             "player_pce_audio_save_failed": "Ajuste de audio cambiado para esta sesión; no se pudo guardar.",
+          --- a/src/model.cpp
+          +++ b/src/model.cpp
+          @@ -716,7 +716,7 @@
+           
+           void Library::ensureImportFolders(){
+           #ifdef RV_WITH_PCE
+          -    for(const char* folder:{"roms/pce","roms/pcecd","system/pce"})makeDirectories(join(root,folder),warning);
+          +    for(const char* folder:{"roms/pce","roms/pcecd","system/pce","saves/pce","saves/pcecd"})makeDirectories(join(root,folder),warning);
+           #endif
+           #ifdef RV_WITH_SEGACD
+               for(const char* folder:{"roms/segacd","system/segacd","saves/segacd"})makeDirectories(join(root,folder),warning);
+          --- a/src/player.cpp
+          +++ b/src/player.cpp
+          @@ -278,6 +278,23 @@
+               bool replace(const char* from, const char* to) { return sceIoRename(from, to) >= 0; }
+               void remove(const char* path) { sceIoRemove(path); }
+           };
+          +// CD audio sidecars use the Vita-safe absent-target transaction. The old
+          +// display and save-state writers remain unchanged.
+          +struct CdPreferenceIO : DisplayPreferenceIO {
+          +    std::string device;
+          +    explicit CdPreferenceIO(const std::string& base) {
+          +        const auto colon=base.find(':');
+          +        if(colon!=std::string::npos)device=base.substr(0,colon+1);
+          +    }
+          +    pce_cd::PreferenceKind kind(const char* path) {
+          +        SceIoStat st{};
+          +        const int result=sceIoGetstat(path,&st);
+          +        if(result<0)return uint32_t(result)==0x80010002u?pce_cd::PreferenceKind::Missing:pce_cd::PreferenceKind::Unsafe;
+          +        return SCE_S_ISREG(st.st_mode)?pce_cd::PreferenceKind::File:pce_cd::PreferenceKind::Unsafe;
+          +    }
+          +    bool remove(const char* path) { return sceIoRemove(path)>=0; }
+          +    bool syncDevice() { return !device.empty()&&sceIoSync(device.c_str(),0)>=0; }
+          +};
+           void coreLog(enum retro_log_level level, const char* format, ...) {
+               if (!format) return;
+           #ifdef RV_PS1_FIX5_DIAG
+          @@ -383,7 +400,7 @@
+               DisplayMode displayMode = DisplayMode::Original;
+               bool displayPreferenceUnsaved = false;
+               std::string segaCdSaveDir;
+          -    pce_cd::AudioMode cdAudioMode=pce_cd::AudioMode::Compatibility;
+          +    pce_cd::AudioMode cdAudioMode=pce_cd::defaultMode;
+               pce_cd::CueInfo cdCueInfo{};
+               bool cdAudioPreferenceUnsaved=false;
+               unsigned cdAudioModeChanges=0;
+          @@ -935,13 +952,16 @@
+                       status = message; toastUntil = clockUs() + 3000000;
+                   } else if (status == message) status.clear();
+               }
+          +    void persistCdAudio() {
+          +        CdPreferenceIO io(saveBase);
+          +        cdAudioPreferenceUnsaved=!mkdirs(savesDir)||!pce_cd::savePreference(saveBase,cdAudioMode,io);
+          +    }
+               void changeCdAudio() {
+                   if(!isBufferedCd(game.console))return;
+                   cdAudioMode=cdAudioMode==pce_cd::AudioMode::Compatibility?pce_cd::AudioMode::Standard:pce_cd::AudioMode::Compatibility;
+                   ++cdAudioModeChanges;
+                   audio.setPrefill(unsigned(pce_cd::prefillFrames(cdAudioMode)));
+          -        DisplayPreferenceIO io;
+          -        cdAudioPreferenceUnsaved=!pce_cd::savePreference(saveBase,cdAudioMode,io);
+          +        persistCdAudio();
+                   status=menu.tr(cdAudioPreferenceUnsaved?"player_pce_audio_save_failed":pce_cd::modeKey(cdAudioMode));
+                   toastUntil=clockUs()+3000000;
+               }
+          @@ -1437,6 +1457,7 @@
+                       }
+                   }
+                   allowAudio = false; audio.pause();
+          +        if (cdAudioPreferenceUnsaved) persistCdAudio();
+                   if (!saveSRAM()) warning = "player_save_failed";
+                   savedOnExit = true;
+                   if (audio.unavailable() && warning.empty()) warning = "player_audio_failed";
+          @@ -1458,6 +1479,7 @@
+                           extension==".cue"?std::to_string(cdCueInfo.audioTracks).c_str():"not inspected",
+                           (unsigned long long)measuredFrames,(unsigned long long)lateFrames,(unsigned long long)(maxFrameUs/1000),
+                           (unsigned long long)(perfCount?perfCore/perfCount:0),(unsigned long long)(perfCount?perfRender/perfCount:0),(unsigned long long)(perfCount?perfOnline/perfCount:0));
+          +            std::fprintf(f,"preference_save_pending=%u\n",unsigned(cdAudioPreferenceUnsaved));
+                       std::fclose(f);
+                   }
+                   result.elapsedSeconds = activeUs / 1000000;
+          --- a/tests/rv222_pce_cd_audio_test.cpp
+          +++ b/tests/rv222_pce_cd_audio_test.cpp
+          @@ -11,13 +11,27 @@
+           using namespace rv::pce_cd;
+           using namespace rv::player_detail;
+           struct IO {
+          -    bool failRename=false;
+          +    bool failRename=false,failPublish=false,failRollback=false,failSync=false,failDeviceSync=false;
+               int open(const char* p){return ::open(p,O_WRONLY|O_CREAT|O_TRUNC,0600);}
+               std::ptrdiff_t write(int fd,const char* data,size_t n){return ::write(fd,data,n);}
+          -    bool sync(int fd){return fsync(fd)==0;}
+          +    bool sync(int fd){return !failSync&&fsync(fd)==0;}
+               bool close(int fd){return ::close(fd)==0;}
+          -    bool replace(const char* a,const char* b){return !failRename&&::rename(a,b)==0;}
+          -    void remove(const char* p){::unlink(p);}
+          +    bool syncDevice(){return !failDeviceSync;}
+          +    PreferenceKind kind(const char* p){
+          +        struct stat st{};
+          +        if(lstat(p,&st)!=0)return errno==ENOENT?PreferenceKind::Missing:PreferenceKind::Unsafe;
+          +        return S_ISREG(st.st_mode)?PreferenceKind::File:PreferenceKind::Unsafe;
+          +    }
+          +    bool replace(const char* a,const char* b){
+          +        // Model the Vita filesystem behavior: an existing destination cannot
+          +        // be overwritten by rename. Allow failure injection at publication.
+          +        const std::string from=a;
+          +        if(failRename||kind(b)!=PreferenceKind::Missing||
+          +           (failPublish&&from.size()>4&&from.substr(from.size()-4)==".tmp")||
+          +           (failRollback&&from.size()>9&&from.substr(from.size()-9)==".previous"))return false;
+          +        return ::rename(a,b)==0;
+          +    }
+          +    bool remove(const char* p){return ::unlink(p)==0;}
+           };
+           static void write(const fs::path& path,const std::string& data){
+               std::ofstream out(path,std::ios::binary);out.write(data.data(),data.size());assert(out.good());
+          @@ -30,18 +44,41 @@
+               assert(std::string(coreOption("pce_fast_cdbios"))=="System Card 3" && !coreOption("pcsx_rearmed_drc"));
+               char tmp[]="/tmp/rv-pce-audio-XXXXXX";assert(mkdtemp(tmp));const fs::path dir=tmp;
+               const auto base=(dir/"Demo.cue").string(),other=(dir/"Other.cue").string();
+          +    static_assert(defaultMode==AudioMode::Compatibility);
+               assert(loadPreference(base)==AudioMode::Compatibility);
+               assert(preferencePath("../").empty()&&preferencePath("").empty());
+               IO io;
+          +    const auto path=preferencePath(base);
+          +    write(base+".srm","untouched SRAM");write(base+".state","untouched state");
+               assert(savePreference(base,AudioMode::Standard,io)&&loadPreference(base)==AudioMode::Standard);
+               assert(loadPreference(other)==AudioMode::Compatibility);
+               io.failRename=true;
+               assert(!savePreference(base,AudioMode::Compatibility,io)&&loadPreference(base)==AudioMode::Standard);
+          -    assert(!fs::exists(preferencePath(base)+".tmp"));
+          -    io.failRename=false;assert(savePreference(base,AudioMode::Compatibility,io));
+          +    assert(!fs::exists(path+".tmp"));
+          +    io.failRename=false;io.failPublish=true;
+          +    assert(!savePreference(base,AudioMode::Compatibility,io)&&loadPreference(base)==AudioMode::Standard);
+          +    assert(!fs::exists(path+".previous"));
+          +    // Interrupted publication and rollback: recover the last good record.
+          +    io.failRollback=true;
+          +    assert(!savePreference(base,AudioMode::Compatibility,io));
+          +    assert(!fs::exists(path)&&fs::exists(path+".previous")&&loadPreference(base)==AudioMode::Standard);
+          +    io.failRollback=false;io.failPublish=false;
+          +    assert(savePreference(base,AudioMode::Compatibility,io)&&loadPreference(base)==AudioMode::Compatibility);
+          +    // Fd sync unsupported: fall back to device sync after close.
+          +    io.failSync=true;
+          +    assert(savePreference(base,AudioMode::Standard,io)&&loadPreference(base)==AudioMode::Standard);
+          +    io.failDeviceSync=true;
+          +    assert(!savePreference(base,AudioMode::Compatibility,io)&&loadPreference(base)==AudioMode::Standard);
+          +    io.failSync=false;io.failDeviceSync=false;
+          +    assert(savePreference(base,AudioMode::Compatibility,io)&&loadPreference(base)==AudioMode::Compatibility);
+          +    write(path,"RVPCEAUDIO1\n0\nextra");
+               assert(loadPreference(base)==AudioMode::Compatibility);
+          -    write(preferencePath(base),"RVPCEAUDIO1\n0\nextra");
+          +    write(path+".previous","RVPCEAUDIO1\n0\n");
+          +    assert(loadPreference(base)==AudioMode::Standard);
+          +    assert(savePreference(base,AudioMode::Compatibility,io)&&loadPreference(base)==AudioMode::Compatibility);
+          +    assert(savePreference(other,AudioMode::Standard,io)&&loadPreference(other)==AudioMode::Standard);
+               assert(loadPreference(base)==AudioMode::Compatibility);
+          +    assert(fs::file_size(base+".srm")==14&&fs::file_size(base+".state")==15);
+               assert(quickMenuRows(false)==7&&quickMenuRows(true)==8&&quickMenuRows(false,true)==8);
+               assert(quickMenuRowAt(6,false,true)==QuickMenuRow::CdAudio&&quickMenuRowAt(7,false,true)==QuickMenuRow::Return);
+               assert(quickMenuRowAt(6,true)==QuickMenuRow::DiscControl&&quickMenuRowAt(6)==QuickMenuRow::Return);
+          RV222_R6_PATCH
+          echo "9efe15572b7d48d2ce90777e5343c820bf867030b4c33ee5b30ebdc5377b9815  $RUNNER_TEMP/rv222-r6-cd-audio-preference.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-r6-cd-audio-preference.patch"
+          git apply "$RUNNER_TEMP/rv222-r6-cd-audio-preference.patch"
+      - name: Install host QA and native compiler dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config git curl bzip2 unzip gnupg ca-certificates python3-pil python3-msgpack python3-requests python3-numpy libpng-dev libjpeg-dev zlib1g-dev postgresql openssl
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/rv-llvm.gpg > /dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/rv-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/rv-llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          sudo ln -sf /usr/bin/clang-format-21 /usr/local/bin/clang-format
+          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
+      - name: Verify host cache, rewards, account recovery and sparse packaging
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tests/rv221_incremental_estimate_test.py
+          python3 tests/rv221_sparse_package_test.py
+          for test in rv221_account_recovery rv221_texture_recency; do
+            g++ -std=c++17 -O0 -Iinclude tests/${test}_test.cpp -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/rv221_rewards_test.cpp -pthread -o "$RUNNER_TEMP/rv221-rewards"
+          "$RUNNER_TEMP/rv221-rewards"
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/community_rv219_session_test.cpp -pthread -o "$RUNNER_TEMP/rv221-session-login"
+          "$RUNNER_TEMP/rv221-session-login"
+          for test in community_game_handoff community_presence; do
+            g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 tests/${test}_test.cpp -pthread -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          for test in community_session_runtime community_world_only_safety; do
+            g++ -std=c++17 -O0 -Iinclude tests/${test}_test.cpp -pthread -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          python3 tests/rv220_source_test.py
+          python3 tests/rv221_comment_layout_source_test.py
+          python3 tests/rv221_highscore_rules_source_test.py
+          python3 tests/rv221_final_polish_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv221_library_highscore_badge_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv221-library-highscore-badge"
+          "$RUNNER_TEMP/rv221-library-highscore-badge"
+          python3 tests/rv221_library_badge_visual_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv222_arena_test.cpp -o "$RUNNER_TEMP/rv222-arena"
+          "$RUNNER_TEMP/rv222-arena"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 '-DRV_R6_PUBLISHABLE_KEY="test_only"' tests/global_presence_test.cpp -pthread -o "$RUNNER_TEMP/rv221-presence"
+          "$RUNNER_TEMP/rv221-presence"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 '-DRV_R6_PUBLISHABLE_KEY="test_only"' tests/rv221_presence_runtime_test.cpp -pthread -o "$RUNNER_TEMP/rv221-presence-runtime"
+          "$RUNNER_TEMP/rv221-presence-runtime"
+          python3 tests/rv221_startup_no_login_wait_test.py
+          python3 tests/rv221_chat_launch_source_test.py
+          python3 tests/rv221_network_priority_source_test.py
+          python3 tests/rv222_presence_source_test.py
+          python3 tests/rv221_guest_account_switch_source_test.py
+          python3 tests/rv221_news_summary_priority_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_sidebar_highscores_test.cpp -o "$RUNNER_TEMP/rv221-sidebar"
+          "$RUNNER_TEMP/rv221-sidebar"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_highscore_all_variants_test.cpp -o "$RUNNER_TEMP/rv221-all-variants"
+          "$RUNNER_TEMP/rv221-all-variants"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_prg1_cover_test.cpp -o "$RUNNER_TEMP/rv221-prg1-cover"
+          "$RUNNER_TEMP/rv221-prg1-cover"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/community_launch_queue_test.cpp -o "$RUNNER_TEMP/rv221-launch-queue"
+          "$RUNNER_TEMP/rv221-launch-queue"
+          python3 tests/community_fixture_select_routing_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/highscore_tracker_test.cpp -o "$RUNNER_TEMP/rv221-highscore-tracker"
+          "$RUNNER_TEMP/rv221-highscore-tracker"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/highscore_helper_handoff_test.cpp -o "$RUNNER_TEMP/rv221-highscore-helper"
+          "$RUNNER_TEMP/rv221-highscore-helper"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_REWARD_COLLECTION=1 tests/highscore_transport_test.cpp -o "$RUNNER_TEMP/rv221-highscore-transport"
+          "$RUNNER_TEMP/rv221-highscore-transport"
+          g++ -std=c++17 -Wall -Wextra -Werror tests/highscore_pending_probe_test.cpp -o "$RUNNER_TEMP/rv221-highscore-probes"
+          "$RUNNER_TEMP/rv221-highscore-probes"
+          g++ -std=c++17 -O0 -Iinclude tests/news_comment_list_test.cpp -o "$RUNNER_TEMP/rv221-comment-list"
+          "$RUNNER_TEMP/rv221-comment-list"
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/news_interactions_test.cpp -o "$RUNNER_TEMP/rv221-news-comments"
+          "$RUNNER_TEMP/rv221-news-comments"
+          python3 tests/rv221_readable_posts_source_test.py
+          cmake -S . -B "$RUNNER_TEMP/rv221-host" -DRV_HOST_TESTS=ON -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_REWARD_COLLECTION=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rv221-host" --target news_art_cache_test --parallel 2
+          "$RUNNER_TEMP/rv221-host/news_art_cache_test"
+      - name: Verify PC Engine / CD import, Wi-Fi and PS1 regression
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+          html=Path('src/transfer.cpp').read_text().split('R"HTML(',1)[1].split(')HTML"',1)[0]
+          Path('/tmp/rv222-wifi.js').write_text(re.search(r'<script>(.*?)</script>',html,re.S).group(1))
+          PYCODE
+          node --check /tmp/rv222-wifi.js
+          cmake -S . -B "$RUNNER_TEMP/rv222-pce-host" -DRV_HOST_TESTS=ON -DRV_WITH_PS1=ON -DRV_WITH_PCE=ON -DRV_WITH_SEGACD=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target rv222_pce_transfer_test ps1_media_test transfer_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/rv222-pce-host" --output-on-failure -R '^(rv222_pce_transfer_test|ps1_media_test|transfer_test)$'
+      - name: Verify PC Engine CD buffers, preferences and native audio regressions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O1 -Wall -Wextra -Wno-ignored-attributes -Werror -Iinclude tests/rv222_pce_cd_audio_test.cpp -o "$RUNNER_TEMP/rv222-pce-cd-audio"
+          "$RUNNER_TEMP/rv222-pce-cd-audio"
+          bash tools/test_native_audio.sh
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target player_helpers_test player_display_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/rv222-pce-host" --output-on-failure -R '^(player_helpers_test|player_display_test)$'
+      - name: Verify Sega CD isolated options, metadata, saves and audio
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O1 -Wall -Wextra -Wno-ignored-attributes -Werror -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD -Iinclude tests/rv222_segacd_test.cpp -o "$RUNNER_TEMP/rv222-segacd-check"
+          "$RUNNER_TEMP/rv222-segacd-check"
+          bash -n tools/build_sega_vita.sh
+      - name: Validate reward SQL on disposable local PostgreSQL only
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          PG="$(pg_config --bindir)"
+          qa="$(mktemp -d)"
+          mkdir -m 700 "$qa/socket"
+          "$PG/initdb" -D "$qa/data" -A trust --no-locale >/dev/null
+          "$PG/pg_ctl" -D "$qa/data" -l "$qa/log" -o "-h '' -k $qa/socket" -w start
+          trap '"$PG/pg_ctl" -D "$qa/data" -m fast -w stop >/dev/null || true' EXIT
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_rewards_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_highscores_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_drmario_rev1_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv222_retro_arena_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_global_presence_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv222_presence_sql_test.sql
+          "$PG/createdb" -h "$qa/socket" rv221_news_qa
+          "$PG/psql" -X -h "$qa/socket" -d rv221_news_qa -v ON_ERROR_STOP=1 -f tests/rv221_news_comment_timestamps_sql_test.sql
+      - name: Fetch pinned PCSX ReARMed source
+        run: |
+          set -euo pipefail
+          core="$RUNNER_TEMP/pcsx_rearmed"
+          commit=e18c57469424764a191275868fa292da5899cb42
+          git init "$core"
+          git -C "$core" remote add origin https://github.com/libretro/pcsx_rearmed.git
+          git -C "$core" fetch --no-tags --depth=1 origin "$commit"
+          git -C "$core" checkout --detach FETCH_HEAD
+          git -C "$core" submodule update --init --recursive
+          echo "PCSX_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCSX_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Fetch pinned Beetle PCE FAST source
+        run: |
+          set -euo pipefail
+          core="$RUNNER_TEMP/beetle_pce_fast"
+          git clone --no-checkout https://github.com/libretro/beetle-pce-fast-libretro.git "$core"
+          commit=$(git -C "$core" rev-parse --verify '95fbd9c51bf0^{commit}')
+          [[ "$commit" =~ ^95fbd9c51bf0[0-9a-f]{28}$ ]]
+          git -C "$core" checkout --detach "$commit"
+          test -f "$core/COPYING"
+          test -f "$core/Makefile"
+          echo "PCE_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCE_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Install VitaSDK and native libraries
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          export VITASDK="$RUNNER_TEMP/vitasdk"
+          export PATH="$VITASDK/bin:$PATH"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen
+      - name: Configure and link PC Engine / Sega CD helpers FIRST
+        working-directory: RetroVaultVita
+        env:
+          RV_KEY: ${{ inputs.publishable_key || vars.RV_R6_PUBLISHABLE_KEY || secrets.RV_R6_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$RV_KEY" =~ ^sb_publishable_[A-Za-z0-9_-]+$ ]] || { echo 'Missing valid publishable key. Use input or the repository variable RV_R6_PUBLISHABLE_KEY.'; exit 1; }
+          echo "::add-mask::$RV_KEY"
+          cmake -S . -B build-ps1 -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON \
+            -DRV_CLOSED_COMMUNITY_TEST=ON -DRV_CLOSED_DURABLE_FIXTURE_TEST=OFF \
+            -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_PUBLIC_COMPATIBILITY_CANDIDATE=ON \
+            -DRV_REWARD_COLLECTION=ON -DRV_R6_PUBLISHABLE_KEY="$RV_KEY" \
+            -DRV_DS_HELPER="" \
+            -DRV_WITH_PS1=ON -DRV_PCSX_REARMED_SOURCE="$PCSX_SOURCE" \
+            -DRV_PCSX_REARMED_COMMIT="$PCSX_COMMIT" \
+            -DRV_WITH_PCE=ON -DRV_WITH_SEGACD=ON -DRV_PCE_SOURCE="$PCE_SOURCE" -DRV_PCE_COMMIT="$PCE_COMMIT"
+          cmake --build build-ps1 --target player_pce.self-self --parallel 2
+          test -s build-ps1/player_pce.self
+          cmake --build build-ps1 --target player_segacd.self-self --parallel 2
+          test -s build-ps1/player_segacd.self
+          echo 'PASS: Both new native helpers linked and generated SELF files before the DS and remaining VPK build.'
+      - name: Rebuild DS helper
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2025-09-28 --profile minimal --component rust-src
+          cargo +nightly-2025-09-28 install cargo-vita --version 0.2.2 --locked
+          DS_JOBS=4 DS_BUILD_TIMEOUT=1800 bash tools/build_dsvita_helper.sh
+          test -s build-ds/player_nds.self
+      - name: Build private RetroVault 2.22 VPK
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-ps1 -DRV_DS_HELPER="$PWD/build-ds/player_nds.self"
+          cmake --build build-ps1 --parallel 2
+          mkdir -p ../output
+          python3 tools/verify_release.py build-ps1/RetroVault.vpk --require-ds --require-pce --require-segacd > ../output/package-verification.json
+          cp build-ps1/RetroVault.vpk ../output/RetroVault-2.22-pce-segacd-presence-test.vpk
+          printf '%s\n' "$PCE_COMMIT" > ../output/PCE_COMMIT.txt
+          git -C "$PCE_SOURCE" archive --format=tar.gz --prefix=beetle-pce-fast/ "$PCE_COMMIT" > ../output/Beetle-PCE-Fast-source.tar.gz
+          cp "$RUNNER_TEMP/rv222-pce.patch" ../output/RetroVault-2.22-pce-integration.patch
+          cp "$RUNNER_TEMP/rv222-pce-cd-audio.patch" ../output/RetroVault-2.22-pce-cd-audio.patch
+          cp "$RUNNER_TEMP/rv222-segacd.patch" ../output/RetroVault-2.22-segacd-integration.patch
+          cp "$RUNNER_TEMP/rv222-pce-native-link-fix.patch" ../output/RetroVault-2.22-pce-native-link-fix.patch
+          cp "$RUNNER_TEMP/rv222-presence.patch" ../output/RetroVault-2.22-presence.patch
+          cp "$RUNNER_TEMP/rv222-r5-retro-arena.patch" ../output/RetroVault-2.22-R5-Retro-Arena.patch
+          cp "$RUNNER_TEMP/rv222-r6-cd-audio-preference.patch" ../output/RetroVault-2.22-R6-CD-Audio-Preference.patch
+          cp supabase/rv222_retro_arena.sql ../output/
+          cp supabase/rv221_drmario_rev1.sql supabase/rv221_account_rewards.sql supabase/rv221_highscores.sql supabase/rv221_global_presence.sql supabase/rv222_presence.sql supabase/rv221_news_comment_timestamps.sql tests/highscores-notes.md ../output/
+          python3 tools/estimate_incremental_update.py ../baseline/RetroVaultBeta-2.20.vpk build-ps1/RetroVault.vpk > ../output/incremental-size-estimate.json
+          (cd ../output && sha256sum RetroVault-2.22-pce-segacd-presence-test.vpk rv221_drmario_rev1.sql rv221_account_rewards.sql rv221_highscores.sql rv221_global_presence.sql rv222_presence.sql rv221_news_comment_timestamps.sql highscores-notes.md PCE_COMMIT.txt Beetle-PCE-Fast-source.tar.gz RetroVault-2.22-pce-integration.patch RetroVault-2.22-presence.patch RetroVault-2.22-pce-cd-audio.patch RetroVault-2.22-segacd-integration.patch RetroVault-2.22-pce-native-link-fix.patch RetroVault-2.22-R5-Retro-Arena.patch RetroVault-2.22-R6-CD-Audio-Preference.patch rv222_retro_arena.sql > SHA256SUMS.txt)
+      - name: Upload private test candidate (not a release)
+        uses: actions/upload-artifact@v5
+        with:
+          name: RetroVault-2.22-PCE-SegaCD-Presence-R6-Test
+          path: output/
+          if-no-files-found: error
+          retention-days: 7

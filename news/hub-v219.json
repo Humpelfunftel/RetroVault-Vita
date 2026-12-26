@@ -1,7 +1,20 @@
 {
   "schema": 1,
-  "revision": 49,
+  "revision": 51,
   "articles": [
+    {
+      "id": "eclipse-222-library-customization-guide",
+      "title": "RetroVault - Make Your Library Your Own",
+      "body": "MAKE RETROVAULT YOUR OWN!\nMissing a cover or game description? You can add your own without a new VPK or database update. Here is how!\n\n1. IMPORT A COVER\nOpen Settings > File Manager > Assign Cover. Select the game, browse to your own PNG, JPG or JPEG image and press X. RetroVault prepares the artwork automatically. Confirm if you want to replace an existing custom cover.\n\n2. IMPORT GAME DESCRIPTIONS\nCreate a plain UTF-8 .txt file with your description (max. 16 KiB). Go to Settings > File Manager > Import Description. Select your game, choose English, Deutsch or Espanol, then select the TXT file. Repeat for each language. Example: Super Soccer EN.txt, DE.txt and ES.txt. Import each file separately, not as a ZIP.\nIn Game Details, press L+R to choose the description language. To remove an imported description, select the same game and language in Import Description and choose the restore option.\n\n3. EDIT GAME INFORMATION\nOpen your game in Library > Details and press SELECT. Choose Year, Genre, Players, Studio, Title, Developer or Description. Press X, edit the value and confirm the keyboard entry. Your changes are saved for this game. Custom fields are marked Custom; normal database updates respect your edits. Changing the title does not rename your ROM.\n\n4. IMPORT FROM YOUR PHONE OR PC\nGo to Settings > File Manager > Wi-Fi Transfers. Connect both devices to the same trusted Wi-Fi network. Open the displayed address or scan the QR code, then use the session code if needed. Select Cover or Description, console and game. Choose your image or TXT file (or paste description text); choose the language for descriptions. Upload and import, then close the transfer screen. Never share your session code publicly.\n\nDEUTSCH\nCover: Einstellungen > Dateimanager > Cover zuweisen. Spiel und PNG/JPG/JPEG auswaehlen. Beschreibung: Beschreibung importieren, Spiel und Sprache waehlen, UTF-8-TXT (max. 16 KiB) importieren. Je Sprache eine Datei. Spieldetails: SELECT, Feld waehlen, X, Wert bearbeiten und bestaetigen. Eigene Angaben bleiben bei Datenbankupdates erhalten. WLAN-Transfer: Cover oder Beschreibung, Konsole und Spiel waehlen; bei Text auch Sprache. Nur vertrautes WLAN nutzen.\n\nESPANOL\nPortada: Ajustes > Gestor de archivos > Asignar portada. Elige juego e imagen PNG/JPG/JPEG. Descripcion: Importar descripcion, elige juego e idioma y archivo TXT UTF-8 (max. 16 KiB). Un archivo por idioma. Detalles: pulsa SELECT, elige campo, pulsa X, edita y confirma. Los datos personalizados se conservan al actualizar. Transferencia Wi-Fi: elige portada o descripcion, consola y juego; selecciona idioma para textos. Usa una red de confianza.\n\nEnjoy making your RetroVault library unique!",
+      "date": "2026-12-26",
+      "art": "hd-9cdf2ca4b68fb347e2b6486074a0156ea479d233c880d517a95b8dcc8117f2cd",
+      "tab": 1,
+      "revision": 51,
+      "featured": true,
+      "images": [
+        "hd-9cdf2ca4b68fb347e2b6486074a0156ea479d233c880d517a95b8dcc8117f2cd"
+      ]
+    },
     {
       "id": "eclipse-222-rom-bios-guide",
       "title": "RetroVault - Where to Put ROMs and BIOS Files",

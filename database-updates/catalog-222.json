@@ -1,0 +1,11 @@
+{
+  "kind": "rv-catalog-feed",
+  "schema": 1,
+  "revision": 13,
+  "minimum_app": "2.22",
+  "description_count": 27462,
+  "bytes": 16752640,
+  "sha256": "06e2d7c6940bde15ce87a8690d9b3b0ac9627842f023ff1707309d457f1b856d",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-13/RetroVault-catalog-r13.sqlite",
+  "changelog": "Expanded PC Engine, PC Engine CD and Sega CD catalog: 920 additional title identities. Existing 26,542 catalog entries retained. Regional aliases and cartridge CRC matches included. Covers and localized descriptions are separate updates."
+}

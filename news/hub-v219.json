@@ -1,7 +1,20 @@
 {
   "schema": 1,
-  "revision": 46,
+  "revision": 47,
   "articles": [
+    {
+      "id": "eclipse-222-rom-bios-guide",
+      "title": "RetroVault - Where to Put ROMs and BIOS Files",
+      "body": "NEW TO RETROVAULT? HERE'S HOW TO ADD YOUR GAMES!\n\n1. Open RetroVault once to create its folders. All game and BIOS paths below are inside ux0:/data/RetroVault/. Use your own legally obtained game and BIOS files; RetroVault does not supply them.\n\n2. GAME FOLDERS (place files directly inside the correct folder):\nNES: roms/nes/ (.nes) | SNES: roms/snes/ (.sfc, .smc)\nGame Boy: roms/gb/ (.gb) | Game Boy Color: roms/gbc/ (.gbc)\nGame Boy Advance: roms/gba/ (.gba) | Nintendo DS: roms/nds/ (.nds)\nMaster System: roms/sms/ (.sms) | Game Gear: roms/gg/ (.gg)\nMega Drive / Genesis: roms/md/ (.md, .gen, .smd, .bin)\nNeo Geo Pocket: roms/ngp/ | Pocket Color: roms/ngpc/ (.ngp, .ngc, .ngpc, .npc)\nPlayStation: roms/ps1/ (.chd, .cue + .bin, .iso, .pbp, .m3u)\nPC Engine: roms/pce/ (.pce)\nPC Engine CD: roms/pcecd/ (.chd or .cue + .bin)\nSega CD / Mega-CD: roms/segacd/ (.chd or .cue + .bin)\nExample: ux0:/data/RetroVault/roms/gba/MyGame.gba\nExtract ZIP/7z files first. For CUE/BIN discs, keep the CUE and ALL matching BIN tracks together in the same folder; do not rename individual tracks. For PS1 multi-disc M3U playlists, import the discs first.\n\n3. BIOS FILES (NOT in the roms folder): Most ordinary cartridge games do not need a separate BIOS.\nPS1: ux0:/data/RetroVault/system/ - recommended BIOS (512 KiB): scph1001.bin, scph5500.bin, scph5501.bin, scph5502.bin or psxonpsp660.bin.\nPC Engine CD: ux0:/data/RetroVault/system/pce/syscard3.pce (256 KiB; required). Normal PC Engine HuCard games do not need this BIOS.\nSega CD: ux0:/data/RetroVault/system/segacd/ - bios_CD_U.bin (USA), bios_CD_E.bin (Europe), bios_CD_J.bin (Japan), 128 KiB each. Use the BIOS for your game's region.\n\n4. EASY IMPORT: Settings > File manager > Import ROM or Import BIOS. Choose the correct console and file. Or select Wi-Fi file transfers, open the Vita's displayed address on your phone/PC on the same trusted Wi-Fi, enter the session code, select the console/file type and upload. Close the transfer screen when done. The files are placed automatically. If copying manually with VitaShell, use Rescan ROMs or restart with startup scanning enabled.\n\n5. CD SOUND TIP: For PC Engine CD and Sega CD, open the in-game pause menu > CD audio buffer > Compatibility (128 ms) - Recommended. Saved per game. Nintendo DS has additional runtime prerequisites; see the in-app Help Center.\n\nDEUTSCH: Alle Pfade oben sind unter ux0:/data/RetroVault/. ROMs in den passenden roms-Ordner, BIOS in den angegebenen system-Ordner. ZIP/7z entpacken; CUE und BIN zusammenlassen. Dateimanager oder WLAN-Transfer nutzen, danach ROMs neu scannen. CD-Audio: 128 ms empfohlen.\n\nESPANOL: Las rutas estan bajo ux0:/data/RetroVault/. ROMs en su carpeta roms, BIOS en la carpeta system indicada. Extrae ZIP/7z; conserva CUE y BIN juntos. Usa el gestor de archivos o transferencia Wi-Fi y vuelve a escanear. Audio CD: 128 ms recomendado.",
+      "date": "2026-12-26",
+      "art": "hd-5a1e14d0e2e2834509a29ebb46a4f41ddd1aa8ea7eb267376668c70146d1ac30",
+      "tab": 1,
+      "revision": 47,
+      "featured": true,
+      "images": [
+        "hd-5a1e14d0e2e2834509a29ebb46a4f41ddd1aa8ea7eb267376668c70146d1ac30"
+      ]
+    },
     {
       "id": "eclipse-221-roadmap",
       "title": "Project Eclipse - The Next Chapter",

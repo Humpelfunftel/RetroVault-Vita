@@ -1,11 +1,11 @@
 {
   "kind": "rv-description-feed",
   "schema": 1,
-  "revision": 18,
-  "minimum_app": "2.19",
-  "description_count": 1986,
-  "bytes": 2019328,
-  "sha256": "61810e10151a3dbc48dcd510c2dd134276b838c0e90b863fd4e17b45b685c046",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-12/RetroVault-descriptions-r18.sqlite",
-  "changelog": "Highscores metadata: 7 game-edition descriptions added/refreshed, including Donkey Kong Rev PRG1. Existing unrelated descriptions retained."
+  "revision": 19,
+  "minimum_app": "2.22",
+  "description_count": 2890,
+  "bytes": 2912256,
+  "sha256": "482ad39cb3ba836f1de14aa029c1634e73d379c935852442984b5b386ca64216",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-14/RetroVault-descriptions-r19.sqlite",
+  "changelog": "904 new game descriptions for PC Engine, PC Engine CD and Sega CD. All previous descriptions retained. Requires Catalog 13."
 }

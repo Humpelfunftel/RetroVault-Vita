@@ -1,11 +1,11 @@
 {
   "kind": "rv-translation-feed",
   "schema": 1,
-  "revision": 3,
-  "minimum_app": "2.19",
-  "entry_count": 20133,
-  "bytes": 44412928,
-  "sha256": "bdc7938daeadd5d83d01cb8f37173713c905a6a00dec4f778a8034f48193d169",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-3/RetroVault-translations-r3.sqlite",
-  "changelog": "Highscores metadata: 51 English, German and Spanish records for 17 catalog editions across 13 game families, including Donkey Kong and Dr. Mario Rev PRG1. All unrelated Translation 2 entries retained."
+  "revision": 4,
+  "minimum_app": "2.22",
+  "entry_count": 22845,
+  "bytes": 49815552,
+  "sha256": "5d1e16db604df3f742c61dfbc0caa74db690454da14199a145341cd41c95813b",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-4/RetroVault-translations-r4.sqlite",
+  "changelog": "2712 new English, German and Spanish records. All previous translations retained. Requires Catalog 13 and Description Database 19."
 }

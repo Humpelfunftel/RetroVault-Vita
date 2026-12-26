@@ -1,40 +1,10 @@
-
 {
-  "schema": 1,
-  "revision": 43,
-  "articles": [
-    {
-      "id": "eclipse-221-roadmap",
-      "title": "Project Eclipse - What Comes Next?",
-      "body": "PROJECT ECLIPSE - THE JOURNEY CONTINUES!\n\nRetroVault 2.21 is out, but there's so much more to explore. Here's what I'm working on for the future of RetroVault.\n\nNEW SYSTEMS\nPC Engine / TurboGrafx-16 and PC Engine CD / TurboGrafx-CD emulation are in development. Compatibility, performance, sound, controls and save states will be tested before release.\n\nBIGGER GAME LIBRARY\nMore cover references, detailed descriptions, game information and English, German and Spanish translations. Existing systems will continue receiving content updates.\n\nPERFORMANCE & QUALITY OF LIFE\nFurther work on emulator performance, startup, menus, library browsing, loading times and stability, including improvements to existing systems such as PlayStation.\n\nSMALLER, EASIER UPDATES\nExpand the Update Center so more content can be downloaded separately: databases, covers, translations and cosmetics. Changes to the app or emulator cores may still require a new VPK.\n\nMORE WAYS TO PLAY\nMore supported Highscores games, achievements and new challenges are planned. I also want to expand customization with new avatars, companions, outfits, banners, frames and decorations.\n\nCOMMUNITY & HELP\nImprove tutorials and listen to your suggestions. Which systems, games, features or decorations would you like to see next? Share ideas in World Chat or our Discord. Keep personal details private and respect other players.\n\nThis is a roadmap, not a release date. Features will be tested before they become public. Thank you for supporting RetroVault!\n\n- Humpelfunftel\n\nDEUTSCH\nIn Arbeit: PC Engine und PC Engine CD, mehr Cover, Beschreibungen und Übersetzungen. Geplant sind weitere Optimierungen, einfachere Inhaltsupdates ohne vollständiges VPK, neue Highscore-Spiele, Erfolge, Avatare, Begleiter, Outfits und Dekorationen sowie bessere Tutorials. Vorschläge sind willkommen! Noch keine festen Termine.\n\nESPAÑOL\nEn desarrollo: PC Engine y PC Engine CD, más portadas, descripciones y traducciones. También planeo optimizar el rendimiento, facilitar las actualizaciones de contenido sin un VPK completo, añadir clasificaciones, logros, avatares, compañeros, atuendos, decoraciones y tutoriales. ¡Tus ideas son bienvenidas! Sin fechas confirmadas.",
-      "date": "2026-12-25",
-      "art": "hd-b8f52a01f94b6c0bcab5ee62ee31119e84de42e60c67172a5ebdfbdfc6f178e6",
-      "tab": 2,
-      "revision": 43,
-      "featured": true
-    },
-    {
-      "id": "eclipse-221-highscores-guide",
-      "title": "RetroVault Highscores - Christmas Challenge!",
-      "body": "THE RETROVAULT CHRISTMAS CHALLENGE!\n\n15 classic games. One community. Who will climb to the top? Everyone can participate, including guests!\n\nHOW TO JOIN\n1. Open Highscores in the left menu. Select a game and press Square to check the compatible versions and required game mode.\n2. In the rules, press X to enable Track All and confirm. It stays enabled until you turn it off.\n3. Open Library. Look for the golden trophy and start a fresh run in the required mode.\n4. Play fairly! No cheats, Continue, save states, loading or demos. Earn points before returning; points games can count even if you leave early. For Excitebike, complete Track 1 first.\n5. Press L + R + START to open the quick menu. Choose Return, not Reset. Stay online for automatic submission.\n6. Open the game's Highscores board and press X to refresh. Valid scores appear after checks under your nickname or generated guest alias.\n\nWANT MORE GAMES?\nWhich retro classic should get a leaderboard next? Share your suggestions in World Chat or our Discord. Include the game, console and preferred mode. Keep personal details private and respect other players.\n\nHave fun, challenge your personal best and Merry Christmas!\n- Humpelfunftel\n\nDEUTSCH - SO GEHT'S\n1. Highscores öffnen, Spiel wählen, mit Quadrat Versionen und Regeln prüfen.\n2. Mit X Track All aktivieren und bestätigen. Bleibt aktiv.\n3. In der Bibliothek ein Spiel mit goldener Trophäe frisch starten. Keine Cheats, Spielstände, Demos oder Continue.\n4. Punkte sammeln oder bei Excitebike Strecke 1 beenden. L + R + START, Zurück wählen, online bleiben und Rangliste mit X aktualisieren. Auch Gäste können teilnehmen!\nSpielwünsche? Nennt Spiel, Konsole und Modus im World Chat oder Discord. Keine persönlichen Daten teilen. Frohe Weihnachten!\n\nESPAÑOL - CÓMO PARTICIPAR\n1. Abre Highscores, elige un juego y pulsa Cuadrado para consultar versiones y reglas.\n2. Activa Track All con X y confirma. Seguirá activo.\n3. Inicia una partida nueva desde la biblioteca en un juego con trofeo dorado. Sin trucos, cargas, guardados, demos ni Continue.\n4. Consigue puntos o completa la pista 1 de Excitebike. Pulsa L + R + START, elige Volver, sigue conectado y actualiza la clasificación con X. ¡También pueden participar los invitados!\nPropón juegos, consola y modo en World Chat o Discord. No compartas datos personales. ¡Feliz Navidad!",
-      "date": "2026-12-25",
-      "art": "hd-5d7f6b891ddd60cf398d9f301268778da811e284648c3565dba1d0ba26d7dda0",
-      "tab": 1,
-      "revision": 42,
-      "featured": true
-    },
-    {
-      "id": "eclipse-221-release",
-      "title": "RetroVault 2.21 - Highscores & Community Update",
-      "body": "MERRY CHRISTMAS, RETROVAULT COMMUNITY!\n\nProject Eclipse continues! RetroVault 2.21 is officially here!\n\nGLOBAL HIGHSCORES\nCompete with players worldwide across 15 classic games. Eligible points and race times are tracked automatically. Guests and registered players can participate. Look for the golden trophy next to compatible games in your library. Press Square in Highscores to read the competition rules.\n\nCOMMUNITY UPDATE\nNew Community Hub banner, larger World Chat text, message timestamps and separate Online, World Chat and In-Game counters.\n\nNEWS HUB\nImproved comments, posting times and faster loading of reactions and artwork.\n\nPERFORMANCE & POLISH\nImproved startup, menu responsiveness, profile restoration, game transitions and library recognition.\n\nNEW CONTENT PACKS\nCheck Settings > Update Center for additional covers, descriptions and translations.\n\nThank you for supporting RetroVault and Project Eclipse. Merry Christmas and happy retro gaming!\n\n- Humpelfunftel\n\nDEUTSCH\nFrohe Weihnachten! RetroVault 2.21 bringt globale Bestenlisten fuer 15 Klassiker, automatische Punkteerfassung, goldene Trophaeen, ausfuehrliche Regeln, verbesserte Online-Zaehler und zahlreiche Verbesserungen fuer die Community.\n\nESPANOL\nFeliz Navidad! RetroVault 2.21 incluye clasificaciones mundiales para 15 juegos, puntuaciones automaticas, trofeos dorados y numerosas mejoras para la comunidad.",
-      "date": "2026-12-25",
-      "art": "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf",
-      "tab": 1,
-      "revision": 41,
-      "featured": true,
-      "images": [
-        "hd-b48f2c0eaa10c13039505ae059ee9fe4903e4e67d7e879b8bfc799489cc21ccf"
-      ]
-    }
-  ]
-}
+  "id": "eclipse-222-quick-peek",
+  "title": "RetroVault 2.22 - A Quick Peek at What Comes Next",
+  "body": "A QUICK PEEK INTO THE FUTURE!\n\nProject Eclipse continues! RetroVault 2.22 is in final testing.\n\nTHREE NEW SYSTEMS\nPC Engine, PC Engine CD and Sega CD / Mega-CD are joining RetroVault, with integrated libraries, save states, playtime tracking, Wi-Fi transfers and CD audio options.\n\nTHREE CONTENT PACKS\n920 additional game catalog identities, 804 new cover references, 904 game descriptions and 2712 English, German and Spanish language entries.\n\nSMART UPDATES - COMING NEXT\nFor RetroVault 2.23, I am planning smaller updates without downloading the full VPK for every little fix. Faster builds, smaller downloads and safe recovery.\n\nMore Retro Arena games, achievements, avatars, decorations and performance improvements are also planned.\n\nThank you for supporting Project Eclipse!\n\n- Humpelfunftel\n\nDEUTSCH\nDrei neue Systeme, neue Datenbankpakete und kleinere Updates sind auf dem Weg. RetroVault 2.22 befindet sich im Test.\n\nESPANOL\nTres nuevos sistemas, nuevos paquetes de datos y actualizaciones mas pequenas estan en camino.",
+  "date": "2026-12-26",
+  "art": "hd-03ad9180d2b68e4bb9fb5b4040ecbdc50a53f7714d0abe2e1bf55f6565bac35a",
+  "tab": 1,
+  "revision": 44,
+  "featured": true
+},

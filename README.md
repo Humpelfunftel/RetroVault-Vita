@@ -3,7 +3,7 @@ Markdown
 
 **Your retro gaming collection. 15 systems. One application.**
 
-![RetroVault Project Eclipse](release-media/RetroVault-2.22-Showcase.png)
+![RetroVault Project Eclipse](release-media/RetroVault-Eclipse-Professional-Banner.png)
 
 ## 📥 Download
 

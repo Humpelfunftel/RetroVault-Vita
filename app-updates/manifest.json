@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "tag": "v2.21",
-  "name": "RetroVault 2.21 - Highscores & Community Update",
+  "tag": "v2.22",
+  "name": "RetroVault 2.22 - Project Eclipse: CD Systems & Retro Arena",
   "asset": "RetroVault.vpk",
-  "bytes": 101381126,
-  "sha256": "d2e3937dda4aa792ce158df81eeb5b9169a70ee28a0fd828aea15c8119276c67",
-  "changelog": "15 global Highscore games, Library trophies, improved community counters, faster loading, larger chat text, posting timestamps and stability improvements.",
+  "bytes": 107452586,
+  "sha256": "c3834d842e87dcf1e951d1e63463ed39b533ec16d9a863a1c9f1130125d3e538",
+  "changelog": "Three new systems, Retro Arena, improved community counters, expanded databases and performance improvements.",
   "prerelease": false
 }

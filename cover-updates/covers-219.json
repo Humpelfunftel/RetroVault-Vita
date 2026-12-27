@@ -1,11 +1,11 @@
 {
   "kind": "rv-cover-feed",
   "schema": 1,
-  "revision": 6,
-  "minimum_app": "2.22",
-  "cover_count": 1790,
-  "bytes": 3104768,
-  "sha256": "04143a0ef590b17648409cfb0b0f4b735ce1d8778d04fe6e6632a5419f380af1",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-6/RetroVault-cover-r6.sqlite",
-  "changelog": "Preserves all 986 previous references. 804 additional verified artwork references: PC Engine 279, PC Engine CD 339, Sega CD 186. Requires catalog 13 and 2.22 R6 or newer."
+  "revision": 7,
+  "minimum_app": "2.23",
+  "cover_count": 1834,
+  "bytes": 3289088,
+  "sha256": "396588fd0d589c1813e3db3fd495a9ee37c7afd56caba0cac23855150b4fdd04",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-7-arena/RetroVault-cover-r7.sqlite",
+  "changelog": "Retro Arena: 44 newly validated cover index references from existing source records. No images bundled. Cumulative."
 }

@@ -1,0 +1,152 @@
+name: RetroVault - Cover R8 DoDonPachi Repair
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cover-repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact published R7 cover index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir baseline
+          gh release download cover-7-arena --repo Humpelfunftel/RetroVault-Vita --pattern RetroVault-cover-r7.sqlite --dir baseline
+          echo "396588fd0d589c1813e3db3fd495a9ee37c7afd56caba0cac23855150b4fdd04  baseline/RetroVault-cover-r7.sqlite" | sha256sum -c
+      - name: Verify alternate artwork reference and generate cumulative R8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet Pillow==11.3.0
+          cat > repair.py <<'PYCODE'
+          """Generate metadata-only R8 from the exact published R7; never publish automatically."""
+          import hashlib, io, json, shutil, sqlite3, subprocess, sys
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+          from PIL import Image
+          
+          REPO = "Humpelfunftel/RetroVault-Vita"
+          ART_REPO = "libretro-thumbnails/Sony_-_PlayStation"
+          PIN = "884cb73f9df889413c97366484ccfc84dade9875"
+          BASE = "396588fd0d589c1813e3db3fd495a9ee37c7afd56caba0cac23855150b4fdd04"
+          KEY = ("ps1", "ps1_cdc712c7f1ec", "DoDonPachi", "covers/ps1/ps1_cdc712c7f1ec.jpg")
+          COUNT = 1834
+          MAX = 2 * 1024 * 1024
+          NAMES = ("DoDonPachi (Japan).png", "DoDonPachi (Japan) (Rev 1).png")
+          OUT_TAG = "cover-8-dodonpachi"
+          OUT_NAME = "RetroVault-cover-r8.sqlite"
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def api(endpoint):
+              return json.loads(subprocess.check_output(["gh","api",endpoint],timeout=45))
+          def raw_url(pin, name):
+              return f"https://raw.githubusercontent.com/{ART_REPO}/{pin}/Named_Boxarts/{quote(name,safe='')}"
+          def check_asset(pin, name, info, data):
+              path = "Named_Boxarts/" + name
+              assert name in NAMES and len(pin)==40 and all(c in "0123456789abcdef" for c in pin)
+              assert info["path"] == path and info["name"] == name and info["type"] == "file"
+              assert 0 < len(data) <= MAX and len(data)==info["size"]
+              blob = hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()
+              assert info["sha"] == blob
+              with Image.open(io.BytesIO(data)) as img:
+                  assert img.format == "PNG" and getattr(img,"n_frames",1)==1
+                  w,h=img.size
+                  assert 0<w<=1024 and 0<h<=1024 and w*h<=1048576
+                  img.verify()
+              with Image.open(io.BytesIO(data)) as img:
+                  img.load()
+              return dict(priority=0, variant="front box art", url=raw_url(pin,name),
+                          commit_or_snapshot=pin,source_path=path,source_blob=blob,
+                          source_sha256=sha(data),source_bytes=len(data),width=w,height=h,
+                          output_sha256="",match_evidence_json=json.dumps(dict(
+                            online_eligible=True,source_bytes_verified=True,source_pixels_validated=True,
+                            catalog_owner_unique=True,match_method="exact_candidate",selected_source_blob=blob,
+                            selected_source_path=path,candidate=name[:-4],original_candidate=name[:-4]),separators=(",",":")),
+                          rights_json=json.dumps({"notice":"Public provider reference only; artwork remains the property of its respective rights holders. No artwork bytes in this cover index."},separators=(",",":")))
+          def probe(pin,name):
+              path="Named_Boxarts/"+quote(name,safe="")
+              info=api(f"repos/{ART_REPO}/contents/{path}?ref={pin}")
+              url=raw_url(pin,name)
+              with urlopen(Request(url,headers={"User-Agent":"RetroVault-cover-index-validation"}),timeout=30) as r:
+                  assert r.status==200 and r.geturl()==url
+                  assert r.headers.get_content_type() in ("image/png","application/octet-stream")
+                  data=r.read(MAX+1)
+              return check_asset(pin,name,info,data)
+          def read_base(path):
+              assert sha(path.read_bytes())==BASE, "Wrong baseline; no cover revision was generated"
+              with sqlite3.connect(path) as db:
+                  assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+                  meta=dict(db.execute("SELECT key,value FROM cover_meta"))
+                  assert meta["revision"]=="7" and meta["cover_count"]==str(COUNT)
+                  rows=db.execute("SELECT console,id,title,cover,artwork FROM covers ORDER BY console,id").fetchall()
+                  assert len(rows)==COUNT
+                  row=[r for r in rows if r[:4]==KEY]
+                  assert len(row)==1
+              return meta,rows,json.loads(row[0][4])
+          def choose(old):
+              # Test the original reference first. A valid but unchanged source is not a repair.
+              try:
+                  actual=probe(old["commit_or_snapshot"],old["source_path"].split("/")[-1])
+                  print("Original reference:", "matches recorded bytes" if actual["source_sha256"]==old["source_sha256"] else "recorded digest differs")
+              except Exception as e:
+                  print("Original reference unavailable or invalid:",type(e).__name__)
+              pins=[PIN]
+              try:
+                  latest=api(f"repos/{ART_REPO}/commits?per_page=1")[0]["sha"]
+                  if latest!=PIN:pins.append(latest)
+              except Exception as e:
+                  print("Could not check newer provider revision:",type(e).__name__)
+              for pin in pins:
+                  for name in NAMES:
+                      try:
+                          new=probe(pin,name)
+                          if new["url"]==old["url"] and all(new[k]==old[k] for k in ("source_sha256","source_bytes","width","height","source_blob")):continue
+                          print("Verified candidate:",new["source_path"],new["source_sha256"])
+                          return new
+                      except Exception as e:
+                          print("Candidate rejected:",name,type(e).__name__)
+              raise RuntimeError("No changed verified DoDonPachi box-art reference found. No update produced.")
+          def write_pack(base,out,new):
+              meta,rows,old=read_base(base)
+              assert new!=old
+              out.mkdir(parents=True,exist_ok=False)
+              target=out/OUT_NAME
+              shutil.copyfile(base,target)
+              with sqlite3.connect(target) as db:
+                  assert db.execute("UPDATE covers SET artwork=? WHERE console=? AND id=? AND title=? AND cover=?",
+                                    (json.dumps(new,ensure_ascii=False,separators=(",",":")),*KEY)).rowcount==1
+                  assert db.execute("UPDATE cover_meta SET value='8' WHERE key='revision' AND value='7'").rowcount==1
+                  db.commit()
+                  assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
+                  updated=db.execute("SELECT console,id,title,cover,artwork FROM covers ORDER BY console,id").fetchall()
+                  new_meta=dict(db.execute("SELECT key,value FROM cover_meta"))
+                  assert new_meta==dict(meta,revision="8")
+                  assert len(updated)==COUNT and all(a[:4]==b[:4] for a,b in zip(rows,updated))
+                  assert [a[:4] for a,b in zip(rows,updated) if a!=b]==[KEY]
+              data=target.read_bytes()
+              assert len(data)<=32*1024*1024
+              manifest=dict(kind="rv-cover-feed",schema=1,revision=8,minimum_app="2.23",
+                            cover_count=COUNT,bytes=len(data),sha256=sha(data),
+                            url=f"https://github.com/{REPO}/releases/download/{OUT_TAG}/{OUT_NAME}",
+                            changelog="Retro Arena: corrected DoDonPachi PlayStation 1 artwork reference; all other 1833 cover entries retained.")
+              (out/"covers-219.json").write_text(json.dumps(manifest,indent=2)+"\n")
+              (out/"validation.txt").write_text("Exact R7 baseline verified. 1834 cover entries; only DoDonPachi artwork row and revision changed.\n"+json.dumps(new,indent=2)+"\n")
+              print("Cumulative R8 metadata pack generated:",manifest["sha256"])
+          if __name__=="__main__":
+              base=Path(sys.argv[1]);out=Path(sys.argv[2])
+              _,_,old=read_base(base)
+              new=choose(old)
+              write_pack(base,out,new)
+          PYCODE
+          python3 repair.py baseline/RetroVault-cover-r7.sqlite output
+      - name: Upload metadata only for review
+        uses: actions/upload-artifact@v5
+        with:
+          name: RetroVault-cover-r8-DoDonPachi
+          path: output/
+          if-no-files-found: error
+          retention-days: 7

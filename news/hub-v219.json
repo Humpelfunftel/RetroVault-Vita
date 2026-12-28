@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 46,
+  "revision": 52,
   "articles": [
     {
       "id": "eclipse-223-release",
@@ -9,10 +9,49 @@
       "date": "2026-12-28",
       "art": "hd-ec6e68e84fee6a61f1b6b9976c025549c4fd46d86e9ef3ac10169e62103b1c88",
       "tab": 1,
-      "revision": 46,
+      "revision": 52,
       "featured": true,
       "images": [
         "hd-ec6e68e84fee6a61f1b6b9976c025549c4fd46d86e9ef3ac10169e62103b1c88"
+      ]
+    },
+    {
+      "id": "eclipse-222-library-customization-guide",
+      "title": "RetroVault - Make Your Library Your Own",
+      "body": "MAKE RETROVAULT YOUR OWN!\nMissing a cover or game description? You can add your own without a new VPK or database update. Here is how!\n\n1. IMPORT A COVER\nOpen Settings > File Manager > Assign Cover. Select the game, browse to your own PNG, JPG or JPEG image and press X. RetroVault prepares the artwork automatically. Confirm if you want to replace an existing custom cover.\n\n2. IMPORT GAME DESCRIPTIONS\nCreate a plain UTF-8 .txt file with your description (max. 16 KiB). Go to Settings > File Manager > Import Description. Select your game, choose English, Deutsch or Espanol, then select the TXT file. Repeat for each language. Example: Super Soccer EN.txt, DE.txt and ES.txt. Import each file separately, not as a ZIP.\nIn Game Details, press L+R to choose the description language. To remove an imported description, select the same game and language in Import Description and choose the restore option.\n\n3. EDIT GAME INFORMATION\nOpen your game in Library > Details and press SELECT. Choose Year, Genre, Players, Studio, Title, Developer or Description. Press X, edit the value and confirm the keyboard entry. Your changes are saved for this game. Custom fields are marked Custom; normal database updates respect your edits. Changing the title does not rename your ROM.\n\n4. IMPORT FROM YOUR PHONE OR PC\nGo to Settings > File Manager > Wi-Fi Transfers. Connect both devices to the same trusted Wi-Fi network. Open the displayed address or scan the QR code, then use the session code if needed. Select Cover or Description, console and game. Choose your image or TXT file (or paste description text); choose the language for descriptions. Upload and import, then close the transfer screen. Never share your session code publicly.\n\nDEUTSCH\nCover: Einstellungen > Dateimanager > Cover zuweisen. Spiel und PNG/JPG/JPEG auswaehlen. Beschreibung: Beschreibung importieren, Spiel und Sprache waehlen, UTF-8-TXT (max. 16 KiB) importieren. Je Sprache eine Datei. Spieldetails: SELECT, Feld waehlen, X, Wert bearbeiten und bestaetigen. Eigene Angaben bleiben bei Datenbankupdates erhalten. WLAN-Transfer: Cover oder Beschreibung, Konsole und Spiel waehlen; bei Text auch Sprache. Nur vertrautes WLAN nutzen.\n\nESPANOL\nPortada: Ajustes > Gestor de archivos > Asignar portada. Elige juego e imagen PNG/JPG/JPEG. Descripcion: Importar descripcion, elige juego e idioma y archivo TXT UTF-8 (max. 16 KiB). Un archivo por idioma. Detalles: pulsa SELECT, elige campo, pulsa X, edita y confirma. Los datos personalizados se conservan al actualizar. Transferencia Wi-Fi: elige portada o descripcion, consola y juego; selecciona idioma para textos. Usa una red de confianza.\n\nEnjoy making your RetroVault library unique!",
+      "date": "2026-12-26",
+      "art": "hd-9cdf2ca4b68fb347e2b6486074a0156ea479d233c880d517a95b8dcc8117f2cd",
+      "tab": 1,
+      "revision": 51,
+      "featured": true,
+      "images": [
+        "hd-9cdf2ca4b68fb347e2b6486074a0156ea479d233c880d517a95b8dcc8117f2cd"
+      ]
+    },
+    {
+      "id": "eclipse-222-rom-bios-guide",
+      "title": "RetroVault - Where to Put ROMs and BIOS Files",
+      "body": "RETROVAULT ROM & BIOS GUIDE\nOpen RetroVault once to create the folders. Use your own legally obtained games and BIOS files; RetroVault does not supply them. Place your files directly in the corresponding folder:\n\nux0:/data/RetroVault/\n|-- roms/\n|   |-- nes/      NES (.nes)\n|   |-- snes/     SNES (.sfc, .smc)\n|   |-- gb/       Game Boy (.gb)\n|   |-- gbc/      Game Boy Color (.gbc)\n|   |-- gba/      Game Boy Advance (.gba)\n|   |-- nds/      Nintendo DS (.nds)\n|   |-- sms/      Master System (.sms)\n|   |-- gg/       Game Gear (.gg)\n|   |-- md/       Mega Drive / Genesis (.md, .gen, .smd, .bin)\n|   |-- ngp/      Neo Geo Pocket (.ngp, .ngc)\n|   |-- ngpc/     Neo Geo Pocket Color (.ngc, .ngpc, .npc, .ngp)\n|   |-- ps1/      PlayStation (.chd, .cue + .bin, .iso, .pbp, .m3u)\n|   |-- pce/      PC Engine (.pce)\n|   |-- pcecd/    PC Engine CD (.chd or .cue + .bin)\n|   `-- segacd/   Sega CD / Mega-CD (.chd or .cue + .bin)\n`-- system/\n    |-- PS1 BIOS (512 KiB): scph1001.bin, scph5500.bin, scph5501.bin, scph5502.bin or psxonpsp660.bin. Put the file directly in system/.\n    |-- pce/       syscard3.pce (256 KiB; required for PC Engine CD)\n    `-- segacd/    bios_CD_U.bin (USA), bios_CD_E.bin (Europe), bios_CD_J.bin (Japan); 128 KiB each. Use the correct region.\n\nExample: ux0:/data/RetroVault/roms/gba/MyGame.gba. Extract ZIP/7z files first. Keep CUE and ALL matching BIN tracks together; do not rename individual tracks. For PS1 M3U playlists, import discs first.\nBIOS: A real PS1 BIOS is recommended. Most ordinary cartridge games, including PC Engine HuCards, need no separate BIOS. DS has separate runtime prerequisites (see Help Center).\nEASY IMPORT: Settings > File manager > Import ROM or Import BIOS. Select the console and file. Or open Wi-Fi file transfers, enter the displayed address on your phone/PC on the same trusted Wi-Fi, enter the session code, select the console/file type and upload. Close the transfer screen when done. Files are placed automatically. After copying manually via VitaShell, use Rescan ROMs or restart with startup scanning enabled.\nCD SOUND: For PC Engine CD and Sega CD, use the in-game pause menu > CD audio buffer > Compatibility (128 ms) - Recommended. Saved per game.\nDEUTSCH: ROMs in den passenden roms-Ordner, BIOS wie oben in system/. ZIP/7z entpacken; CUE und BIN zusammenlassen. Dateimanager/WLAN-Transfer nutzen, danach ROMs neu scannen. CD-Audio: 128 ms empfohlen.\nESPANOL: ROMs en la carpeta roms correspondiente, BIOS en system/ como arriba. Extrae ZIP/7z; conserva CUE y BIN juntos. Usa el gestor de archivos/transferencia Wi-Fi y vuelve a escanear. Audio CD: 128 ms recomendado.",
+      "date": "2026-12-26",
+      "art": "hd-4f6f8941dd1f017260c3dd63648ea010340104966bd917626791bd724dc6a5a2",
+      "tab": 1,
+      "revision": 49,
+      "featured": true,
+      "images": [
+        "hd-4f6f8941dd1f017260c3dd63648ea010340104966bd917626791bd724dc6a5a2"
+      ]
+    },
+    {
+      "id": "eclipse-221-roadmap",
+      "title": "Project Eclipse - The Next Chapter",
+      "body": "PROJECT ECLIPSE - THE NEXT CHAPTER!\nRetroVault 2.22 is out, and the journey continues. Here is what I want to explore and improve as RetroVault grows.\n\nRETRO ARENA & ACHIEVEMENTS\nMore compatible games, global leaderboards, achievements and fresh challenges. Suggest your favorite games for the Arena!\n\nCOMMUNITY\nAn optional friends list and private messaging between approved contacts are planned, with privacy controls, blocking, reporting and age-appropriate safety safeguards.\n\nSMART UPDATES\nSmaller, simpler downloads for content and compatible components, with verification and recovery. The goal is fewer full VPK downloads. Some app and emulator changes will still need a VPK.\n\nNEW SYSTEMS TO EXPLORE\nWonderSwan / WonderSwan Color, Atari Lynx, Virtual Boy, PC-FX, Neo Geo AES / MVS, CPS1 / CPS2 Arcade, Atari 2600, Atari 7800, ColecoVision, Vectrex, Intellivision, Sega SG-1000 and Sega 32X.\nEach system is a development goal, subject to compatibility, performance, sound, controls and save-state testing on PS Vita. Not every system is guaranteed to make the final release.\n\nA BIGGER, BETTER LIBRARY\nMore game catalogs, covers, descriptions, translations and console facts for new and existing systems. New avatars, companions, outfits, banners, frames and decorations are also planned.\n\nPERFORMANCE & QUALITY OF LIFE\nFaster startup, smoother menus, better emulator performance, more reliable updates, improved tutorials and easier library management.\n\nYOUR IDEAS MATTER\nWhich systems, features and Retro Arena games would you like to see? Share suggestions in the moderated World Chat. Keep personal details private and respect other players.\n\nThis roadmap is a direction, not a release schedule. Thank you for supporting Project Eclipse! - Humpelfunftel\nDEUTSCH\nGeplant: mehr Retro-Arena-Spiele und Erfolge, Freundesliste, private Nachrichten mit Schutzfunktionen, kleinere Updates, die oben genannten Systeme, weitere Cover, Beschreibungen, Uebersetzungen, Avatare und Dekorationen sowie bessere Leistung und Tutorials. Neue Systeme werden auf der Vita getestet. Keine festen Termine.\n\nESPANOL\nPlanes: mas juegos para Retro Arena y logros, lista de amigos, mensajes privados con medidas de seguridad, actualizaciones mas pequenas, los sistemas indicados arriba, mas portadas, descripciones, traducciones, avatares, decoraciones y mejoras de rendimiento y tutoriales. Los nuevos sistemas requieren pruebas en Vita. Sin fechas confirmadas.",
+      "date": "2026-12-26",
+      "art": "hd-83a5d3168f9e8eb84c19d69a8791350eada610d5bf64d0dc71cbbdb1f70f3d01",
+      "tab": 1,
+      "revision": 48,
+      "featured": true,
+      "images": [
+        "hd-83a5d3168f9e8eb84c19d69a8791350eada610d5bf64d0dc71cbbdb1f70f3d01"
       ]
     },
     {
@@ -40,16 +79,6 @@
       "images": [
         "hd-03ad9180d2b68e4bb9fb5b4040ecbdc50a53f7714d0abe2e1bf55f6565bac35a"
       ]
-    },
-    {
-      "id": "eclipse-221-roadmap",
-      "title": "Project Eclipse - What Comes Next?",
-      "body": "PROJECT ECLIPSE - THE JOURNEY CONTINUES!\n\nRetroVault 2.21 is out, but there's so much more to explore. Here's what I'm working on for the future of RetroVault.\n\nNEW SYSTEMS\nPC Engine / TurboGrafx-16 and PC Engine CD / TurboGrafx-CD emulation are in development. Compatibility, performance, sound, controls and save states will be tested before release.\n\nBIGGER GAME LIBRARY\nMore cover references, detailed descriptions, game information and English, German and Spanish translations. Existing systems will continue receiving content updates.\n\nPERFORMANCE & QUALITY OF LIFE\nFurther work on emulator performance, startup, menus, library browsing, loading times and stability, including improvements to existing systems such as PlayStation.\n\nSMALLER, EASIER UPDATES\nExpand the Update Center so more content can be downloaded separately: databases, covers, translations and cosmetics. Changes to the app or emulator cores may still require a new VPK.\n\nMORE WAYS TO PLAY\nMore supported Highscores games, achievements and new challenges are planned. I also want to expand customization with new avatars, companions, outfits, banners, frames and decorations.\n\nCOMMUNITY & HELP\nImprove tutorials and listen to your suggestions. Which systems, games, features or decorations would you like to see next? Share ideas in World Chat or our Discord. Keep personal details private and respect other players.\n\nThis is a roadmap, not a release date. Features will be tested before they become public. Thank you for supporting RetroVault!\n\n- Humpelfunftel\n\nDEUTSCH\nIn Arbeit: PC Engine und PC Engine CD, mehr Cover, Beschreibungen und Übersetzungen. Geplant sind weitere Optimierungen, einfachere Inhaltsupdates ohne vollständiges VPK, neue Highscore-Spiele, Erfolge, Avatare, Begleiter, Outfits und Dekorationen sowie bessere Tutorials. Vorschläge sind willkommen! Noch keine festen Termine.\n\nESPAÑOL\nEn desarrollo: PC Engine y PC Engine CD, más portadas, descripciones y traducciones. También planeo optimizar el rendimiento, facilitar las actualizaciones de contenido sin un VPK completo, añadir clasificaciones, logros, avatares, compañeros, atuendos, decoraciones y tutoriales. ¡Tus ideas son bienvenidas! Sin fechas confirmadas.",
-      "date": "2026-12-25",
-      "art": "hd-b8f52a01f94b6c0bcab5ee62ee31119e84de42e60c67172a5ebdfbdfc6f178e6",
-      "tab": 2,
-      "revision": 43,
-      "featured": true
     },
     {
       "id": "eclipse-221-highscores-guide",

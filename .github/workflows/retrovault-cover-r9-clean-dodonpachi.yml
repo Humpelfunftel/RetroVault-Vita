@@ -1,0 +1,697 @@
+name: RetroVault - Cover R9 Clean DoDonPachi Source
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cover-repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and verify published R7 and R8 metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir baseline
+          gh release download cover-7-arena --repo Humpelfunftel/RetroVault-Vita --pattern RetroVault-cover-r7.sqlite --dir baseline
+          gh release download cover-8-dodonpachi --repo Humpelfunftel/RetroVault-Vita --pattern RetroVault-cover-r8.sqlite --dir baseline
+          echo "396588fd0d589c1813e3db3fd495a9ee37c7afd56caba0cac23855150b4fdd04  baseline/RetroVault-cover-r7.sqlite" | sha256sum -c
+          echo "cef99ba8833eac1ff8919e8dffd21c154afca39dae8e40233644d06ca46096d6  baseline/RetroVault-cover-r8.sqlite" | sha256sum -c
+      - name: Compile the same strict image tests used in the diagnostic
+        run: |
+          set -euo pipefail
+          if ! pkg-config --exists libpng; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libpng-dev
+          fi
+          cat > preflight.cpp <<'RV_PREFLIGHT_CPP'
+          #include <algorithm>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <fstream>
+          #include <iostream>
+          #include <iterator>
+          #include <new>
+          #include <string>
+          #include <vector>
+          namespace pre {
+          constexpr size_t CoverLimit=2*1024*1024;
+          constexpr unsigned SideLimit=1024;
+          constexpr std::uint64_t PixelLimit=1048576;
+          std::uint32_t be32(const std::uint8_t *b) {
+            return (std::uint32_t(b[0]) << 24) | (std::uint32_t(b[1]) << 16) |
+                   (std::uint32_t(b[2]) << 8) | b[3];
+          }
+          bool dimensions(unsigned w, unsigned h, bool large=false) {
+            const unsigned side=large?2048u:SideLimit;
+            return w && h && w <= side && h <= side &&
+                   std::uint64_t(w) * h <= (large?4194304u:PixelLimit);
+          }
+          bool preflight(const std::vector<std::uint8_t> &b, unsigned &w, unsigned &h,
+                         std::string &ext, std::string &error, bool large=false) {
+            if (b.empty() || b.size() > (large?2*CoverLimit:CoverLimit)) {
+              error = "Image exceeds online byte limit";
+              return false;
+            }
+            const unsigned char sig[] = {137, 80, 78, 71, 13, 10, 26, 10};
+            if (b.size() >= 33 && !std::memcmp(b.data(), sig, 8)) {
+              if (be32(b.data() + 8) != 13 || std::memcmp(b.data() + 12, "IHDR", 4)) {
+                error = "Invalid PNG header";
+                return false;
+              }
+              w = be32(b.data() + 16);
+              h = be32(b.data() + 20);
+              if (!dimensions(w, h, large)) {
+                error = "Image exceeds online pixel limits";
+                return false;
+              }
+              size_t at = 8;
+              bool end = false;
+              unsigned chunks = 0;
+              while (at + 12 <= b.size()) {
+                const std::uint32_t n = be32(b.data() + at);
+                if (n > b.size() - at - 12 || ++chunks > 4096) {
+                  error = "Truncated/over-complex PNG";
+                  return false;
+                }
+                const auto *type = b.data() + at + 4;
+                if (!std::memcmp(type, "acTL", 4) || !std::memcmp(type, "fcTL", 4) ||
+                    !std::memcmp(type, "fdAT", 4)) {
+                  error = "Animated PNG is not permitted";
+                  return false;
+                }
+                if ((type[0] & 32) && n > 256 * 1024) {
+                  error = "Oversized PNG ancillary chunk";
+                  return false;
+                }
+                at += size_t(n) + 12;
+                if (!std::memcmp(type, "IEND", 4)) {
+                  if (n || at != b.size()) {
+                    error = "Invalid PNG end/trailing payload";
+                    return false;
+                  }
+                  end = true;
+                  break;
+                }
+              }
+              if (!end) {
+                error = "Truncated PNG";
+                return false;
+              }
+              ext = ".png";
+              return true;
+            }
+            if (b.size() < 6 || b[0] != 255 || b[1] != 216 || b[b.size() - 2] != 255 ||
+                b.back() != 217) {
+              error = "Not a complete PNG/JPEG";
+              return false;
+            }
+            size_t at = 2;
+            bool frame = false;
+            unsigned segments = 0;
+            while (at < b.size() - 2) {
+              if (b[at++] != 255) {
+                error = "Invalid JPEG marker";
+                return false;
+              }
+              while (at < b.size() && b[at] == 255)
+                ++at;
+              if (at >= b.size())
+                break;
+              const unsigned marker = b[at++];
+              if (marker == 0xda) {
+                if (!frame) {
+                  error = "JPEG scan before frame";
+                  return false;
+                }
+                ext = ".jpg";
+                return true;
+              }
+              if (marker == 0xd8 || marker == 0xd9 || marker == 0 || marker == 1 ||
+                  (marker >= 0xd0 && marker <= 0xd7)) {
+                error = "Unsupported/multipage JPEG";
+                return false;
+              }
+              if (at + 2 > b.size() || ++segments > 512) {
+                error = "Truncated/over-complex JPEG";
+                return false;
+              }
+              const size_t n = (size_t(b[at]) << 8) | b[at + 1];
+              if (n < 2 || n > b.size() - at) {
+                error = "Truncated JPEG segment";
+                return false;
+              }
+              if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 &&
+                  marker != 0xcc) {
+                if (frame || (marker != 0xc0 && marker != 0xc1 && marker != 0xc2) ||
+                    n < 8) {
+                  error = "Unsupported JPEG frame";
+                  return false;
+                }
+                h = (unsigned(b[at + 3]) << 8) | b[at + 4];
+                w = (unsigned(b[at + 5]) << 8) | b[at + 6];
+                frame = true;
+                if (!dimensions(w, h, large)) {
+                  error = "Image exceeds online pixel limits";
+                  return false;
+                }
+              }
+              at += n;
+            }
+            error = "JPEG contains no complete scan";
+            return false;
+          }
+          }
+          // Run precisely the online worker's preflight checks.
+          int main(int argc,char** argv){
+              if(argc!=4)return 10;
+              std::ifstream in(argv[1],std::ios::binary);
+              if(!in)return 11;
+              std::vector<std::uint8_t> b((std::istreambuf_iterator<char>(in)),{});
+              unsigned w=0,h=0;std::string ext,error;
+              if(!pre::preflight(b,w,h,ext,error)){std::cout<<"FAIL preflight: "<<error<<"\n";return 1;}
+              if(ext!=".png"||w!=std::stoul(argv[2])||h!=std::stoul(argv[3])){
+                std::cout<<"FAIL index/PNG dimensions or file type\n";return 2;
+              }
+              std::cout<<"PASS exact online preflight "<<w<<"x"<<h<<"\n";
+          }
+          RV_PREFLIGHT_CPP
+          cat > decode.cpp <<'RV_DECODE_CPP'
+          #include <algorithm>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <iostream>
+          #include <new>
+          #include <string>
+          #include <vector>
+          #include <csetjmp>
+          #include <png.h>
+          constexpr uint64_t MaxInput=32ull*1024*1024;
+          constexpr uint64_t MaxPixels=16000000;
+          constexpr uint64_t MaxOutputPixels=786432;
+          constexpr unsigned MaxDimension=65535;
+          struct ImageInfo { unsigned width=0,height=0;std::string format; };
+          bool dimensions(unsigned w, unsigned h) { return w && h && w <= MaxDimension && h <= MaxDimension && uint64_t(w) * h <= MaxPixels; }
+          void resizeDimensions(unsigned w, unsigned h, unsigned mw, unsigned mh, unsigned& ow, unsigned& oh) {
+              mw = std::min(mw, 768u); mh = std::min(mh, 768u);
+              if (w <= mw && h <= mh) { ow = w; oh = h; }
+              else if (uint64_t(w) * mh >= uint64_t(h) * mw) { ow = mw; oh = std::max(1u, unsigned(uint64_t(h) * mw / w)); }
+              else { oh = mh; ow = std::max(1u, unsigned(uint64_t(w) * mh / h)); }
+          }
+          struct Image { unsigned w = 0, h = 0; std::vector<unsigned char> pixels; };
+          // Streaming integer-area downsample: every source pixel belongs to one output
+          // bin. Alpha-weighted RGB avoids dark fringes on transparent cover art. Unlike
+          // the old point sampler this preserves small lettering and high-frequency detail.
+          // No full-size image buffer, including interlaced PNG. Bins are bounded by
+          // dimensions() and 224-pixel aspect-fit; 64-bit sums also cover extreme ratios.
+          class CoverResampler {
+              struct Bin { uint64_t r=0,g=0,b=0,a=0; unsigned n=0; };
+              Image& out;
+              unsigned h;
+              std::vector<unsigned> xbin;
+              std::vector<Bin> bins;
+          public:
+              CoverResampler(Image& image,unsigned w,unsigned height):out(image),h(height),xbin(w),bins(size_t(image.w)*image.h) {
+                  for(unsigned x=0;x<w;++x)xbin[x]=unsigned(uint64_t(x)*out.w/w);
+              }
+              void row(const unsigned char* pixels,unsigned y,unsigned components,unsigned first=0,unsigned step=1) {
+                  auto* line=bins.data()+size_t(uint64_t(y)*out.h/h)*out.w;
+                  for(unsigned x=first;x<xbin.size();x+=step){
+                      const auto* p=pixels+size_t(x)*components;auto& b=line[xbin[x]];
+                      const unsigned a=components==4?p[3]:255;
+                      b.r+=unsigned(p[0])*a;b.g+=unsigned(p[1])*a;b.b+=unsigned(p[2])*a;b.a+=a;++b.n;
+                  }
+              }
+              void finish(){
+                  for(size_t i=0;i<bins.size();++i){const auto& b=bins[i];auto* p=out.pixels.data()+i*4;
+                      if(b.a){p[0]=(b.r+b.a/2)/b.a;p[1]=(b.g+b.a/2)/b.a;p[2]=(b.b+b.a/2)/b.a;}
+                      p[3]=b.n?(b.a+b.n/2)/b.n:0;
+                  }
+              }
+          };
+          struct PngReader { FILE* file = nullptr; size_t bytes = 0; unsigned char* row = nullptr; CoverResampler* cover=nullptr; };
+          void pngFailure(png_structp png, png_const_charp) { longjmp(png_jmpbuf(png), 1); }
+          void pngWarning(png_structp, png_const_charp) {}
+          void pngRead(png_structp png, png_bytep data, png_size_t count) {
+              auto* state = static_cast<PngReader*>(png_get_io_ptr(png));
+              if (count > MaxInput - state->bytes || fread(data, 1, count, state->file) != count) png_error(png, "Truncated/oversized PNG");
+              state->bytes += count;
+          }
+          bool readPng(FILE* file, ImageInfo& info, Image* out, unsigned mw, unsigned mh, std::string& error, bool quality) {
+              auto* state = static_cast<PngReader*>(calloc(1, sizeof(PngReader)));
+              if (!state) { error = "Not enough memory"; return false; }
+              state->file = file;
+              png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, pngFailure, pngWarning);
+              png_infop header = png ? png_create_info_struct(png) : nullptr;
+              if (!png || !header) { if (png) png_destroy_read_struct(&png, nullptr, nullptr); free(state); error = "Cannot initialize PNG decoder"; return false; }
+              if (setjmp(png_jmpbuf(png))) {
+                  delete state->cover; free(state->row); png_destroy_read_struct(&png, &header, nullptr); free(state);
+                  error = "Invalid, truncated, oversized or unsupported PNG"; return false;
+              }
+              png_set_read_fn(png, state, pngRead);
+              png_set_user_limits(png, MaxDimension, MaxDimension);
+          #ifdef PNG_SET_CHUNK_MALLOC_LIMIT_SUPPORTED
+              png_set_chunk_malloc_max(png, 1024 * 1024);
+          #endif
+          #ifdef PNG_SET_CHUNK_CACHE_LIMIT_SUPPORTED
+              png_set_chunk_cache_max(png, 32);
+          #endif
+          #ifdef PNG_HANDLE_AS_UNKNOWN_SUPPORTED
+              png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_NEVER, nullptr, 0);
+          #endif
+              png_set_crc_action(png, PNG_CRC_ERROR_QUIT, PNG_CRC_ERROR_QUIT);
+              png_read_info(png, header);
+              const unsigned w = png_get_image_width(png, header), h = png_get_image_height(png, header);
+              if (!dimensions(w, h)) png_error(png, "Dimensions exceed limit");
+              info.width = w; info.height = h; info.format = "PNG";
+              if (out) {
+                  resizeDimensions(w, h, mw, mh, out->w, out->h);
+                  if (!out->w || !out->h || uint64_t(out->w) * out->h > MaxOutputPixels) png_error(png, "Invalid output size");
+                  try { out->pixels.assign(size_t(out->w) * out->h * 4, 0);
+                      if(quality&&(w!=out->w||h!=out->h))state->cover=new CoverResampler(*out,w,h); }
+                  catch (const std::bad_alloc&) { png_error(png, "Out of memory"); }
+              }
+              const int type = png_get_color_type(png, header), depth = png_get_bit_depth(png, header);
+              if (depth == 16) png_set_strip_16(png);
+              if (type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png);
+              if (type == PNG_COLOR_TYPE_GRAY && depth < 8) png_set_expand_gray_1_2_4_to_8(png);
+              const bool transparency = png_get_valid(png, header, PNG_INFO_tRNS) != 0;
+              if (transparency) png_set_tRNS_to_alpha(png);
+              if (type == PNG_COLOR_TYPE_GRAY || type == PNG_COLOR_TYPE_GRAY_ALPHA) png_set_gray_to_rgb(png);
+              if (!(type & PNG_COLOR_MASK_ALPHA) && !transparency) png_set_add_alpha(png, 255, PNG_FILLER_AFTER);
+              const int passes = png_set_interlace_handling(png);
+              png_read_update_info(png, header);
+              const size_t rowBytes = png_get_rowbytes(png, header);
+              if (rowBytes != size_t(w) * 4) png_error(png, "Unsupported pixel layout");
+              state->row = static_cast<unsigned char*>(malloc(rowBytes));
+              if (!state->row) png_error(png, "Out of memory");
+              // Adam7 is sampled directly from each pass; never allocate full-size RGBA.
+              static const unsigned xs[7] = {0,4,0,2,0,1,0}, ys[7] = {0,0,4,0,2,0,1};
+              static const unsigned xd[7] = {8,8,4,4,2,2,1}, yd[7] = {8,8,8,4,4,2,2};
+              for (int pass = 0; pass < passes; ++pass) {
+                  unsigned dy = 0;
+                  for (unsigned y = 0; y < h; ++y) {
+                      memset(state->row, 0, rowBytes);
+                      png_read_row(png, state->row, nullptr);
+                      if(state->cover){
+                          if(passes==1)state->cover->row(state->row,y,4);
+                          else if(y>=ys[pass]&&(y-ys[pass])%yd[pass]==0)state->cover->row(state->row,y,4,xs[pass],xd[pass]);
+                          continue;
+                      }
+                      if (!out || dy >= out->h || unsigned(uint64_t(dy) * h / out->h) != y) continue;
+                      const bool rowValid = passes == 1 || (y >= ys[pass] && (y - ys[pass]) % yd[pass] == 0);
+                      while (dy < out->h && unsigned(uint64_t(dy) * h / out->h) == y) {
+                          if (rowValid) for (unsigned x = 0; x < out->w; ++x) {
+                              const unsigned sx = unsigned(uint64_t(x) * w / out->w);
+                              if (passes == 1 || (sx >= xs[pass] && (sx - xs[pass]) % xd[pass] == 0))
+                                  memcpy(out->pixels.data() + (size_t(dy) * out->w + x) * 4, state->row + size_t(sx) * 4, 4);
+                          }
+                          ++dy;
+                      }
+                  }
+              }
+              png_read_end(png, header);
+              if(state->cover){state->cover->finish();delete state->cover;}
+              free(state->row); png_destroy_read_struct(&png, &header, nullptr); free(state); return true;
+          }
+          bool encodePng(FILE* file, const Image& image, std::string& error) {
+              png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, pngFailure, pngWarning);
+              png_infop info = png ? png_create_info_struct(png) : nullptr;
+              if (!png || !info) { if (png) png_destroy_write_struct(&png, nullptr); error = "Cannot initialize PNG writer"; return false; }
+              if (setjmp(png_jmpbuf(png))) { png_destroy_write_struct(&png, &info); error = "Cannot write PNG"; return false; }
+              png_init_io(png, file);
+              png_set_IHDR(png, info, image.w, image.h, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
+              png_set_compression_level(png, 3);
+              png_write_info(png, info);
+              for (unsigned y = 0; y < image.h; ++y) png_write_row(png, const_cast<png_bytep>(image.pixels.data() + size_t(y) * image.w * 4));
+              png_write_end(png, info); png_destroy_write_struct(&png, &info); return true;
+          }
+
+          // Replay media::imageInfo and media::normalizeImage's PNG decode/write stages.
+          // Output only to an anonymous temporary file. No retail image is published.
+          int main(int argc,char** argv){
+              if(argc!=4)return 10;
+              unsigned expectedW=std::stoul(argv[2]),expectedH=std::stoul(argv[3]);
+              ImageInfo info;std::string error;Image image;
+              FILE* input=fopen(argv[1],"rb");if(!input)return 11;
+              bool ok=readPng(input,info,nullptr,768,768,error,false);
+              fclose(input);
+              if(!ok||info.width!=expectedW||info.height!=expectedH){
+                std::cout<<"FAIL strict imageInfo: "<<error<<"\n";return 1;
+              }
+              std::cout<<"PASS strict imageInfo\n";
+              input=fopen(argv[1],"rb");if(!input)return 11;
+              ok=readPng(input,info,&image,256,320,error,false);fclose(input);
+              if(!ok){std::cout<<"FAIL strict normalizeImage decode: "<<error<<"\n";return 2;}
+              FILE* output=tmpfile();if(!output){std::cout<<"FAIL temporary output\n";return 3;}
+              if(!encodePng(output,image,error)){fclose(output);std::cout<<"FAIL PNG encoder: "<<error<<"\n";return 4;}
+              if(fflush(output)!=0||fseek(output,0,SEEK_SET)!=0){fclose(output);return 5;}
+              ImageInfo normalized;
+              ok=readPng(output,normalized,nullptr,768,768,error,false);fclose(output);
+              if(!ok||normalized.width!=image.w||normalized.height!=image.h||image.w>256||image.h>320){
+                std::cout<<"FAIL normalized PNG verification: "<<error<<"\n";return 6;
+              }
+              std::cout<<"PASS strict normalizeImage and PNG encoder "<<image.w<<"x"<<image.h<<"\n";
+          }
+          RV_DECODE_CPP
+          g++ -std=c++17 -O2 -Wall -Wextra preflight.cpp -o preflight
+          g++ -std=c++17 -O2 -Wall -Wextra decode.cpp -o decode $(pkg-config --cflags --libs libpng)
+      - name: Find a different exact source and generate R9 only after strict validation
+        id: repair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > diagnostic.py <<'RV_DIAGNOSTIC_PY'
+          """Read-only DoDonPachi source diagnostics. No image is shipped or published."""
+          import hashlib
+          import json
+          import os
+          import re
+          import sqlite3
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+
+          KEY=("ps1","ps1_cdc712c7f1ec","DoDonPachi","covers/ps1/ps1_cdc712c7f1ec.jpg")
+          EXPECTED={7:"396588fd0d589c1813e3db3fd495a9ee37c7afd56caba0cac23855150b4fdd04",
+                    8:"cef99ba8833eac1ff8919e8dffd21c154afca39dae8e40233644d06ca46096d6"}
+          PROVIDER="https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation/"
+          NAMES={"DoDonPachi (Japan).png","DoDonPachi (Japan) (Rev 1).png"}
+          MAX=2*1024*1024
+          COUNT=1834
+          def sha(data): return hashlib.sha256(data).hexdigest()
+          def require(ok, message):
+              if not ok: raise ValueError(message)
+          def load(revision,file):
+              require(file.stat().st_size==3289088,"Unexpected published database size")
+              require(sha(file.read_bytes())==EXPECTED[revision], "Unexpected published database hash")
+              with sqlite3.connect(file.resolve().as_uri()+"?mode=ro",uri=True) as db:
+                  require(db.execute("PRAGMA integrity_check").fetchone()==("ok",), "SQLite integrity failure")
+                  meta=dict(db.execute("SELECT key,value FROM cover_meta"))
+                  require(meta["revision"]==str(revision) and meta["cover_count"]==str(COUNT), "Revision/count mismatch")
+                  rows=db.execute("SELECT console,id,title,cover,artwork FROM covers ORDER BY console,id").fetchall()
+                  require(len(rows)==COUNT,"Wrong row count")
+                  matching=[r for r in rows if r[:4]==KEY]
+                  require(len(matching)==1,"Exact PS1 catalogue identity missing")
+              return meta,rows,json.loads(matching[0][4])
+          def validate_ref(a):
+              pin=a["commit_or_snapshot"]
+              path=a["source_path"]
+              name=path.removeprefix("Named_Boxarts/")
+              require(path=="Named_Boxarts/"+name and name in NAMES, "Unexpected title/source path")
+              require(bool(re.fullmatch(r"[a-f0-9]{40}",pin)), "Invalid pinned revision")
+              require(a["url"]==PROVIDER+pin+"/Named_Boxarts/"+quote(name,safe=""), "URL/identity mismatch")
+              proof=json.loads(a["match_evidence_json"])
+              require(all(proof.get(k) is True for k in ("online_eligible","source_bytes_verified","source_pixels_validated","catalog_owner_unique")), "Source proof not eligible")
+              for k,v in {"match_method":"exact_candidate","selected_source_blob":a["source_blob"],
+                          "selected_source_path":path,"candidate":name[:-4],"original_candidate":name[:-4]}.items():
+                  require(proof.get(k)==v,"Source proof mismatch: "+k)
+              require(0<a["source_bytes"]<=MAX and 0<a["width"]<=1024 and 0<a["height"]<=1024 and a["width"]*a["height"]<=1048576, "Source bound mismatch")
+              require(bool(re.fullmatch(r"[a-f0-9]{64}",a["source_sha256"])) and bool(re.fullmatch(r"[a-f0-9]{40}",a["source_blob"])), "Bad source digest")
+          def check(a,work,revision,fetch=urlopen,run=subprocess.run):
+              validate_ref(a)
+              report=[f"R{revision}: {a['source_path']}",f"Pin: {a['commit_or_snapshot']}"]
+              stage="HTTP"
+              try:
+                  # Same immutable approved provider reference used by the app. No alternate sites.
+                  with fetch(Request(a["url"],headers={"User-Agent":"RetroVault-readonly-artwork-diagnostic","Accept":"image/png, image/jpeg, application/octet-stream"}),timeout=30) as r:
+                      mime=r.headers.get_content_type()
+                      require(r.status==200 and r.geturl()==a["url"],"HTTP status or redirect mismatch")
+                      require(mime in ("image/png","image/jpeg","application/octet-stream"),"Unsupported MIME: "+mime)
+                      body=r.read(MAX+1)
+                  report.append(f"PASS HTTP 200 / {mime}")
+                  stage="Digest"
+                  require(len(body)==a["source_bytes"],"Image byte count differs from index")
+                  require(sha(body)==a["source_sha256"],"Image SHA-256 differs from index")
+                  require(hashlib.sha1(b"blob "+str(len(body)).encode()+b"\x00"+body).hexdigest()==a["source_blob"],"Git blob differs from index")
+                  report.append(f"PASS size {len(body)}, SHA-256 and Git blob")
+                  with tempfile.TemporaryDirectory(prefix="rv-artwork-") as tmp:
+                      image=Path(tmp)/"source.png"
+                      image.write_bytes(body)
+                      for program,stage in [("preflight","Online preflight"),("decode","Strict PNG decode and normalization")]:
+                          result=run([str(work/program),str(image),str(a["width"]),str(a["height"])],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=20)
+                          report.extend(result.stdout.strip().splitlines())
+                          require(result.returncode==0,f"{program} rejected the image (exit {result.returncode})")
+                  report.append("PASS all host image checks")
+                  return True,report
+              except Exception as e:
+                  report.append(f"FAIL {stage}: {type(e).__name__}: {e}")
+                  return False,report
+          def main():
+              directory=Path.cwd()
+              meta7,rows7,a7=load(7,directory/"baseline/RetroVault-cover-r7.sqlite")
+              meta8,rows8,a8=load(8,directory/"baseline/RetroVault-cover-r8.sqlite")
+              require(meta8==dict(meta7,revision="8"),"Unexpected metadata change")
+              require(all(a[:4]==b[:4] for a,b in zip(rows7,rows8)),"Catalogue identity changed")
+              require([a[:4] for a,b in zip(rows7,rows8) if a!=b]==[KEY],"Unexpected row changes")
+              report=["PASS both exact published cover indexes; only the DoDonPachi row and revision changed."]
+              ok7,r7=check(a7,directory,7)
+              ok8,r8=check(a8,directory,8)
+              report+=[""]+r7+[""]+r8+[""]
+              if ok8:
+                  report.append("CONCLUSION: R8 passes the same host PNG preflight, strict decode and resize/encode code as RetroVault. No new cover index is justified by these results. Device HTTP/staging/cache publication must be diagnosed on Vita; this check does not exercise Vita-specific I/O or TLS.")
+              else:
+                  report.append("CONCLUSION: R8 fails a reproducible host check. Investigate the exact failing stage above before generating any R9.")
+              if not ok7 and not ok8:
+                  report.append("Neither published source passed all checks.")
+              out="\n".join(report)+"\n"
+              print(out)
+              if os.environ.get("GITHUB_STEP_SUMMARY"):
+                  with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+                      f.write("## DoDonPachi read-only artwork diagnosis\n\n```text\n"+out+"```\n")
+              # Successful job means a diagnostic result was produced; inspect PASS/FAIL above.
+          if __name__=="__main__":main()
+          RV_DIAGNOSTIC_PY
+          cat > repair.py <<'RV_REPAIR_PY'
+          """Find a genuinely different, clean exact DoDonPachi source. Never publish automatically."""
+          import hashlib
+          import json
+          import os
+          import re
+          import shutil
+          import sqlite3
+          import struct
+          import subprocess
+          import tempfile
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+
+          from diagnostic import KEY, EXPECTED, PROVIDER, COUNT, MAX, load, require, sha
+
+          REPO="Humpelfunftel/RetroVault-Vita"
+          ART_REPO="libretro-thumbnails/Sony_-_PlayStation"
+          PINS=("ca421e4e10bc3d1d976a05e88216f68a97a08553","884cb73f9df889413c97366484ccfc84dade9875")
+          INITIAL=("DoDonPachi (Japan).png","DoDonPachi (Japan) (Rev 1).png")
+          EXACT=re.compile(r"DoDonPachi \(Japan\)(?: \(Rev [0-9A-Za-z.]+\))?\.png\Z",re.IGNORECASE)
+          OUT_TAG="cover-9-dodonpachi"
+          OUT_NAME="RetroVault-cover-r9.sqlite"
+          def commit(s):
+              return isinstance(s,str) and bool(re.fullmatch(r"[a-f0-9]{40}",s))
+          def api(endpoint):
+              data=subprocess.check_output(["gh","api",endpoint],timeout=30)
+              require(len(data)<=16*1024*1024,"Provider metadata response exceeded bound")
+              return json.loads(data)
+          def known_paths(pins):
+              names=list(INITIAL)
+              for pin in pins[:3]:
+                  try:
+                      root=api(f"repos/{ART_REPO}/git/trees/{pin}")
+                      entry=[v for v in root["tree"] if v["path"]=="Named_Boxarts" and v["type"]=="tree"]
+                      require(len(entry)==1 and commit(entry[0]["sha"]),"Invalid box-art inventory")
+                      tree=api(f"repos/{ART_REPO}/git/trees/{entry[0]['sha']}")
+                      for item in tree["tree"]:
+                          name=item["path"]
+                          if item["type"]=="blob" and EXACT.fullmatch(name) and name not in names and len(names)<6:
+                              names.append(name)
+                  except Exception as e:
+                      print("Inventory metadata note:",type(e).__name__,flush=True)
+              return names
+          def history(name):
+              try:
+                  # Only commits touching this exact path; no general commit crawl.
+                  path=quote("Named_Boxarts/"+name,safe="")
+                  rows=api(f"repos/{ART_REPO}/commits?path={path}&per_page=24")
+                  return [v["sha"] for v in rows[:24] if commit(v["sha"])]
+              except Exception as e:
+                  print("History unavailable:",name,type(e).__name__,flush=True)
+                  return []
+          def source_url(pin,name):
+              return PROVIDER+pin+"/Named_Boxarts/"+quote(name,safe="")
+          def git_blob(data):
+              return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest()
+          def get_bytes(url, size, expected_sha=None, blob=None):
+              require(url.startswith(PROVIDER),"Unapproved artwork provider")
+              require(0<size<=MAX,"Source length exceeds supported bound")
+              with urlopen(Request(url,headers={"User-Agent":"RetroVault-cover-r9-validation","Accept":"image/png, application/octet-stream"}),timeout=20) as r:
+                  require(r.status==200 and r.geturl()==url,"HTTP mismatch or redirect")
+                  require(r.headers.get_content_type() in ("image/png","image/jpeg","application/octet-stream"),"Unsupported MIME type")
+                  data=r.read(MAX+1)
+              require(len(data)==size,"Source byte count mismatch")
+              if expected_sha: require(sha(data)==expected_sha,"Source SHA-256 mismatch")
+              if blob: require(git_blob(data)==blob,"Source Git blob mismatch")
+              return data
+          def run_checks(data,w,h,work):
+              require(0<w<=1024 and 0<h<=1024 and w*h<=1048576,"Image dimensions exceed limits")
+              with tempfile.TemporaryDirectory(prefix="rv-r9-") as tmp:
+                  path=Path(tmp)/"source.png"
+                  path.write_bytes(data)
+                  for stage in ("preflight","decode"):
+                      r=subprocess.run([str(work/stage),str(path),str(w),str(h)],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=20)
+                      print(r.stdout.strip(),flush=True)
+                      require(r.returncode==0,f"{stage} rejected image")
+          def metadata(pin,name,blob,data,w,h):
+              path="Named_Boxarts/"+name
+              return dict(priority=0,variant="front box art",url=source_url(pin,name),
+                          commit_or_snapshot=pin,source_path=path,source_blob=blob,
+                          source_sha256=sha(data),source_bytes=len(data),width=w,height=h,output_sha256="",
+                          match_evidence_json=json.dumps(dict(
+                              online_eligible=True,source_bytes_verified=True,source_pixels_validated=True,
+                              catalog_owner_unique=True,match_method="exact_candidate",selected_source_blob=blob,
+                              selected_source_path=path,candidate=name[:-4],original_candidate=name[:-4]),separators=(",",":")),
+                          rights_json=json.dumps({"notice":"Public provider reference only; artwork remains the property of its respective rights holders. No artwork bytes in this cover index."},separators=(",",":")))
+          def choose(old7,old8,work):
+              bad_blobs={old7["source_blob"],old8["source_blob"]}
+              bad_hashes={old7["source_sha256"],old8["source_sha256"]}
+              print("R7 and R8 source bytes identical:",old7["source_sha256"]==old8["source_sha256"],flush=True)
+              pins=list(dict.fromkeys([old8["commit_or_snapshot"],old7["commit_or_snapshot"],*PINS]))
+              try:
+                  latest=api(f"repos/{ART_REPO}/commits?per_page=1")[0]["sha"]
+                  if commit(latest) and latest not in pins:pins.insert(0,latest)
+              except Exception as e:print("Latest provider pin unavailable:",type(e).__name__,flush=True)
+              names=known_paths(pins)
+              print("Exact source names:",names,flush=True)
+              visited=set();seen_blobs=set(bad_blobs);attempts=0
+              def try_pin(pin,name):
+                  nonlocal attempts
+                  require(commit(pin) and EXACT.fullmatch(name),"Invalid source identity")
+                  if (pin,name) in visited:return None
+                  visited.add((pin,name))
+                  path="Named_Boxarts/"+name
+                  try:
+                      info=api(f"repos/{ART_REPO}/contents/{quote(path,safe='/')}?ref={pin}")
+                      require(info["type"]=="file" and info["name"]==name and info["path"]==path,"Source inventory mismatch")
+                      blob=info["sha"]
+                      require(commit(blob),"Invalid source Git blob")
+                      if blob in seen_blobs:return None
+                      if attempts>=20:return None
+                      attempts+=1
+                      url=source_url(pin,name)
+                      data=get_bytes(url,info["size"],blob=blob)
+                      # Do not retry definitively invalid bytes from a second provider pin.
+                      # Transport failures, however, may succeed at another immutable pin.
+                      seen_blobs.add(blob)
+                      require(sha(data) not in bad_hashes,"Already failed on Vita")
+                      require(data[:8]==b"\x89PNG\r\n\x1a\n" and data[12:16]==b"IHDR" and len(data)>=33,"Not a PNG header")
+                      w,h=struct.unpack(">II",data[16:24])
+                      print("Checking different source:",name,pin,blob,flush=True)
+                      run_checks(data,w,h,work)
+                      return metadata(pin,name,blob,data,w,h)
+                  except Exception as e:
+                      print("Candidate skipped:",name,pin[:12],type(e).__name__,str(e)[:200],flush=True)
+                      return None
+              # Prefer retained current sources. Only then examine the exact file history.
+              for name in names:
+                  for pin in pins:
+                      if attempts>=20:return None
+                      found=try_pin(pin,name)
+                      if found:return found
+              for name in names:
+                  # Limit the total number of API requests and genuinely different downloads.
+                  for pin in history(name):
+                      if attempts>=20 or len(visited)>=120:return None
+                      found=try_pin(pin,name)
+                      if found:return found
+              return None
+
+          def exact_png_prefix(data):
+              """Locate IEND using the same chunk framing; do not treat arbitrary suffix as valid."""
+              if data[:8]!=b"\x89PNG\r\n\x1a\n":raise ValueError("Not a PNG")
+              at=8;chunks=0
+              while at+12<=len(data):
+                  n=struct.unpack(">I",data[at:at+4])[0]
+                  if n>len(data)-at-12 or chunks>=4096:raise ValueError("Invalid PNG chunk framing")
+                  tag=data[at+4:at+8]
+                  at+=n+12;chunks+=1
+                  if tag==b"IEND":
+                      require(n==0,"Invalid IEND length")
+                      return data[:at]
+              raise ValueError("No complete IEND")
+          def prefix_diagnostic(a,work):
+              """Only output hashes and lengths, never sanitized artwork or a modified asset."""
+              url=a["url"]
+              require(url==source_url(a["commit_or_snapshot"],a["source_path"].removeprefix("Named_Boxarts/")),"Wrong installed source URL")
+              body=get_bytes(url,a["source_bytes"],a["source_sha256"],a["source_blob"])
+              prefix=exact_png_prefix(body)
+              require(len(prefix)<len(body),"No trailing bytes detected")
+              run_checks(prefix,a["width"],a["height"],work)
+              details={"full_source_sha256":sha(body),"full_source_bytes":len(body),
+                       "png_prefix_sha256":sha(prefix),"png_prefix_bytes":len(prefix),
+                       "trailing_bytes":len(body)-len(prefix)}
+              print("Exact known-source prefix diagnostic (metadata only):",json.dumps(details),flush=True)
+              return details
+          def write_pack(base,meta,rows,new,out):
+              require(new["source_sha256"]!=json.loads(next(r[4] for r in rows if r[:4]==KEY))["source_sha256"],"Source unchanged")
+              out.mkdir(parents=True,exist_ok=False)
+              target=out/OUT_NAME
+              shutil.copyfile(base,target)
+              with sqlite3.connect(target) as db:
+                  require(db.execute("UPDATE covers SET artwork=? WHERE console=? AND id=? AND title=? AND cover=?",
+                                     (json.dumps(new,ensure_ascii=False,separators=(",",":")),*KEY)).rowcount==1,"Exact cover row update failed")
+                  require(db.execute("UPDATE cover_meta SET value='9' WHERE key='revision' AND value='8'").rowcount==1,"Revision update failed")
+                  db.commit()
+                  require(db.execute("PRAGMA integrity_check").fetchone()==("ok",),"Output SQLite integrity failed")
+                  updated=db.execute("SELECT console,id,title,cover,artwork FROM covers ORDER BY console,id").fetchall()
+                  new_meta=dict(db.execute("SELECT key,value FROM cover_meta"))
+              require(new_meta==dict(meta,revision="9") and len(updated)==COUNT,"Output metadata/count mismatch")
+              require(all(a[:4]==b[:4] for a,b in zip(rows,updated)),"Catalogue identity changed")
+              require([a[:4] for a,b in zip(rows,updated) if a!=b]==[KEY],"Unexpected row changes")
+              data=target.read_bytes()
+              require(len(data)<=32*1024*1024,"Output exceeds pack limit")
+              manifest=dict(kind="rv-cover-feed",schema=1,revision=9,minimum_app="2.23",
+                            cover_count=COUNT,bytes=len(data),sha256=sha(data),
+                            url=f"https://github.com/{REPO}/releases/download/{OUT_TAG}/{OUT_NAME}",
+                            changelog="Retro Arena: DoDonPachi PS1 reference passes RetroVault's strict PNG preflight, decoder and normalization. All other 1833 cover entries retained.")
+              (out/"covers-219.json").write_text(json.dumps(manifest,indent=2)+"\n")
+              (out/"validation.txt").write_text("PASS exact R8 baseline, different immutable source blob, strict host image checks, only one cover changed. No retail image bytes included.\n"+json.dumps(new,indent=2)+"\n")
+              return manifest
+
+          def main():
+              work=Path.cwd()
+              _,rows7,a7=load(7,work/"baseline/RetroVault-cover-r7.sqlite")
+              meta8,rows8,a8=load(8,work/"baseline/RetroVault-cover-r8.sqlite")
+              require([a[:4] for a,b in zip(rows7,rows8) if a!=b]==[KEY],"Unexpected baseline diff")
+              new=choose(a7,a8,work)
+              if new:
+                  manifest=write_pack(work/"baseline/RetroVault-cover-r8.sqlite",meta8,rows8,new,work/"output")
+                  summary="PASS: A genuinely different source passed RetroVault's strict PNG checks. R9 metadata-only pack produced; all other 1833 rows retained. Do not publish until reviewed.\n\n"+json.dumps(manifest,indent=2)
+                  ready=True
+              else:
+                  summary="NO CLEAN REFERENCE FOUND in the bounded approved provider search. No R9 pack was created. Do not republish another failing URL."
+                  ready=False
+                  try:
+                      details=prefix_diagnostic(a8,work)
+                      summary+="\n\nKnown R8 source's image prefix passes strict host checks after separating trailing bytes. Exact hash/length metadata for a narrow future app-side fix:\n"+json.dumps(details,indent=2)
+                  except Exception as e:
+                      summary+="\n\nPrefix diagnostic failed: "+str(e)
+              print(summary,flush=True)
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:f.write("## DoDonPachi R9 result\n\n```text\n"+summary+"\n```\n")
+              with open(os.environ["GITHUB_OUTPUT"],"a") as f:f.write("ready="+str(ready).lower()+"\n")
+          if __name__=="__main__":main()
+          RV_REPAIR_PY
+          python3 repair.py
+      - name: Upload validated metadata-only R9 (if a clean source exists)
+        if: steps.repair.outputs.ready == 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: RetroVault-cover-r9-DoDonPachi
+          path: output/
+          if-no-files-found: error

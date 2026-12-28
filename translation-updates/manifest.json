@@ -1,11 +1,11 @@
 {
   "kind": "rv-translation-feed",
   "schema": 1,
-  "revision": 5,
+  "revision": 6,
   "minimum_app": "2.23",
-  "entry_count": 22860,
-  "bytes": 49856512,
-  "sha256": "6ebbe17ac539700c248adc1e23e59fbbf42dd5f3a93aea315dcd3833b653065b",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-5-arena/RetroVault-translations-r5.sqlite",
-  "changelog": "Retro Arena: five new handheld game translations in English, German and Spanish, plus targeted language expansions. Cumulative."
+  "entry_count": 23331,
+  "bytes": 50487296,
+  "sha256": "fae3eeff439730dbb3c977a2eb39e9e7cef6e46bd602cc74962b0f7cf6f97d5c",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-6-ps1/RetroVault-translations-r6.sqlite",
+  "changelog": "PlayStation 1: 157 games, 471 language entries (English, German, Spanish), existing 22,860 entries retained. Restores localized descriptions through the translation lookup."
 }

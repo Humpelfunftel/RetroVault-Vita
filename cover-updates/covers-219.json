@@ -1,11 +1,11 @@
 {
   "kind": "rv-cover-feed",
   "schema": 1,
-  "revision": 8,
+  "revision": 9,
   "minimum_app": "2.23",
   "cover_count": 1834,
   "bytes": 3289088,
-  "sha256": "cef99ba8833eac1ff8919e8dffd21c154afca39dae8e40233644d06ca46096d6",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-8-dodonpachi/RetroVault-cover-r8.sqlite",
-  "changelog": "Retro Arena: corrected DoDonPachi PlayStation 1 artwork reference; all other 1833 cover entries retained."
+  "sha256": "bfce84ac6a9d9c7ff44dd4b1593bf2493063a3ad47859a256d324ab3039a1a17",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-9-dodonpachi/RetroVault-cover-r9.sqlite",
+  "changelog": "Retro Arena: DoDonPachi PS1 reference passes RetroVault's strict PNG preflight, decoder and normalization. All other 1833 cover entries retained."
 }

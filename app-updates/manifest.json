@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "tag": "v2.22",
-  "name": "RetroVault 2.22 - Project Eclipse: CD Systems & Retro Arena",
+  "tag": "v2.23",
+  "name": "RetroVault 2.23 - Project Eclipse",
   "asset": "RetroVault.vpk",
-  "bytes": 107452586,
-  "sha256": "c3834d842e87dcf1e951d1e63463ed39b533ec16d9a863a1c9f1130125d3e538",
-  "changelog": "Three new systems, Retro Arena, improved community counters, expanded databases and performance improvements.",
+  "bytes": 109778390,
+  "sha256": "07d35b098854ae51be56452a6566f7e6643f43d2b2be05c5fc6cbf51b496b1c6",
+  "changelog": "The Arena Update: 107 classic Arena entries, Special Challenges, Platinum trophies, PS1 frame skip, Now Playing, improved artwork, resumable downloads and performance improvements.",
   "prerelease": false
 }

@@ -1,0 +1,1595 @@
+name: RetroVault 2.23 - Dev Bubble (Private Arena Research)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout the exact source patch bundle
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: rv-build-inputs
+          sparse-checkout: |
+            RetroVault-2.23-R25-Special-Challenges-source-patches.zip
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify and unpack source patches
+        run: |
+          set -euo pipefail
+          source="$GITHUB_WORKSPACE/rv-build-inputs/RetroVault-2.23-R25-Special-Challenges-source-patches.zip"
+          if [[ ! -f "$source" ]]; then
+            echo "::error::RetroVault-2.23-R25-Special-Challenges-source-patches.zip is missing from the repository root at this commit."
+            exit 1
+          fi
+          cp -- "$source" "$RUNNER_TEMP/RetroVault-2.23-R25-Special-Challenges-source-patches.zip"
+          echo "e00a4f26d1d1c923c393fd9a6124512228a586452b79ba6e6b696683da338070  $RUNNER_TEMP/RetroVault-2.23-R25-Special-Challenges-source-patches.zip" | sha256sum -c
+          python3 - "$RUNNER_TEMP/RetroVault-2.23-R25-Special-Challenges-source-patches.zip" "$RUNNER_TEMP" <<'PY'
+          import sys, pathlib, zipfile, re
+          expected = ('rv221.patch', 'rv221-highscores.patch', 'rv221-repair.patch', 'rv221-presence-repair.patch', 'rv221-readable-posts.patch', 'rv221-final-three.patch', 'rv221-final-timing.patch', 'rv221-sidebar.patch', 'rv221-news-priority.patch', 'rv221-all-variants.patch', 'rv221-prg1-cover.patch', 'rv221-final-polish-r4.patch', 'rv222-presence.patch', 'rv222-pce.patch', 'rv222-pce-cd-audio.patch', 'rv222-segacd.patch', 'rv222-pce-native-link-fix.patch', 'rv222-r5-retro-arena.patch', 'rv222-r6-cd-audio-preference.patch', 'rv222-r6-catalog.patch', 'rv222-r7-catalog-transport.patch', 'rv222-r8-cover-transport.patch', 'rv222-r8-performance-polish.patch', 'rv223-r1.patch', 'rv223-r2.patch', 'rv223-r4-full.patch', 'rv223-r4-arena-browser.patch', 'rv223-r4-arena-private-test.patch', 'rv223-r5-polish.patch', 'rv223-r6-arena-roster.patch', 'rv223-r7-arena-rules.patch', 'rv223-r8-md-tracking.patch', 'rv223-r9-arena-notices.patch', 'rv223-r10-podium.patch', 'rv223-r11-arena-readiness.patch', 'rv223-r12-counter-refresh.patch', 'rv223-r12-md-layout.patch', 'rv223-r13-arena-bundle.patch', 'rv223-r14-arena-presentation.patch', 'rv223-r15-arena-research-probe.patch', 'rv223-r16-public-arena.patch', 'rv223-r17-complex-challenges.patch', 'rv223-r18-phase2-progress.patch', 'rv223-r20b-complex.patch', 'rv223-r21-release-polish.patch', 'rv223-r22-covers-tutorial.patch', 'rv223-r22b-final-covers.patch', 'rv223-r22c-gradius-cover.patch', 'rv223-r23-release-speed-artwork.patch', 'rv223-r24-resumable-downloads.patch', 'rv223-r25-special-challenges.patch')
+          archive, dest = sys.argv[1:]
+          with zipfile.ZipFile(archive) as z:
+              names=z.namelist()
+              if len(names)!=len(set(names)) or {n for n in names if n.startswith("patches/")} != {"patches/"+n for n in expected}:
+                  raise SystemExit("Unexpected source patch bundle contents")
+              for name in expected:
+                  (pathlib.Path(dest) / name).write_bytes(z.read("patches/"+name))
+              art=[n for n in names if n.startswith("assets/arena/")]
+              if len(art)!=108 or any(not re.fullmatch(r"assets/arena/(c[0-9]{2}-[0-9]{2}\.png|art-index\.json)",n) for n in art):
+                  raise SystemExit("Unexpected Arena artwork members")
+              target=pathlib.Path(dest)/"rv-arena-assets"
+              target.mkdir()
+              for name in art:
+                  (target/pathlib.Path(name).name).write_bytes(z.read(name))
+              for name in ("Arena-101-Research-Register.csv","Existing-SNES-Capture-Review.json","README.txt"):
+                  (pathlib.Path(dest)/("r16-"+name)).write_bytes(z.read(name))
+              (pathlib.Path(dest)/"R17-PHASE2-NOTES.txt").write_bytes(z.read("R17-PHASE2-NOTES.txt"))
+              for name in ('R18-PHASE2-NOTES.txt', 'Phase2-93-Queue.json', 'Phase2-93-Review.json', 'Phase2-93-Verification-Queue.csv', 'R20b-COMPLEX-NOTES.txt', 'R22-COVERS-TUTORIAL-NOTES.txt', 'R22b-FINAL-COVERS-NOTES.txt', 'R22c-GRADIUS-COVER-NOTES.txt', 'R23-RELEASE-SPEED-ARTWORK-NOTES.txt', 'R24-RESUMABLE-DOWNLOADS-NOTES.txt', 'R25-SPECIAL-CHALLENGES-NOTES.txt'):
+                  (pathlib.Path(dest)/name).write_bytes(z.read(name))
+          PY
+      - name: Fetch and verify exact 2.20 release baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir baseline
+          gh release download v2.20 --repo "$GITHUB_REPOSITORY" --dir baseline --pattern RetroVault-2.20-final-source.tar.gz --pattern RetroVaultBeta-2.20.vpk
+          (cd baseline && sha256sum -c <<'HASHES'
+          3c1fe09c1615c0f5aa3d1cfbbe561a7a6578b9c4c51a18f2512e5e1711a98da1  RetroVault-2.20-final-source.tar.gz
+          91cb986075a133bfc0bfc1a0c2fc2aeeca27f66ae4035fe95dcf75ee276f60af  RetroVaultBeta-2.20.vpk
+          HASHES
+          )
+          tar -xzf baseline/RetroVault-2.20-final-source.tar.gz
+          test -f RetroVaultVita/include/version.hpp
+      - name: Apply exact cumulative 2.21 source changes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '12cfe453308e16635350cf2176a3e18013f960f1997cf9d1a9064c9d425ae815  '"$RUNNER_TEMP/rv221.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221.patch"
+          git apply "$RUNNER_TEMP/rv221.patch"
+          grep -Fx '#define RV_TITLE_ID "RETROVLT1"' include/version.hpp
+          grep -Fx '#define RV_APP_VERSION "02.20"' include/version.hpp
+          sed -i -e 's/"2.20"/"2.21"/g' -e 's/"02.20"/"02.21"/g' include/version.hpp
+      - name: Apply all 15 Highscores, persistent Track All, aggregate presence and streamlined News Hub
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '0ea404bb1ad35f100fcfbd27a83cb2f358eb0d7de752d3d4237f44a797959237  '"$RUNNER_TEMP/rv221-highscores.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-highscores.patch"
+          git apply "$RUNNER_TEMP/rv221-highscores.patch"
+      - name: Apply exact score repair patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'fbcf77b16dfc5182e752932771dfe95ead84f9f6e18dcdb883c2a9d5ee2390d9  '"$RUNNER_TEMP/rv221-repair.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-repair.patch"
+          git apply "$RUNNER_TEMP/rv221-repair.patch"
+      - name: Apply exact presence and startup repair patch
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '5e341c8cea7fadef4d31281e19765fc8d3c203c9bfdece06afbb46a48cc87bf2  '"$RUNNER_TEMP/rv221-presence-repair.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-presence-repair.patch"
+          git apply "$RUNNER_TEMP/rv221-presence-repair.patch"
+      - name: Apply larger chat and comment text with posting timestamps
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '0729e7215c33e854f114f67c27b8d5c9e7c71c1d6e4007c0b3e0a9fa1dc09283  '"$RUNNER_TEMP/rv221-readable-posts.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-readable-posts.patch"
+          git apply "$RUNNER_TEMP/rv221-readable-posts.patch"
+      - name: Apply final presence, early score and rules fix
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '82dace2c80ad2fa1dc572aa53fbc6f500d26f4acb0ce66de578219e28533891b  '"$RUNNER_TEMP/rv221-final-three.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-three.patch"
+          git apply "$RUNNER_TEMP/rv221-final-three.patch"
+      - name: Apply remaining timing and score fixes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '160071b0803e0410ba7e6fd7765ec672a08ba685f0b18759742c17338e0d7c8d  '"$RUNNER_TEMP/rv221-final-timing.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-timing.patch"
+          git apply "$RUNNER_TEMP/rv221-final-timing.patch"
+      - name: Apply standalone Highscores sidebar
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo '82e9e3d7c03a2def866e7c66dc3f85becba791532ea41965bc80187d52295275  '"$RUNNER_TEMP/rv221-sidebar.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-sidebar.patch"
+          git apply "$RUNNER_TEMP/rv221-sidebar.patch"
+      - name: Apply faster public news reactions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'cae234bbf6987bebb73a77cd60d826e00b4215b4f019e424d1b265a8d06d8991  '"$RUNNER_TEMP/rv221-news-priority.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-news-priority.patch"
+          git apply "$RUNNER_TEMP/rv221-news-priority.patch"
+      - name: Apply all 25 variant regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo 'c3744ac134238d8f5eb00e1c99f9b4b6bde7722ba0e9f757ddd44314ca7b9e5a  '"$RUNNER_TEMP/rv221-all-variants.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-all-variants.patch"
+          git apply "$RUNNER_TEMP/rv221-all-variants.patch"
+      - name: Apply exact PRG1 library artwork fallback
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "18839be2176cc32b863f965ee5dfeaa4de0864664c05363cc6995fe0ffb3edad  $RUNNER_TEMP/rv221-prg1-cover.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-prg1-cover.patch"
+          git apply "$RUNNER_TEMP/rv221-prg1-cover.patch"
+      - name: Apply final polish R4 with transparent library trophies
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "e04b2b3e50184d87c1b8cb8852d8e94377ab07d863f0dc7e038ce31a0eb8ba9d  $RUNNER_TEMP/rv221-final-polish-r4.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv221-final-polish-r4.patch"
+          git apply "$RUNNER_TEMP/rv221-final-polish-r4.patch"
+      - name: Apply 2.22 installation presence and DS handoff
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "07fbff6e54ac7384696006862095523891c31a7964e8828e34b408c4a7e8f8c9  $RUNNER_TEMP/rv222-presence.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-presence.patch"
+          git apply "$RUNNER_TEMP/rv222-presence.patch"
+          grep -Fx '#define RV_APP_VERSION "02.21"' include/version.hpp
+          sed -i -e 's/"2.21"/"2.22"/g' -e 's/"02.21"/"02.22"/g' include/version.hpp
+          grep -Fx '#define RV_APP_VERSION "02.22"' include/version.hpp
+      - name: Apply PC Engine and PC Engine CD integration
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "47151e938b1187d96b8444ae6ac1c9c66cc79c1f932b03d0d026da895c66a85a  $RUNNER_TEMP/rv222-pce.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce.patch"
+          git apply "$RUNNER_TEMP/rv222-pce.patch"
+      - name: Apply PC Engine CD audio compatibility
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "9a1727c3017fbc6ffd2d1872f519c53337610953bcb6f806af998097ca857726  $RUNNER_TEMP/rv222-pce-cd-audio.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce-cd-audio.patch"
+          git apply "$RUNNER_TEMP/rv222-pce-cd-audio.patch"
+      - name: Apply Sega CD integration
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "da801a02828bb4225d60d658d1a9459fb82d3ea3b1bc463f2d9a9cd523d8b76e  $RUNNER_TEMP/rv222-segacd.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-segacd.patch"
+          git apply "$RUNNER_TEMP/rv222-segacd.patch"
+      - name: Apply standalone PC Engine native link correction
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv222-pce-native-link-fix.patch"
+          echo "6ccb56e83512b96273527a0e5aa1a47e7ec55766a4d26b961f5337c199c32667  $RUNNER_TEMP/rv222-pce-native-link-fix.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-pce-native-link-fix.patch"
+          git apply "$RUNNER_TEMP/rv222-pce-native-link-fix.patch"
+      - name: Apply R5 Retro Arena, notifications and folder polish
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv222-r5-retro-arena.patch"
+          echo "f3aa6ca3618ed1c480f7b400475c28aac8e408238b65034d37b4750ef30726f4  $RUNNER_TEMP/rv222-r5-retro-arena.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-r5-retro-arena.patch"
+          git apply "$RUNNER_TEMP/rv222-r5-retro-arena.patch"
+      - name: Apply R6 CD audio preference persistence and recommended label
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv222-r6-cd-audio-preference.patch"
+          echo "9efe15572b7d48d2ce90777e5343c820bf867030b4c33ee5b30ebdc5377b9815  $RUNNER_TEMP/rv222-r6-cd-audio-preference.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-r6-cd-audio-preference.patch"
+          git apply "$RUNNER_TEMP/rv222-r6-cd-audio-preference.patch"
+      - name: Apply R6 expandable game catalog and pack validation
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv222-r6-catalog.patch"
+          echo "218dfdec6fb9d7fd467165371b9a05876ccb622f0d1156542dd00f9fcdcf9da4  $RUNNER_TEMP/rv222-r6-catalog.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-r6-catalog.patch"
+          git apply "$RUNNER_TEMP/rv222-r6-catalog.patch"
+      - name: Apply exact R7 catalog HTTPS transport allowlist fix
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv222-r7-catalog-transport.patch"
+          echo "6a44db34d3697f6f24f14075a76eff8608099ca8d2e499cc0c811cf855bb3275  $RUNNER_TEMP/rv222-r7-catalog-transport.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-r7-catalog-transport.patch"
+          git apply "$RUNNER_TEMP/rv222-r7-catalog-transport.patch"
+      - name: Apply exact R8 indexed cover HTTPS transport fix
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv222-r8-cover-transport.patch"
+          echo "6e67b011b46fd3a12408ea7792d77cdb3a83a0f62a04bf5b433d34cbc93e62cf  $RUNNER_TEMP/rv222-r8-cover-transport.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv222-r8-cover-transport.patch"
+          git apply "$RUNNER_TEMP/rv222-r8-cover-transport.patch"
+      - name: Apply exact R8 Update Center and performance fixes
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv222-r8-performance-polish.patch"
+          echo "82474cd252aa4954dbb1fcf1e4e7eb20dd985c040875adb18bb110a6d4032465  $RUNNER_TEMP/rv222-r8-performance-polish.patch" | sha256sum -c -
+          git apply --check "$RUNNER_TEMP/rv222-r8-performance-polish.patch"
+          git apply "$RUNNER_TEMP/rv222-r8-performance-polish.patch"
+      - name: Apply historical RetroVault 2.23 R1 foundation
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv223-r1.patch"
+          echo "e16127e035d9ebbf410c139725dcefe036dc25fce752e528d2bec646731cdd4c  $RUNNER_TEMP/rv223-r1.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r1.patch"
+          git apply "$RUNNER_TEMP/rv223-r1.patch"
+          sed -i -e 's/"2.22"/"2.23"/g' -e 's/"02.22"/"02.23"/g' include/version.hpp
+          grep -F '#define RV_VERSION "2.23"' include/version.hpp
+          grep -F '#define RV_APP_VERSION "02.23"' include/version.hpp
+          grep -F '#define RV_TITLE_ID "RETROVLT1"' include/version.hpp
+      - name: Apply historical RetroVault 2.23 R2 CD Arena foundation
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          test -f "$RUNNER_TEMP/rv223-r2.patch"
+          echo "19d8adc0571834d974315e612642d61f390ae0539d24f7920e2a2fa42649bd20  $RUNNER_TEMP/rv223-r2.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r2.patch"
+          git apply "$RUNNER_TEMP/rv223-r2.patch"
+      - name: Apply R4 full VPK updater, Arena repairs, descriptions and Now Playing
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "689a05e92c5d3a9317b07b69eb5c0e47e0a3e194c96e9d29f49846c7cfe0d5a4  $RUNNER_TEMP/rv223-r4-full.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r4-full.patch"
+          git apply "$RUNNER_TEMP/rv223-r4-full.patch"
+          test ! -f include/smart_delta.hpp
+          test ! -f tools/build_native_delta.py
+          grep -Fx '#define RV_APP_VERSION "02.23"' include/version.hpp
+          grep -Fx '#define RV_TITLE_ID "RETROVLT1"' include/version.hpp
+      - name: Apply R4 Retro Arena console sections and planned competitions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "cfce2d8702acd3956c98eeff978429a3f4c7eb97dbb97eaebe9d49af3f55817a  $RUNNER_TEMP/rv223-r4-arena-browser.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r4-arena-browser.patch"
+          git apply "$RUNNER_TEMP/rv223-r4-arena-browser.patch"
+      - name: Apply private Arena paused gameplay research tools
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "bc65bf47375964ac933f232561e9cd174fd31751468596bc003a7a47e18cedfd  $RUNNER_TEMP/rv223-r4-arena-private-test.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r4-arena-private-test.patch"
+          git apply "$RUNNER_TEMP/rv223-r4-arena-private-test.patch"
+      - name: Apply R5 Arena navigation, profile and performance polish
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "dd6e049e4cb062391383bf394ab1ce4a4b952b76d8fc5414554db2804665a214  $RUNNER_TEMP/rv223-r5-polish.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r5-polish.patch"
+          git apply "$RUNNER_TEMP/rv223-r5-polish.patch"
+      - name: Apply R6 curated Arena roster and trophy icons
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "d52abd3c8abd2713bbed29888fec6b7dd9af25f4717581ab9bb4d24b3c38e7db  $RUNNER_TEMP/rv223-r6-arena-roster.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r6-arena-roster.patch"
+          git apply "$RUNNER_TEMP/rv223-r6-arena-roster.patch"
+      - name: Apply R7 per-game Arena rules and readable fonts
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "4af7b34c8c970b014cbedf2e904a737f01d7e0edd80bc9ce86d2d0f7fe59be71  $RUNNER_TEMP/rv223-r7-arena-rules.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r7-arena-rules.patch"
+          git apply "$RUNNER_TEMP/rv223-r7-arena-rules.patch"
+      - name: Apply R8 Mega Drive candidate start fix and local diagnostics
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "4784d5c08bd1d3137b703270a20914a56f3dfd58bba18f2f1be01905d0f0f204  $RUNNER_TEMP/rv223-r8-md-tracking.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r8-md-tracking.patch"
+          git apply "$RUNNER_TEMP/rv223-r8-md-tracking.patch"
+      - name: Apply R9 distinct Arena trophies and 30-second notification details
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "ba4226ff34e0a4db2c7f3703f4ebc922845b7c915bf2e14a47eb2c21f8b79483  $RUNNER_TEMP/rv223-r9-arena-notices.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r9-arena-notices.patch"
+          git apply "$RUNNER_TEMP/rv223-r9-arena-notices.patch"
+      - name: Apply R10 podium trophies and leaderboard submission dates
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "7b5a592729ca46cd5403a7658eb34a748a4bfd7837219dcab259f05dda544d99  $RUNNER_TEMP/rv223-r10-podium.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r10-podium.patch"
+          git apply "$RUNNER_TEMP/rv223-r10-podium.patch"
+      - name: Apply R11 Arena tracking and full-roster updater readiness
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "c643b398914333ee212f1d366248f32721eaa1bfd6e5c123d0ff95e2e048f924  $RUNNER_TEMP/rv223-r11-arena-readiness.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r11-arena-readiness.patch"
+          git apply "$RUNNER_TEMP/rv223-r11-arena-readiness.patch"
+      - name: Apply R12 counter refresh and Mega Drive field corrections
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "eda7e01ad6415efbb2d2de7b64ff76e59e790618621473c5ba82921e399c4914  $RUNNER_TEMP/rv223-r12-counter-refresh.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r12-counter-refresh.patch"
+          git apply "$RUNNER_TEMP/rv223-r12-counter-refresh.patch"
+          echo "c47cdc711f236cce1662cba756ffb29b8cf25048a2318004d763ff99eb56b931  $RUNNER_TEMP/rv223-r12-md-layout.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r12-md-layout.patch"
+          git apply "$RUNNER_TEMP/rv223-r12-md-layout.patch"
+      - name: Stage embedded Arena presentation and public release patches
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          for patch in rv223-r13-arena-bundle.patch rv223-r14-arena-presentation.patch rv223-r15-arena-research-probe.patch rv223-r16-public-arena.patch; do
+            git apply --check "$RUNNER_TEMP/$patch"
+            git apply "$RUNNER_TEMP/$patch"
+          done
+          mkdir -p assets/arena
+          cp "$RUNNER_TEMP/rv-arena-assets/"* assets/arena/
+      - name: Correct retired-console expectations in legacy Arena regression test
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/rv223-r16-fix1-qa.patch" <<'R16_FIX_PATCH'
+          --- a/tests/rv222_arena_test.cpp
+          +++ b/tests/rv222_arena_test.cpp
+          @@ -52,10 +52,17 @@
+            char fresh[]="/tmp/rv-arena-new-XXXXXX";assert(mkdtemp(fresh));assert(arena::install(fresh,newer.dump()));std::filesystem::remove_all(fresh);
+            for(int console:{1,3,4,6,7,8,9,10,12}){
+             auto version=Version(arena::Base+console+20);auto c=rv::Console(console);
+          -  assert(library::possibleSize(c,32768)&&library::versionOnConsole(version,c));
+          +  // R16 retains the historical adapter and pack parser, but only the public
+          +  // roster consoles may be identified, badged or submitted in the app.
+          +  const bool ranked=console==1||console==3||console==4||console==7||console==12;
+          +  assert(arena::publicConsole(console)==ranked);
+          +  assert(publicVersion(version)==ranked&&publicFamily(family(version))==ranked);
+          +  assert(library::possibleSize(c,32768)==ranked);
+          +  assert(library::versionOnConsole(version,c)==ranked);
+          +  assert(library::familyOnConsole(family(version),c)==ranked);
+             assert(!library::versionOnConsole(version,rv::Console::NES));
+          -  assert(library::identify(c,nullptr,32768,123450000+console,0)==version);
+          -  assert(library::identify(c,nullptr,32768,123450001+console,0)!=version);
+          +  assert(library::identify(c,nullptr,32768,123450000+console,0)==(ranked?version:Version::None));
+          +  assert(library::identify(c,nullptr,32768,123450001+console,0)==Version::None);
+             auto* d=arena::find(int(version));assert(d&&arena::hasMetadata(*d)&&arena::safeCover(console,d->cover));
+             std::vector<uint8_t> mem(arena::ramSize(console));t.enable(version);mem[d->state]=1;t.tick(mem.data(),mem.size(),nullptr,0,true);
+             mem[d->state]=2;t.tick(mem.data(),mem.size());for(unsigned i=1;i<=70;++i){mem[d->offset]=i;t.tick(mem.data(),mem.size());}
+          R16_FIX_PATCH
+          echo "2d26a5456ca96382481c7c8703341feba46ee26720a6887dd3b8df1d01dcdc0f  tests/rv222_arena_test.cpp" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r16-fix1-qa.patch"
+          git apply "$RUNNER_TEMP/rv223-r16-fix1-qa.patch"
+          echo "aaeb4ff0d44be2c53993a0ed78a7be393ca8004ede98500c09670fb0b388f8aa  tests/rv222_arena_test.cpp" | sha256sum -c
+      - name: Apply R17 complex challenge foundation and local Arena artwork repair
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "bc4face0f2971f3a484aa5050704462625ce17454629f2178402a6ab1c8a37e5  $RUNNER_TEMP/rv223-r17-complex-challenges.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r17-complex-challenges.patch"
+          git apply "$RUNNER_TEMP/rv223-r17-complex-challenges.patch"
+      - name: Apply R18 local Pokémon progress and private verification pipeline
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "5206e0d2d5cbe04121a78f225a3b59952e914030abdbba91d877915d8fbc80f8  $RUNNER_TEMP/rv223-r18-phase2-progress.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r18-phase2-progress.patch"
+          git apply "$RUNNER_TEMP/rv223-r18-phase2-progress.patch"
+      - name: Apply R20b regional and downloadable challenge engine
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "37de8de477de88f884b41adb50cd07e1ebd4b3336d7e3f889a552fbbef1a55c7  $RUNNER_TEMP/rv223-r20b-complex.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r20b-complex.patch"
+          git apply "$RUNNER_TEMP/rv223-r20b-complex.patch"
+      - name: Apply exact R20c migration and constraint regression fix
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          base64 --decode > "$RUNNER_TEMP/rv223-r20c-sql-fix.patch" <<'R20C_PATCH'
+          ZGlmZiAtLWdpdCBhL3N1cGFiYXNlL3J2MjIzX2FyZW5hX3JlZ2lvbnMuc3FsIGIvc3VwYWJhc2Uv
+          cnYyMjNfYXJlbmFfcmVnaW9ucy5zcWwKLS0tIGEvc3VwYWJhc2UvcnYyMjNfYXJlbmFfcmVnaW9u
+          cy5zcWwKKysrIGIvc3VwYWJhc2UvcnYyMjNfYXJlbmFfcmVnaW9ucy5zcWwKQEAgLTEsNCArMSw0
+          IEBACi0tLSBSMjBiOiBvcHRpb25hbCBvbmUtdGltZSBtaWdyYXRpb24gQkVGT1JFIHB1Ymxpc2hp
+          bmcgdGhlIGZpcnN0IHJlZ2lvbmFsL2NvbXBsZXggcGFjay4KKy0tIFIyMGM6IG9wdGlvbmFsIG9u
+          ZS10aW1lIG1pZ3JhdGlvbiBCRUZPUkUgcHVibGlzaGluZyB0aGUgZmlyc3QgcmVnaW9uYWwvY29t
+          cGxleCBwYWNrLgogLS0gTm8gc2NvcmVzLCBleGlzdGluZyBkZWZpbml0aW9ucywgdXNlciBkYXRh
+          IG9yIGdyYW50cyBhcmUgZGVsZXRlZC4KIEJFR0lOOwogU0VUIExPQ0FMIGxvY2tfdGltZW91dD0n
+          NXMnOwpAQCAtMzUsNyArMzUsMzQgQEAKICk7CiAtLSBUeXBlZCByZXN1bHRzOiBhbGwgYXJlIGhp
+          Z2hlci1pcy1iZXR0ZXIgZXhjZXB0IGVsYXBzZWQgdGltZV9jcywgd2hpY2gKIC0tIGFscmVhZHkg
+          dXNlcyB0aGUgUjExIHJhbmtfdmFsdWUgZnVuY3Rpb24uIFRpbWUgbGVmdCBpcyBhbHNvIGNlbnRp
+          c2Vjb25kcy4KLUFMVEVSIFRBQkxFIHJ2MjIxX3Njb3Jlcy5hcmVuYV9kZWZpbml0aW9ucyBEUk9Q
+          IENPTlNUUkFJTlQgSUYgRVhJU1RTIGFyZW5hX2RlZmluaXRpb25zX21ldHJpY19jaGVjazsKKy0t
+          IFIxMSdzIGlubGluZSBDSEVDSyByZWZlcmVuY2VzIGJvdGggbWV0cmljIGFuZCBtYXhpbXVtLCBz
+          byBQb3N0Z3JlU1FMIG1heQorLS0gbmFtZSBpdCBhcmVuYV9kZWZpbml0aW9uc19jaGVjazIgKG9y
+          IGFub3RoZXIgZ2VuZXJhdGVkIG5hbWUpLiBDb21wYXJlIHRoZQorLS0gZGVwYXJzZWQgZXhwcmVz
+          c2lvbiBhZ2FpbnN0IHRoZSBleGFjdCBmb3JtZXIgY29udHJhY3QsIG5vdCB0aGUgbmFtZS4gVGhl
+          CistLSByZWZlcmVuY2UgdXNlcyB0aGUgc2FtZSBTUUwgdHlwZXMgYW5kIGNvbHVtbiBuYW1lczsg
+          dW5yZWxhdGVkIENIRUNLcyBhcmUKKy0tIGRlbGliZXJhdGVseSBwcmVzZXJ2ZWQuIFRoZSB0ZW1w
+          b3JhcnkgcmVmZXJlbmNlIGRpc2FwcGVhcnMgb24gQ09NTUlULgorQ1JFQVRFIFRFTVAgVEFCTEUg
+          cnYyMjNfbGVnYWN5X21ldHJpY19yZWZlcmVuY2UgKAorIG1ldHJpYyB0ZXh0LAorIG1heGltdW0g
+          aW50ZWdlciwKKyBDT05TVFJBSU5UIHJ2MjIzX2xlZ2FjeV9tZXRyaWNfY29tYmluZWQgQ0hFQ0so
+          bWV0cmljIElOICgncG9pbnRzJywndGltZV9jcycpIEFORCAobWV0cmljPD4ndGltZV9jcycgT1Ig
+          bWF4aW11bTw9MzU5OTk5OTkpKSwKKyBDT05TVFJBSU5UIHJ2MjIzX2xlZ2FjeV9tZXRyaWNfd2hp
+          dGVsaXN0IENIRUNLKG1ldHJpYyBJTiAoJ3BvaW50cycsJ3RpbWVfY3MnKSkKKykgT04gQ09NTUlU
+          IERST1A7CitETyAkbGVnYWN5X21ldHJpYyQKK0RFQ0xBUkUgYyByZWNvcmQ7CitCRUdJTgorIEZP
+          UiBjIElOCisgIFNFTEVDVCB0YXJnZXQuY29ubmFtZQorICBGUk9NIHBnX2NhdGFsb2cucGdfY29u
+          c3RyYWludCB0YXJnZXQKKyAgV0hFUkUgdGFyZ2V0LmNvbnJlbGlkPSdydjIyMV9zY29yZXMuYXJl
+          bmFfZGVmaW5pdGlvbnMnOjpyZWdjbGFzcyBBTkQgdGFyZ2V0LmNvbnR5cGU9J2MnCisgICAgQU5E
+          IEVYSVNUUyAoCisgICAgICBTRUxFQ1QgMSBGUk9NIHBnX2NhdGFsb2cucGdfY29uc3RyYWludCBy
+          ZWZlcmVuY2UKKyAgICAgIFdIRVJFIHJlZmVyZW5jZS5jb25yZWxpZD0ncGdfdGVtcC5ydjIyM19s
+          ZWdhY3lfbWV0cmljX3JlZmVyZW5jZSc6OnJlZ2NsYXNzIEFORCByZWZlcmVuY2UuY29udHlwZT0n
+          YycKKyAgICAgICAgQU5EIHBnX2NhdGFsb2cucGdfZ2V0X2V4cHIodGFyZ2V0LmNvbmJpbix0YXJn
+          ZXQuY29ucmVsaWQpPXBnX2NhdGFsb2cucGdfZ2V0X2V4cHIocmVmZXJlbmNlLmNvbmJpbixyZWZl
+          cmVuY2UuY29ucmVsaWQpCisgICAgKQorIExPT1AKKyAgUkFJU0UgTk9USUNFICdSZXBsYWNpbmcg
+          bGVnYWN5IEFyZW5hIG1ldHJpYyBDSEVDSzogJScsYy5jb25uYW1lOworICBFWEVDVVRFIGZvcm1h
+          dCgnQUxURVIgVEFCTEUgcnYyMjFfc2NvcmVzLmFyZW5hX2RlZmluaXRpb25zIERST1AgQ09OU1RS
+          QUlOVCAlSScsYy5jb25uYW1lKTsKKyBFTkQgTE9PUDsKK0VORCAkbGVnYWN5X21ldHJpYyQ7CiBB
+          TFRFUiBUQUJMRSBydjIyMV9zY29yZXMuYXJlbmFfZGVmaW5pdGlvbnMgRFJPUCBDT05TVFJBSU5U
+          IElGIEVYSVNUUyBhcmVuYV9jaGFsbGVuZ2VfbWV0cmljX2NoZWNrOwogQUxURVIgVEFCTEUgcnYy
+          MjFfc2NvcmVzLmFyZW5hX2RlZmluaXRpb25zIEFERCBDT05TVFJBSU5UIGFyZW5hX2NoYWxsZW5n
+          ZV9tZXRyaWNfY2hlY2sgQ0hFQ0soCiAgbWV0cmljIElOICgncG9pbnRzJywndGltZV9jcycsJ3Rp
+          bWVfbGVmdF9jcycsJ2Rpc3RhbmNlJywnY291bnQnKSBBTkQKZGlmZiAtLWdpdCBhL3Rlc3RzL3J2
+          MjIzX2FyZW5hX3JlZ2lvbnNfc3FsX3Rlc3Quc3FsIGIvdGVzdHMvcnYyMjNfYXJlbmFfcmVnaW9u
+          c19zcWxfdGVzdC5zcWwKLS0tIGEvdGVzdHMvcnYyMjNfYXJlbmFfcmVnaW9uc19zcWxfdGVzdC5z
+          cWwKKysrIGIvdGVzdHMvcnYyMjNfYXJlbmFfcmVnaW9uc19zcWxfdGVzdC5zcWwKQEAgLTEsNyAr
+          MSwyMSBAQAogXHNldCBPTl9FUlJPUl9TVE9QIG9uCiBSRVNFVCBST0xFOworLS0gUjExIGNyZWF0
+          ZXMgYSB0YWJsZS1sZXZlbCwgYXV0b21hdGljYWxseSBuYW1lZCBDSEVDSyBvbiB0d28gY29sdW1u
+          cy4KKy0tIEFsc28gc2ltdWxhdGUgYW5vdGhlciBuYW1lIGFuZCBhIHNlcGFyYXRlbHkgbmFtZWQg
+          d2hpdGVsaXN0OiB0aGUgZml4IG11c3QKKy0tIHJlcGxhY2UgYWxsIGV4YWN0IG9sZCBtZXRyaWMg
+          Y29udHJhY3RzIHdpdGhvdXQgcmVtb3Zpbmcgb3RoZXIgY2hlY2tzLgorQUxURVIgVEFCTEUgcnYy
+          MjFfc2NvcmVzLmFyZW5hX2RlZmluaXRpb25zIEFERCBDT05TVFJBSU5UIHJ2MjIzX3FhX29sZF9t
+          ZXRyaWNfYWxpYXMKKyBDSEVDSyhtZXRyaWMgSU4gKCdwb2ludHMnLCd0aW1lX2NzJykgQU5EICht
+          ZXRyaWM8Pid0aW1lX2NzJyBPUiBtYXhpbXVtPD0zNTk5OTk5OSkpOworQUxURVIgVEFCTEUgcnYy
+          MjFfc2NvcmVzLmFyZW5hX2RlZmluaXRpb25zIEFERCBDT05TVFJBSU5UIHJ2MjIzX3FhX29sZF93
+          aGl0ZWxpc3QKKyBDSEVDSyhtZXRyaWMgSU4gKCdwb2ludHMnLCd0aW1lX2NzJykpOworQUxURVIg
+          VEFCTEUgcnYyMjFfc2NvcmVzLmFyZW5hX2RlZmluaXRpb25zIEFERCBDT05TVFJBSU5UIHJ2MjIz
+          X3FhX2tlZXBfbWV0cmljX2NoZWNrCisgQ0hFQ0sobGVuZ3RoKG1ldHJpYyk+MCk7CiBcaXIgLi4v
+          c3VwYWJhc2UvcnYyMjNfYXJlbmFfcmVnaW9ucy5zcWwKIFxpciAuLi9zdXBhYmFzZS9ydjIyM19h
+          cmVuYV9yZWdpb25zLnNxbAorRE8gJCQgQkVHSU4KKyBBU1NFUlQgTk9UIEVYSVNUUyhTRUxFQ1Qg
+          MSBGUk9NIHBnX2NvbnN0cmFpbnQgV0hFUkUgY29ucmVsaWQ9J3J2MjIxX3Njb3Jlcy5hcmVuYV9k
+          ZWZpbml0aW9ucyc6OnJlZ2NsYXNzIEFORCBjb25uYW1lIElOICgncnYyMjNfcWFfb2xkX21ldHJp
+          Y19hbGlhcycsJ3J2MjIzX3FhX29sZF93aGl0ZWxpc3QnKSk7CisgQVNTRVJUIEVYSVNUUyhTRUxF
+          Q1QgMSBGUk9NIHBnX2NvbnN0cmFpbnQgV0hFUkUgY29ucmVsaWQ9J3J2MjIxX3Njb3Jlcy5hcmVu
+          YV9kZWZpbml0aW9ucyc6OnJlZ2NsYXNzIEFORCBjb25uYW1lPSdydjIyM19xYV9rZWVwX21ldHJp
+          Y19jaGVjaycpOworIEFTU0VSVCBFWElTVFMoU0VMRUNUIDEgRlJPTSBwZ19jb25zdHJhaW50IFdI
+          RVJFIGNvbnJlbGlkPSdydjIyMV9zY29yZXMuYXJlbmFfZGVmaW5pdGlvbnMnOjpyZWdjbGFzcyBB
+          TkQgY29ubmFtZT0nYXJlbmFfY2hhbGxlbmdlX21ldHJpY19jaGVjaycpOworRU5EICQkOwogQkVH
+          SU47CiBVUERBVEUgcnYyMjFfc2NvcmVzLmNvbnRyb2wgU0VUIGVuYWJsZWQ9dHJ1ZTsKIFNFTEVD
+          VCBzZXRfY29uZmlnKCdyZXF1ZXN0Lmp3dC5jbGFpbS5zdWInLCcnLHRydWUpOwpAQCAtMzUsNiAr
+          NDksMjQgQEAKICBBU1NFUlQgcnYyMjFfc2NvcmVzLmdhbWVfZ3JvdXAoJ2FyZW5hLXJlZ2lvbnMt
+          Zml4dHVyZS1yMTI4LXYxJyk9J2FyZW5hLXJlZ2lvbnMtZml4dHVyZSc7CiAgQVNTRVJUIHJ2MjIx
+          X3Njb3Jlcy52YWxpZF9zY29yZSgnYXJlbmEtcmVnaW9ucy1maXh0dXJlLXIxMjgtdjEnLDIwMCk7
+          CiAgQVNTRVJUIE5PVCBoYXNfdGFibGVfcHJpdmlsZWdlKCdhbm9uJywncnYyMjFfc2NvcmVzLmFy
+          ZW5hX2RlZmluaXRpb25zJywnSU5TRVJUJyk7CitFTkQgJCQ7CistLSBJbnZhbGlkIG1ldHJpY3Ms
+          IGV4Y2Vzc2l2ZSBjbG9jayBsaW1pdHMsIGFuZCBpbnZhbGlkIGJvdW5kcyBtdXN0IHN0aWxsIGZh
+          aWwuCitETyAkJCBCRUdJTgorIEJFR0lOCisgIElOU0VSVCBJTlRPIHJ2MjIxX3Njb3Jlcy5hcmVu
+          YV9kZWZpbml0aW9ucyh2ZXJzaW9uX2lkLGJvYXJkX2dyb3VwLG1heGltdW0sc2NvcmVfc3RlcCxt
+          ZXRyaWMpCisgICBWQUxVRVMoJ2FyZW5hLXIyMGMtaW52YWxpZC12MScsJ2FyZW5hLXIyMGMtaW52
+          YWxpZCcsMTAwLDEsJ3Vua25vd24nKTsKKyAgUkFJU0UgRVhDRVBUSU9OICdJbnZhbGlkIG1ldHJp
+          YyB3YXMgYWNjZXB0ZWQnIFVTSU5HIEVSUkNPREU9J1hYMDAwJzsKKyBFWENFUFRJT04gV0hFTiBj
+          aGVja192aW9sYXRpb24gVEhFTiBOVUxMOyBFTkQ7CisgQkVHSU4KKyAgSU5TRVJUIElOVE8gcnYy
+          MjFfc2NvcmVzLmFyZW5hX2RlZmluaXRpb25zKHZlcnNpb25faWQsYm9hcmRfZ3JvdXAsbWF4aW11
+          bSxzY29yZV9zdGVwLG1ldHJpYykKKyAgIFZBTFVFUygnYXJlbmEtcjIwYy10aW1lY2FwLXYxJywn
+          YXJlbmEtcjIwYy10aW1lY2FwJywzNjAwMDAwMCwxLCd0aW1lX2xlZnRfY3MnKTsKKyAgUkFJU0Ug
+          RVhDRVBUSU9OICdJbnZhbGlkIGNsb2NrIGxpbWl0IHdhcyBhY2NlcHRlZCcgVVNJTkcgRVJSQ09E
+          RT0nWFgwMDAnOworIEVYQ0VQVElPTiBXSEVOIGNoZWNrX3Zpb2xhdGlvbiBUSEVOIE5VTEw7IEVO
+          RDsKKyBCRUdJTgorICBJTlNFUlQgSU5UTyBydjIyMV9zY29yZXMuYXJlbmFfZGVmaW5pdGlvbnMo
+          dmVyc2lvbl9pZCxib2FyZF9ncm91cCxtYXhpbXVtLHNjb3JlX3N0ZXAsbWV0cmljKQorICAgVkFM
+          VUVTKCdhcmVuYS1yMjBjLWJhZHN0ZXAtdjEnLCdhcmVuYS1yMjBjLWJhZHN0ZXAnLDEwMCwxMDEs
+          J2NvdW50Jyk7CisgIFJBSVNFIEVYQ0VQVElPTiAnSW52YWxpZCBzY29yZSBzdGVwIHdhcyBhY2Nl
+          cHRlZCcgVVNJTkcgRVJSQ09ERT0nWFgwMDAnOworIEVYQ0VQVElPTiBXSEVOIGNoZWNrX3Zpb2xh
+          dGlvbiBUSEVOIE5VTEw7IEVORDsKIEVORCAkJDsKIC0tIE5hbWVkIGNoYWxsZW5nZSBib2FyZHMg
+          aGF2ZSBpbmRlcGVuZGVudCBjb250cmFjdHMsIGFuZCB0aW1lIHJlbWFpbmluZyBpcyBoaWdoZXIt
+          aXMtYmV0dGVyLgogSU5TRVJUIElOVE8gcnYyMjFfc2NvcmVzLmFyZW5hX2RlZmluaXRpb25zKHZl
+          cnNpb25faWQsYm9hcmRfZ3JvdXAsbWF4aW11bSxzY29yZV9zdGVwLG1ldHJpYykKQEAgLTc2LDQg
+          KzEwOCw1IEBACiBFTkQgJCQ7CiBSRVNFVCBST0xFOwogUk9MTEJBQ0s7CitBTFRFUiBUQUJMRSBy
+          djIyMV9zY29yZXMuYXJlbmFfZGVmaW5pdGlvbnMgRFJPUCBDT05TVFJBSU5UIHJ2MjIzX3FhX2tl
+          ZXBfbWV0cmljX2NoZWNrOwogXGVjaG8gUEFTUzogbWVyZ2VkIHJlZ2lvbmFsIGJvYXJkcywgcGVy
+          LXZlcnNpb24gdmFsaWRhdGlvbiwgdGltZXN0YW1wcywgcG9pbnRzLCBlbGFwc2VkIHRpbWUsIHRp
+          bWUgcmVtYWluaW5nLCBjb3VudHMgYW5kIGRpc3RhbmNlIHJhbmtpbmcK
+          R20C_PATCH
+          echo "3068b4fb95fd0291df7352a94b6cda0a85cd1f15ab0437dbab0c5e5a5cd2a7d3  $RUNNER_TEMP/rv223-r20c-sql-fix.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r20c-sql-fix.patch"
+          git apply "$RUNNER_TEMP/rv223-r20c-sql-fix.patch"
+          echo "f6e1e04b4339a33dd9dd4d2a05fdac0f3c236ab44ffde6239824a852d9495f0e  supabase/rv223_arena_regions.sql" | sha256sum -c
+      - name: Apply R21 release polish and PS1 quick menu
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "790b09239075204562954356f3ac60fcf1f57e98d95a2ca502067657df0c7a37  $RUNNER_TEMP/rv223-r21-release-polish.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r21-release-polish.patch"
+          git apply "$RUNNER_TEMP/rv223-r21-release-polish.patch"
+      - name: Apply exact R22 artwork and help center fix
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "c55e319e4e7cd5f61040c40049d530c3000a9a6a4be1b7fc50359a8d042ad807  $RUNNER_TEMP/rv223-r22-covers-tutorial.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r22-covers-tutorial.patch"
+          git apply "$RUNNER_TEMP/rv223-r22-covers-tutorial.patch"
+      - name: Apply exact R22b final cover review
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "b9dc3bfb3eba0275678b6e95de52e285fe364d4948a44b6614f1bb0c6faea087  $RUNNER_TEMP/rv223-r22b-final-covers.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r22b-final-covers.patch"
+          git apply "$RUNNER_TEMP/rv223-r22b-final-covers.patch"
+      - name: Apply exact R22c Gradius cover reference
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "7df242b3987e02dfb6967c984854230c6e09e3dc4c2f2a7ee30efdec3e959a2b  $RUNNER_TEMP/rv223-r22c-gradius-cover.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r22c-gradius-cover.patch"
+          git apply "$RUNNER_TEMP/rv223-r22c-gradius-cover.patch"
+      - name: Apply exact R23 release speed and artwork polish
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "e813d19f6996398204fa1e3ffb6757958018d0e99167a9189ac2f7888fe7a476  $RUNNER_TEMP/rv223-r23-release-speed-artwork.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r23-release-speed-artwork.patch"
+          git apply "$RUNNER_TEMP/rv223-r23-release-speed-artwork.patch"
+      - name: Apply exact R24 resumable downloads and Favorites cleanup
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "8b9f0c7c320320a6d6d6d3cafeceb3ca6f69b9a388b006d5e2bf6577c41b6ae4  $RUNNER_TEMP/rv223-r24-resumable-downloads.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r24-resumable-downloads.patch"
+          git apply "$RUNNER_TEMP/rv223-r24-resumable-downloads.patch"
+      - name: Apply exact R25 Special Challenge groups and cover preview
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "3e8b4a366279023a5a5afb599f9d858def05b60da31e8d4fd04b9a62f0fc59a8  $RUNNER_TEMP/rv223-r25-special-challenges.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r25-special-challenges.patch"
+          git apply "$RUNNER_TEMP/rv223-r25-special-challenges.patch"
+      - name: Repair outdated R5 profile-refresh and settings regression assertions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "f142e681421f0f579a050e7dbd6e8de8c58d0ed0fae91ce610831222f3706e91  tests/rv223_r5_polish_source_test.py" | sha256sum -c
+          echo "fa1d91bfe0d8fd1118989051ff7f704da14640a09669fd4658ba038390b47995  tests/help_settings_test.cpp" | sha256sum -c
+          cat > "$RUNNER_TEMP/rv223-r25a-qa.patch" <<'R25A_QA'
+          --- a/tests/rv223_r5_polish_source_test.py
+          +++ b/tests/rv223_r5_polish_source_test.py
+          @@ -30,7 +30,10 @@
+           assert m.index('ecGlobalCancelForExec();') < m.index('const bool metadataSaved=lib.saveMetadata(),cacheSaved=lib.saveCache();') < m.index('ecGlobalStop(); // Game lease')
+           assert 'performance-transitions.txt' in m
+           assert 'ecPresenceNext=now;ecPresenceAt=0;ecLiveModeCancelled=ecLiveBusy;' in c
+          -assert '||profileRefresh;' in p
+          +# R23 gives Now Playing priority over a passive profile refresh only.
+          +assert '||ecCommunityLaunch.pending()||(profileRefresh&&!ecNowPlayingOpen);' in p
+          +assert 'const bool profileRefresh=hub&&!ecCommunityPage&&!ecGuestMode&&' in p
+          +assert 'ecLiveRequestAction==CommunityAction::Status||ecLiveRequestAction==CommunityAction::ValidateParked' in p
+           assert 'ecLiveFounderGrant.valid(ecLive.generation(),now)' in c
+           assert 'PassivePriority=0x10000110' in read('include/update_worker.hpp')
+           print('PASS: Arena index and focus, truthful badge display, bounded retained UI textures, asynchronous fallback refill, earlier cancellation, preserved account gates')
+          --- a/tests/help_settings_test.cpp
+          +++ b/tests/help_settings_test.cpp
+          @@ -34,17 +34,17 @@
+               std::set<int> visible;
+               for(int cat=0;cat<CategoryCount;++cat){
+                   for(int lang=0;lang<3;++lang){assert(*local(CategoryTitles[size_t(cat)],lang));assert(*local(CategorySubtitles[size_t(cat)],lang));}
+          -        for(int id:settingIds(cat)){assert(id>=0&&id<=CatalogUpdateAction);assert(visible.insert(id).second);}
+          +        for(int id:settingIds(cat)){assert(id>=0&&id<=ArenaArtworkAction);assert(visible.insert(id).second);}
+               }
+               assert(visible.erase(TutorialAction)==1);assert(visible.erase(ImportDescriptionAction)==1);assert(visible.erase(AutoUpdateChecksAction)==1);assert(visible.erase(SeasonalThemeAction)==1);assert(visible.erase(ReturnDestinationAction)==1);
+          -    assert(visible.erase(CustomizationAction)==1);assert(visible.erase(CatalogUpdateAction)==1);
+          +    assert(visible.erase(CustomizationAction)==1);assert(visible.erase(CatalogUpdateAction)==1);assert(visible.erase(ArenaArtworkAction)==1);
+               assert(visible.size()==41);assert(!visible.count(26)&&!visible.count(27));
+               for(int id=0;id<47;++id)assert(visible.count(id)==size_t(id!=21&&id!=24&&id!=26&&id!=27&&id!=43&&id!=44));
+               assert(settingIds(General)==(std::vector<int>{0,2,3,4,5,6,SeasonalThemeAction}));
+               assert(settingIds(Library)==(std::vector<int>{15,17,30,13,14,36,32,18}));
+               assert(settingIds(Automation)==(std::vector<int>{42,45,46}));
+               assert(settingIds(Emulator)==(std::vector<int>{7,8,9,10,11,12,16,ReturnDestinationAction}));
+          -    assert(settingIds(OnlineFiles)==(std::vector<int>{31,CatalogUpdateAction,33,35,37,CustomizationAction,38,39,40,41,AutoUpdateChecksAction}));
+          +    assert(settingIds(OnlineFiles)==(std::vector<int>{31,CatalogUpdateAction,33,35,37,ArenaArtworkAction,CustomizationAction,38,39,40,41,AutoUpdateChecksAction}));
+               assert(settingIds(Performance)==(std::vector<int>{19,28}));
+               assert(settingIds(Files)==(std::vector<int>{25,22,23,ImportDescriptionAction}));
+               assert(settingIds(HelpCommunity)==(std::vector<int>{TutorialAction,34}));
+          R25A_QA
+          echo "92bf1be379bbbc9e4f105883ca00a52ff45b300f082a1cb20cfa7ffd43ab0992  $RUNNER_TEMP/rv223-r25a-qa.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r25a-qa.patch"
+          git apply "$RUNNER_TEMP/rv223-r25a-qa.patch"
+          echo "9344e2d9b49046c61c93c143fb607f4d6924f19b001057b895d38c1d4fd94051  tests/rv223_r5_polish_source_test.py" | sha256sum -c
+          echo "cdaadf1d91e1eec88cc2ea0be08b2f35471fb6e621e481f93991c6bae13e8a4e  tests/help_settings_test.cpp" | sha256sum -c
+          python3 tests/rv223_r5_polish_source_test.py
+      - name: Apply exact R25b download size diagnostics and regression tests
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          echo "322b76c34fbf4a42f5fd83aec6e8092536b187224f1426fee834c51bd5ea0f76  include/resumable_download.hpp" | sha256sum -c
+          echo "fba9e7c714232ec382ac549718e02025e3d1491213a825856d8d1a05d7815997  tests/rv223_r24_resumable_download_test.cpp" | sha256sum -c
+          echo "0f72cec55721122abf5acaf15810e83e489fc40e689c2da543d57fd532a6e101  tests/update_pipeline_test.cpp" | sha256sum -c
+          cat > "$RUNNER_TEMP/rv223-r25b-download-diagnostics.patch" <<'R25B_DOWNLOAD'
+          --- a/include/resumable_download.hpp
+          +++ b/include/resumable_download.hpp
+          @@ -31,6 +31,15 @@
+           inline bool complete(const HttpResponse& r){
+               return r.ok&&(r.httpStatus==200||(r.httpStatus==206&&r.rangeVerified));
+           }
+          +// Do not retain effective URLs or successful-response metadata when local
+          +// validation rejects a stream. The HTTP status alone is not proof of success.
+          +inline HttpResponse rejectStream(const HttpResponse& r,const char* error){
+          +    HttpResponse failure;
+          +    failure.httpStatus=r.httpStatus;
+          +    failure.phase=r.phase;
+          +    failure.error=error;
+          +    return failure;
+          +}
+           inline void waitTick(){
+           #ifdef __vita__
+               sceKernelDelayThread(20000);
+          @@ -60,7 +69,7 @@
+                       req.rangeStart=before;req.rangeTotal=total;
+                       req.rangeLength=total-before;req.maxBytes=req.rangeLength;
+                   }
+          -        bool sinkFailed=false, interruptedSink=false;
+          +        bool sinkFailed=false, lengthExceeded=false, interruptedSink=false;
+                   const auto interrupt=[&]{return stopped()||control.snapshot()!=initial;};
+                   auto r=backend(req,[&](const std::uint8_t* p,std::size_t n){
+                       if(interrupt()){interruptedSink=true;return false;}
+          @@ -68,15 +77,17 @@
+                       const auto discard=skip<n?skip:std::uint64_t(n);
+                       skip-=discard;p+=discard;n-=std::size_t(discard);
+                       if(!n)return true;
+          -            if(n>total-written||!sink(p,n)){sinkFailed=true;return false;}
+          +            if(n>total-written){sinkFailed=true;lengthExceeded=true;return false;}
+          +            if(!sink(p,n)){sinkFailed=true;return false;}
+                       written+=n;return true;
+                   },interrupt,[](std::uint64_t,std::uint64_t){});
+                   if(stopped()){r.ok=false;r.cancelled=true;r.error="Cancelled";return r;}
+          -        if(sinkFailed){r.ok=false;r.cancelled=false;r.error="Destination rejected download";return r;}
+          -        if(complete(r)){
+          -            if(written!=total||skip||(ranged?!(r.httpStatus==206&&r.rangeVerified&&r.rangeStart==before&&r.rangeLength==total-before&&r.rangeTotal==total):r.httpStatus!=200)){
+          -                r.ok=false;r.error="Invalid complete asset or resumed length";
+          -            }
+          +        if(sinkFailed)return rejectStream(r,lengthExceeded?"Asset stream exceeds declared size; declared size does not match":"Destination rejected download");
+          +        if(r.ok&&(r.httpStatus==200||r.httpStatus==206)){
+          +            if(ranged?!(r.httpStatus==206&&r.rangeVerified&&r.rangeStart==before&&r.rangeLength==total-before&&r.rangeTotal==total):r.httpStatus!=200)
+          +                return rejectStream(r,"Invalid complete asset or resumed range");
+          +            if(written!=total||skip)
+          +                return rejectStream(r,"Asset stream truncated or declared size does not match");
+                       return r;
+                   }
+                   // A genuine pause never accepts an invalid range or other protocol
+          --- a/tests/rv223_r24_resumable_download_test.cpp
+          +++ b/tests/rv223_r24_resumable_download_test.cpp
+          @@ -37,6 +37,36 @@
+                   if(mode==0||mode==1||mode==6){assert(download::complete(result)&&output==source);}
+                   else{assert(!download::complete(result));if(mode==2)assert(result.cancelled&&calls==1);if(mode==4||mode==5)assert(output==source.substr(0,7));}
+               }
+          +    // A transport reporting HTTP success cannot override exact length or range
+          +    // validation. Rejected results expose no completed-response metadata.
+          +    for(int mode=0;mode<5;++mode){
+          +        PauseControl pause;std::string output;int calls=0;
+          +        auto rejected=download::run([&](const StreamRequest& q,const StreamSink& sink,const Stop& cancel,const Progress&){
+          +            HttpResponse r;++calls;
+          +            r.httpStatus=200;r.ok=true;r.finalUrl="https://github.com/fixture";r.githubRequestId="fixture";
+          +            auto emit=[&](size_t a,size_t b){return sink(reinterpret_cast<const uint8_t*>(source.data()+a),b-a);};
+          +            if((mode==2||mode==3)&&calls==1){
+          +                assert(emit(0,7));assert(pause.toggle());assert(pause.toggle());assert(cancel());
+          +                r.ok=false;r.cancelled=true;r.finalUrl.clear();return r;
+          +            }
+          +            if(mode==0){assert(emit(0,7));}
+          +            else if(mode==1){assert(emit(0,7));assert(!emit(0,source.size()));}
+          +            else if(mode==2||mode==3){
+          +                assert(q.rangeStart==7);assert(emit(7,mode==2?10:source.size()));
+          +                r.httpStatus=206;r.rangeVerified=mode==2;r.rangeStart=7;r.rangeLength=q.rangeLength;r.rangeTotal=q.rangeTotal;
+          +            }else{
+          +                assert(emit(0,source.size()));r.httpStatus=206;
+          +                r.rangeVerified=true;r.rangeLength=source.size();r.rangeTotal=source.size();
+          +            }
+          +            return r;
+          +        },req,[&](const uint8_t* p,size_t n){output.append(reinterpret_cast<const char*>(p),n);return true;},[]{return false;},pause);
+          +        assert(!download::complete(rejected)&&!rejected.ok&&!rejected.cancelled&&!pause.active());
+          +        assert(rejected.finalUrl.empty()&&rejected.githubRequestId.empty()&&!rejected.rangeVerified);
+          +        if(mode<=2)assert(rejected.error.find("declared size does not match")!=std::string::npos);
+          +        else assert(rejected.error=="Invalid complete asset or resumed range");
+          +        assert(output==source.substr(0,mode<2?7:mode==2?10:source.size()));
+          +        assert(calls==((mode==2||mode==3)?2:1));
+          +    }
+               // A worker must stay paused with its part intact until the UI resumes it.
+               PauseControl control;std::atomic<bool> reached{false},stop{false};std::string bytes;
+               HttpResponse result;int attempts=0;
+          @@ -61,5 +91,5 @@
+               auto bad=req;bad.rangeTotal=33*MiB;bad.rangeStart=bad.rangeTotal-5;assert(!allowed(bad));
+               bad=req;bad.rangeStart=0;assert(!allowed(bad));bad=req;bad.rangeLength=4;assert(!allowed(bad));
+               bad=req;bad.allowedHosts.push_back("other.test");assert(!allowed(bad));
+          -    std::cout<<"PASS: full and resumed transfers, exact Range validation, fallback replay, pause and cancellation, rejected sink, official asset cap\n";
+          +    std::cout<<"PASS: full and resumed transfers, exact Range validation, fallback replay, pause and cancellation, rejected sink, short/oversized asset and invalid range diagnostics, official asset cap\n";
+           }
+          --- a/tests/update_pipeline_test.cpp
+          +++ b/tests/update_pipeline_test.cpp
+          @@ -305,8 +305,10 @@
+                       "Verification failed", "SHA-256 mismatch");
+               refusal("declared-size mismatch", bytes, sha(bytes), bytes.size() + 1,
+                       "Download failed", "declared size does not match");
+          +    refusal("declared-size overrun", bytes, sha(bytes), bytes.size() - 1,
+          +            "Download failed", "declared size does not match");
+               std::cout << "update_pipeline_test: " << checks << " checks passed; 1 end-to-end success, "
+          -                 "4 refusals; injected synthetic transport ONLY; real core/package/install/URL policy.\n"
+          +                 "5 refusals; injected synthetic transport ONLY; real core/package/install/URL policy.\n"
+                            "NOT live TLS/GitHub, real UI/grid/relaunch, hardware or power-loss qualification.\n";
+               return 0;
+             } catch (const std::exception &e) {
+          R25B_DOWNLOAD
+          echo "1eaf50b737b91100d3cea2a5c01c419d354ffa14c40ec91f048cee49cf825b78  $RUNNER_TEMP/rv223-r25b-download-diagnostics.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-r25b-download-diagnostics.patch"
+          git apply "$RUNNER_TEMP/rv223-r25b-download-diagnostics.patch"
+          echo "f7a44a2da504199aab350886338ecef3668c6287886278d539ef36f037e74a07  include/resumable_download.hpp" | sha256sum -c
+          echo "faf01ae4487579899638c8a22f17127af258ef0d33a2edce44ce3f1bd46e7be8  tests/rv223_r24_resumable_download_test.cpp" | sha256sum -c
+          echo "812ee3e4675ec18bca0caf0e49b288760564a69ed07552b034b052dd95a79c38  tests/update_pipeline_test.cpp" | sha256sum -c
+      - name: Install host QA and native compiler dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config git curl bzip2 unzip gnupg ca-certificates python3-pil python3-msgpack python3-requests python3-numpy libpng-dev libjpeg-dev zlib1g-dev postgresql openssl
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/rv-llvm.gpg > /dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/rv-llvm.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/rv-llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-21 llvm-21 lld-21 clang-format-21
+          sudo ln -sf /usr/bin/clang-format-21 /usr/local/bin/clang-format
+          echo "LIBCLANG_PATH=/usr/lib/llvm-21/lib" >> "$GITHUB_ENV"
+      - name: Verify R23 artwork, Recent cleanup, and priority read paths
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tests/rv223_r23_release_polish_source_test.py
+      - name: Verify R24 download pause, resume, cancellation and list cleanup
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv223_r24_resumable_download_test.cpp -pthread -o "$RUNNER_TEMP/rv223-r24-downloads"
+          "$RUNNER_TEMP/rv223-r24-downloads"
+          python3 tests/rv223_r24_download_ui_source_test.py
+      - name: Verify the exact Gradius Gaiden Japan Rev 1 cover reference
+        working-directory: RetroVaultVita
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tests/test_gradius_art_reference.py
+          python3 tools/verify_gradius_art_reference.py --out include/arena_gradius_cover_data.hpp
+      - name: Verify R21 artwork cache, pack progress and PS1 quick menu
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tests/rv223_r21_release_polish_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv223_r21_release_polish_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-r21-polish"
+          "$RUNNER_TEMP/rv223-r21-polish"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/ps1_disk_test.cpp -o "$RUNNER_TEMP/rv223-r21-ps1-menu"
+          "$RUNNER_TEMP/rv223-r21-ps1-menu"
+      - name: Verify R22 catalogue artwork and localized tutorial
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tests/rv223_r22_arena_tutorial_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/eclipse_help_center_test.cpp -o "$RUNNER_TEMP/rv223-r22-tutorial"
+          "$RUNNER_TEMP/rv223-r22-tutorial"
+      - name: Verify R22b exact cover aliases and title-card fallback
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD -ffunction-sections -fdata-sections tests/rv223_r22b_cover_alias_test.cpp src/catalog.cpp -Wl,--gc-sections -Ithird_party/sqlite -o "$RUNNER_TEMP/rv223-r22b-art"
+          "$RUNNER_TEMP/rv223-r22b-art"
+          python3 - <<'PYCODE'
+          import hashlib,json
+          from pathlib import Path
+          from PIL import Image
+          root=Path('assets/arena')
+          entry=next(e for e in json.loads((root/'art-index.json').read_text())['entries'] if e['console']==11 and e['title']=='Gradius Gaiden')
+          p=root/entry['asset']
+          assert hashlib.sha256(p.read_bytes()).hexdigest()==entry['sha256']
+          with Image.open(p) as im: im.verify()
+          PYCODE
+      - name: Validate Arena and reward SQL on disposable local PostgreSQL only
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          PG="$(pg_config --bindir)"
+          qa="$(mktemp -d)"
+          mkdir -m 700 "$qa/socket"
+          "$PG/initdb" -D "$qa/data" -A trust --no-locale >/dev/null
+          "$PG/pg_ctl" -D "$qa/data" -l "$qa/log" -o "-h '' -k $qa/socket" -w start
+          trap '"$PG/pg_ctl" -D "$qa/data" -m fast -w stop >/dev/null || true' EXIT
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_rewards_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_highscores_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_drmario_rev1_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv222_retro_arena_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv223_arena_notice_details_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv223_arena_leaderboards_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv223_arena_metrics_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv223_arena_regions_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv221_global_presence_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv222_presence_sql_test.sql
+          "$PG/psql" -X -h "$qa/socket" -d postgres -v ON_ERROR_STOP=1 -f tests/rv223_now_playing_sql_test.sql
+          "$PG/createdb" -h "$qa/socket" rv221_news_qa
+          "$PG/psql" -X -h "$qa/socket" -d rv221_news_qa -v ON_ERROR_STOP=1 -f tests/rv221_news_comment_timestamps_sql_test.sql
+      - name: Verify host cache, rewards, account recovery and Arena definitions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tools/arena_publish_check.cpp -o "$RUNNER_TEMP/rv223-arena-publisher"
+          python3 tests/rv223_publish_test.py "$RUNNER_TEMP/rv223-arena-publisher"
+          python3 tools/verify_arena_art.py
+          python3 tests/rv223_arena_batch_review_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv223_bundled_arena_test.cpp -o "$RUNNER_TEMP/rv223-bundled-arena"
+          "$RUNNER_TEMP/rv223-bundled-arena"
+
+          for test in rv221_account_recovery rv221_texture_recency; do
+            g++ -std=c++17 -O0 -Iinclude tests/${test}_test.cpp -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/rv221_rewards_test.cpp -pthread -o "$RUNNER_TEMP/rv221-rewards"
+          "$RUNNER_TEMP/rv221-rewards"
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/community_rv219_session_test.cpp -pthread -o "$RUNNER_TEMP/rv221-session-login"
+          "$RUNNER_TEMP/rv221-session-login"
+          for test in community_game_handoff community_presence; do
+            g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 tests/${test}_test.cpp -pthread -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          for test in community_session_runtime community_world_only_safety; do
+            g++ -std=c++17 -O0 -Iinclude tests/${test}_test.cpp -pthread -o "$RUNNER_TEMP/${test}"
+            "$RUNNER_TEMP/${test}"
+          done
+          python3 tests/rv220_source_test.py
+          python3 tests/rv221_comment_layout_source_test.py
+          python3 tests/rv221_highscore_rules_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv223_arena_browser_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-arena-browser"
+          "$RUNNER_TEMP/rv223-arena-browser"
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv223_arena_rules_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-arena-rules"
+          "$RUNNER_TEMP/rv223-arena-rules"
+          python3 tests/rv223_arena_rules_ui_test.py
+          python3 tests/rv223_arena_notice_details_test.py
+          python3 tests/rv223_arena_podium_test.py
+          python3 tests/rv223_r16_public_source_test.py
+          python3 tests/rv221_final_polish_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv221_library_highscore_badge_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv221-library-highscore-badge"
+          "$RUNNER_TEMP/rv221-library-highscore-badge"
+          python3 tests/rv221_library_badge_visual_source_test.py
+          python3 tests/rv223_r5_polish_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv222_arena_test.cpp -o "$RUNNER_TEMP/rv222-arena"
+          "$RUNNER_TEMP/rv222-arena"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 '-DRV_R6_PUBLISHABLE_KEY="test_only"' tests/global_presence_test.cpp -pthread -o "$RUNNER_TEMP/rv221-presence"
+          "$RUNNER_TEMP/rv221-presence"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 '-DRV_R6_PUBLISHABLE_KEY="test_only"' tests/rv221_presence_runtime_test.cpp -pthread -o "$RUNNER_TEMP/rv221-presence-runtime"
+          "$RUNNER_TEMP/rv221-presence-runtime"
+          python3 tests/rv221_startup_no_login_wait_test.py
+          python3 tests/rv221_chat_launch_source_test.py
+          python3 tests/rv221_network_priority_source_test.py
+          python3 tests/rv222_presence_source_test.py
+          python3 tests/rv221_guest_account_switch_source_test.py
+          python3 tests/rv221_news_summary_priority_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_sidebar_highscores_test.cpp -o "$RUNNER_TEMP/rv221-sidebar"
+          "$RUNNER_TEMP/rv221-sidebar"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_highscore_all_variants_test.cpp -o "$RUNNER_TEMP/rv221-all-variants"
+          "$RUNNER_TEMP/rv221-all-variants"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv221_prg1_cover_test.cpp -o "$RUNNER_TEMP/rv221-prg1-cover"
+          "$RUNNER_TEMP/rv221-prg1-cover"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/community_launch_queue_test.cpp -o "$RUNNER_TEMP/rv221-launch-queue"
+          "$RUNNER_TEMP/rv221-launch-queue"
+          python3 tests/community_fixture_select_routing_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/highscore_tracker_test.cpp -o "$RUNNER_TEMP/rv221-highscore-tracker"
+          "$RUNNER_TEMP/rv221-highscore-tracker"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/highscore_helper_handoff_test.cpp -o "$RUNNER_TEMP/rv221-highscore-helper"
+          "$RUNNER_TEMP/rv221-highscore-helper"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_REWARD_COLLECTION=1 tests/highscore_transport_test.cpp -o "$RUNNER_TEMP/rv221-highscore-transport"
+          "$RUNNER_TEMP/rv221-highscore-transport"
+          g++ -std=c++17 -Wall -Wextra -Werror tests/highscore_pending_probe_test.cpp -o "$RUNNER_TEMP/rv221-highscore-probes"
+          "$RUNNER_TEMP/rv221-highscore-probes"
+          g++ -std=c++17 -O0 -Iinclude tests/news_comment_list_test.cpp -o "$RUNNER_TEMP/rv221-comment-list"
+          "$RUNNER_TEMP/rv221-comment-list"
+          g++ -std=c++17 -O0 -Iinclude -DRV_R6_EXPERIMENTAL_LIVE=1 -DRV_FOUNDER_COLLECTION=1 -DRV_REWARD_COLLECTION=1 tests/news_interactions_test.cpp -o "$RUNNER_TEMP/rv221-news-comments"
+          "$RUNNER_TEMP/rv221-news-comments"
+          python3 tests/rv221_readable_posts_source_test.py
+          cmake -S . -B "$RUNNER_TEMP/rv221-host" -DRV_HOST_TESTS=ON -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_REWARD_COLLECTION=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rv221-host" --target news_art_cache_test --parallel 2
+          "$RUNNER_TEMP/rv221-host/news_art_cache_test"
+          cmake --build "$RUNNER_TEMP/rv221-host" --target online_http_test --parallel 2
+          python3 tests/online_http_range_fixture.py --fixture-only --binary "$RUNNER_TEMP/rv221-host/online_http_test" --directory "$RUNNER_TEMP/rv223-r24-range-fixture" --production-ca assets/certs/mozilla-ca.crt
+      - name: Verify independent updater routes, profile persistence and Arena cache
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 tests/rv222_r8_polish_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv222_r8_polish_test.cpp -o "$RUNNER_TEMP/rv222-r8-cache"
+          "$RUNNER_TEMP/rv222-r8-cache"
+          g++ -std=c++17 -Iinclude tests/help_settings_test.cpp -o "$RUNNER_TEMP/rv222-r8-settings"
+          "$RUNNER_TEMP/rv222-r8-settings"
+          cmake --build "$RUNNER_TEMP/rv221-host" --target profiles_test eclipse_local_profile_test --parallel 2
+          "$RUNNER_TEMP/rv221-host/profiles_test"
+          "$RUNNER_TEMP/rv221-host/eclipse_local_profile_test"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv223_disc_arena_test.cpp -o "$RUNNER_TEMP/rv223-disc-arena"
+          "$RUNNER_TEMP/rv223-disc-arena"
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv223_arena_full_pack_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-arena-full-pack"
+          "$RUNNER_TEMP/rv223-arena-full-pack"
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv223_r17_complex_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-r17-complex"
+          "$RUNNER_TEMP/rv223-r17-complex"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/rv223_r18_pokemon_test.cpp -o "$RUNNER_TEMP/rv223-r18-pokemon"
+          "$RUNNER_TEMP/rv223-r18-pokemon"
+          python3 tests/rv223_r18_progress_source_test.py
+          python3 tests/rv223_r19_special_navigation_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv223_arena_regions_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-arena-regions"
+          "$RUNNER_TEMP/rv223-arena-regions"
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tests/rv223_arena_complex_download_test.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-arena-complex-download"
+          "$RUNNER_TEMP/rv223-arena-complex-download"
+          python3 tests/rv223_arena_complex_download_source_test.py
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -Iinclude -Ithird_party/sqlite -ffunction-sections -fdata-sections tools/arena_phase2_queue.cpp src/catalog.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv223-r18-queue"
+          "$RUNNER_TEMP/rv223-r18-queue" > "$RUNNER_TEMP/phase2-ci-queue.json"
+          python3 tests/rv223_r18_phase2_review_test.py "$RUNNER_TEMP/phase2-ci-queue.json"
+          python3 - "$RUNNER_TEMP/Phase2-93-Queue.json" "$RUNNER_TEMP/phase2-ci-expected-queue.json" <<'R25A_QUEUE'
+          import json, pathlib, sys
+          old = pathlib.Path(sys.argv[1]).read_text()
+          tasks = json.loads(old)["tasks"]
+          assert len(tasks) == 93
+          assert sum(t["console"] == 11 and t["platform"] == "PlayStation" for t in tasks) == 15
+          assert old.count('"platform": "PlayStation"') == 15
+          pathlib.Path(sys.argv[2]).write_text(old.replace('"platform": "PlayStation"', '"platform": "PlayStation 1"'))
+          R25A_QUEUE
+          cmp "$RUNNER_TEMP/phase2-ci-queue.json" "$RUNNER_TEMP/phase2-ci-expected-queue.json"
+          python3 tests/rv223_arena_batch_review_test.py
+          cmake --build "$RUNNER_TEMP/rv221-host" --target rc1_cache_test update_install_test update_pipeline_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/rv221-host" -R '^(rc1_cache|update_install|update_pipeline)_test$' --output-on-failure
+          g++ -std=c++17 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include -Ithird_party -DRV_HOST_PREVIEW -DRV_ONLINE_WORK_TESTING -DRV_CLOSED_COMMUNITY_TEST -DRV_R6_EXPERIMENTAL_LIVE -DRV_FOUNDER_COLLECTION -DRV_REWARD_COLLECTION -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD '-DRV_R6_PUBLISHABLE_KEY="test_only"' -DSCE_GXM_TEXTURE_FILTER_POINT=SCE_GXM_TEXTURE_FILTER_LINEAR src/main.cpp
+      - name: Verify PC Engine / CD import, Wi-Fi and PS1 regression
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import re
+          html=Path('src/transfer.cpp').read_text().split('R"HTML(',1)[1].split(')HTML"',1)[0]
+          Path('/tmp/rv222-wifi.js').write_text(re.search(r'<script>(.*?)</script>',html,re.S).group(1))
+          PYCODE
+          node --check /tmp/rv222-wifi.js
+          cmake -S . -B "$RUNNER_TEMP/rv222-pce-host" -DRV_HOST_TESTS=ON -DRV_WITH_PS1=ON -DRV_WITH_PCE=ON -DRV_WITH_SEGACD=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target rv222_pce_transfer_test ps1_media_test transfer_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/rv222-pce-host" --output-on-failure -R '^(rv222_pce_transfer_test|ps1_media_test|transfer_test)$'
+      - name: Verify R22 independent artwork cache worker and reviewed display aliases
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target online_work_test --parallel 2
+          "$RUNNER_TEMP/rv222-pce-host/online_work_test" --arena-only
+          "$RUNNER_TEMP/rv222-pce-host/online_work_test" --require-gradius
+      - name: Verify expandable catalog and legacy pack transport
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude -DRV_WITH_PS1=1 tests/ps1_feed_policy_test.cpp -o "$RUNNER_TEMP/rv222-catalog-transport-test"
+          "$RUNNER_TEMP/rv222-catalog-transport-test"
+          g++ -std=c++17 -Wall -Wextra -Werror -Iinclude tests/official_update_transport_test.cpp -o "$RUNNER_TEMP/rv222-official-transport-test"
+          "$RUNNER_TEMP/rv222-official-transport-test"
+          for mode in pce-all legacy; do
+            flags=()
+            if [[ "$mode" == pce-all ]]; then flags=(-DRV_WITH_PS1=1 -DRV_WITH_PCE=1 -DRV_WITH_SEGACD=1); fi
+            g++ -std=c++17 -O1 -ffunction-sections -fdata-sections -Iinclude -Ithird_party/mbedtls/include "${flags[@]}" tests/indexed_artwork_transport_test.cpp src/online_http.cpp -Wl,--gc-sections -o "$RUNNER_TEMP/rv222-cover-transport-$mode"
+            "$RUNNER_TEMP/rv222-cover-transport-$mode"
+          done
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target rv222_catalog_expansion_test description_update_test --parallel 2
+          python3 tests/rv222_catalog_expansion_fixture.py database/catalog.sqlite "$RUNNER_TEMP/catalog-test"
+          "$RUNNER_TEMP/rv222-pce-host/rv222_catalog_expansion_test" "$RUNNER_TEMP/catalog-test" database/catalog.sqlite "$RUNNER_TEMP/catalog-test/next.sqlite" "$RUNNER_TEMP/catalog-test/bad.sqlite"
+          "$RUNNER_TEMP/rv222-pce-host/description_update_test"
+      - name: Verify PC Engine CD buffers, preferences and native audio regressions
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O1 -Wall -Wextra -Wno-ignored-attributes -Werror -Iinclude tests/rv222_pce_cd_audio_test.cpp -o "$RUNNER_TEMP/rv222-pce-cd-audio"
+          "$RUNNER_TEMP/rv222-pce-cd-audio"
+          bash tools/test_native_audio.sh
+          cmake --build "$RUNNER_TEMP/rv222-pce-host" --target player_helpers_test player_display_test --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/rv222-pce-host" --output-on-failure -R '^(player_helpers_test|player_display_test)$'
+      - name: Verify Sega CD isolated options, metadata, saves and audio
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O1 -Wall -Wextra -Wno-ignored-attributes -Werror -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD -Iinclude tests/rv222_segacd_test.cpp -o "$RUNNER_TEMP/rv222-segacd-check"
+          "$RUNNER_TEMP/rv222-segacd-check"
+          bash -n tools/build_sega_vita.sh
+      - name: Apply isolated developer bubble AFTER all release QA
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          base64 --decode <<'RV_DEV_PATCH' | gzip -d > "$RUNNER_TEMP/rv223-dev-bubble.patch"
+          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
+          g3KAaOdIm3FtunKNUvKG3b0yX5Lcc4jMef19MhWkwdE7bi+YhH2ETBImLn7xZe0GVr7p6rNZYByORv6uA/u+OErj+NlSE1fj
+          aNBxWkQntmO6MyXI2i0urmnDOkTwn8hoEJ3QS+nZB0G9eRs3EYZSo8zuq8M/u7q+trbc6QyJhj1dnoN//oEK4/wlxrFlzpSR
+          P6x9wCAzuudkL7gxsmKxdqpPkWiyWBPkHzx7VpP1Wws+flWUT9WrM1NEBVeP/UNJxzisHcj23/8u1ofEoS7xRL7rl7yNA/gD
+          rtFVnOVMMr/ly7yO0loghLVxCs+toi3TyjOuWIFqL6iuxGWP8WpdnwDzl6r4mYWhi189HVkbng7LLE8z6IEL8++acszvKZpt
+          yV3YtJW1ldbysnmof+mSKP7w2H/huRKt5NVh/+T06Lj3bq/3qdOTOb+hTqU1d0itBsdEMxcbcnpdywBFfcYPj2GdulgkALkX
+          nO7vbR9vHf/u9Pjw8ATLbzcPPT98/z7+/del3z97Rsz2V7V5LOKHBxvzOeYtCvIdBgMX86I//3EGEzrbX8yDxpcVqs7ePn+6
+          X+p8v/FOzOXLGqLgv2mWcgDDxgZC8az7zl++APnB2hwHZQ3SPXFsg/Dq2SigmW4yojyV0/1UT3cTTWpEzQ7jaJpbkQmI5M/Q
+          MEg3K+FpmAWXp9xYEB3VFpdaS61PWySoNUhiGGTnvxqmcZotkgr8tLWy+mBjGhDBAydpDmuHW3QI6QxyIt6zZ9JZZGOjJ7N5
+          lU7s/ft2uHOWkZI9CXKa5hYMtpYo+IjYyoNfLeQ2yNOkfUYLt9nCxgK9KSUlOlhoudmB7strFgZwjiy0lldaj2haK62VJ3Uk
+          xX8oXb+4vNZaX20tHB0f/rq3c2J6O/t7R/2e6ZqFGRMJnb2WrvTpemuZHlpZX3pAQz+pc7zb4+692zrpma3j3sHWB0ddWadR
+          MfKSH9WP+CXQ0YyiYpHU65RejGWtrdP/6ndVzOdfxNZNoGNUeVZHqo78tHj7ySaZ4CdQP/RZY6xfNb61n8PCsUGy24I+cTqG
+          WR4EgRnO2vJTlmrwd3k+VrKkAeuCtDtelJ4er9nZSP+0GOml0eQLLl4kOP9gBqtVBT68TASzFh/88Y8utLJ28cEXCXNwvX+7
+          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
+          AA==
+          RV_DEV_PATCH
+          echo "d5ef887d3b742afa2c6161f19c3ea3634926de1545cdfba8ecb625cb2b7745d7  $RUNNER_TEMP/rv223-dev-bubble.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/rv223-dev-bubble.patch"
+          git apply "$RUNNER_TEMP/rv223-dev-bubble.patch"
+          python3 tools/verify_dev_isolation.py
+          g++ -std=c++17 -fsyntax-only -Itools/host-preview/include -Iinclude -Ithird_party/sqlite -Ithird_party/mbedtls/include -Ithird_party -DRV_HOST_PREVIEW -DRV_ONLINE_WORK_TESTING -DRV_DEV_BUBBLE -DRV_ARENA_PRIVATE_TEST -DRV_CLOSED_COMMUNITY_TEST -DRV_R6_EXPERIMENTAL_LIVE -DRV_FOUNDER_COLLECTION -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD '-DRV_R6_PUBLISHABLE_KEY="sb_publishable_DEVELOPMENT_OFFLINE_ONLY"' -DSCE_GXM_TEXTURE_FILTER_POINT=SCE_GXM_TEXTURE_FILTER_LINEAR src/main.cpp
+      - name: Fetch pinned PCSX ReARMed source
+        run: |
+          set -euo pipefail
+          core="$RUNNER_TEMP/pcsx_rearmed"
+          commit=e18c57469424764a191275868fa292da5899cb42
+          git init "$core"
+          git -C "$core" remote add origin https://github.com/libretro/pcsx_rearmed.git
+          git -C "$core" fetch --no-tags --depth=1 origin "$commit"
+          git -C "$core" checkout --detach FETCH_HEAD
+          git -C "$core" submodule update --init --recursive
+          echo "PCSX_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCSX_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Fetch pinned Beetle PCE FAST source
+        run: |
+          set -euo pipefail
+          core="$RUNNER_TEMP/beetle_pce_fast"
+          git clone --no-checkout https://github.com/libretro/beetle-pce-fast-libretro.git "$core"
+          commit=$(git -C "$core" rev-parse --verify '95fbd9c51bf0^{commit}')
+          [[ "$commit" =~ ^95fbd9c51bf0[0-9a-f]{28}$ ]]
+          git -C "$core" checkout --detach "$commit"
+          test -f "$core/COPYING"
+          test -f "$core/Makefile"
+          echo "PCE_SOURCE=$core" >> "$GITHUB_ENV"
+          echo "PCE_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Install VitaSDK and native libraries
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          VITASDK_CHANNEL=2026.08 bash "$RUNNER_TEMP/vdpm/bootstrap-vitasdk.sh" --install-dir "$RUNNER_TEMP/vitasdk"
+          export VITASDK="$RUNNER_TEMP/vitasdk"
+          export PATH="$VITASDK/bin:$PATH"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+          vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen
+      - name: Configure and link isolated native helpers
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-ps1 -DCMAKE_BUILD_TYPE=Release \
+            -DPython3_EXECUTABLE=/usr/bin/python3 -DRV_HOST_TESTS=OFF \
+            -DRV_REUSE_CORE_ARCHIVES=OFF -DRV_EXTRA_CORES=ON -DRV_ARENA_PRIVATE_TEST=ON -DRV_DEV_BUBBLE=ON \
+            -DRV_CLOSED_COMMUNITY_TEST=ON -DRV_CLOSED_DURABLE_FIXTURE_TEST=OFF \
+            -DRV_R6_EXPERIMENTAL_LIVE=ON -DRV_PUBLIC_COMPATIBILITY_CANDIDATE=OFF \
+            -DRV_REWARD_COLLECTION=OFF -DRV_R6_PUBLISHABLE_KEY=sb_publishable_DEVELOPMENT_OFFLINE_ONLY \
+            -DRV_DS_HELPER="" \
+            -DRV_WITH_PS1=ON -DRV_PCSX_REARMED_SOURCE="$PCSX_SOURCE" \
+            -DRV_PCSX_REARMED_COMMIT="$PCSX_COMMIT" \
+            -DRV_WITH_PCE=ON -DRV_WITH_SEGACD=ON -DRV_PCE_SOURCE="$PCE_SOURCE" -DRV_PCE_COMMIT="$PCE_COMMIT"
+          grep -Fx 'RV_ARENA_PRIVATE_TEST:BOOL=ON' build-ps1/CMakeCache.txt
+          grep -Fx 'RV_DEV_BUBBLE:BOOL=ON' build-ps1/CMakeCache.txt
+          grep -Fx 'RV_PUBLIC_COMPATIBILITY_CANDIDATE:BOOL=OFF' build-ps1/CMakeCache.txt
+          grep -Fx 'RV_REWARD_COLLECTION:BOOL=OFF' build-ps1/CMakeCache.txt
+          cmake --build build-ps1 --target player_pce.self-self --parallel 2
+          test -s build-ps1/player_pce.self
+          cmake --build build-ps1 --target player_segacd.self-self --parallel 2
+          test -s build-ps1/player_segacd.self
+      - name: Build and verify RetroVault Dev VPK only
+        working-directory: RetroVaultVita
+        run: |
+          set -euo pipefail
+          cmake --build build-ps1 --parallel 2
+          mkdir -p ../dev-output
+          python3 tools/verify_release.py build-ps1/RetroVault.vpk --require-pce --require-segacd > ../dev-output/package-verification.json
+          python3 - <<'PYCODE'
+          import json, zipfile, struct
+          from pathlib import Path
+          report=json.loads(Path('../dev-output/package-verification.json').read_text())
+          assert report['title_id']=='RVDEV0001' and report['app_ver']=='02.23'
+          with zipfile.ZipFile('build-ps1/RetroVault.vpk') as z:
+              assert 'player_nds.self' not in z.namelist()
+              sfo=z.read('sce_sys/param.sfo')
+              magic,_,keys,values,count=struct.unpack_from('<5I',sfo)
+              assert magic==0x46535000
+              fields={}
+              for i in range(count):
+                  keyoff,kind,size,maximum,valueoff=struct.unpack_from('<HHIII',sfo,20+16*i)
+                  key=sfo[keys+keyoff:sfo.index(b'\0',keys+keyoff)].decode()
+                  if kind!=0x404: fields[key]=sfo[values+valueoff:values+valueoff+size].rstrip(b'\0').decode()
+              assert fields['TITLE_ID']=='RVDEV0001' and fields['TITLE']=='RetroVault Dev'
+              assert fields['TITLE_ID']!='RETROVLT1'
+              print('PASS: independent Dev bubble, no DS helper, no official title')
+          PYCODE
+          cp build-ps1/RetroVault.vpk ../dev-output/RetroVault-Dev.vpk
+          cp "$RUNNER_TEMP/rv223-dev-bubble.patch" ../dev-output/
+          printf '%s\n' 'PRIVATE ARENA RESEARCH - NO PUBLIC SUBMISSIONS' 'Title: RetroVault Dev' 'Title ID: RVDEV0001' 'Data: ux0:/data/RetroVaultDev/' 'Remote network and VPK updater disabled. Not for distribution. DS helper omitted.' > ../dev-output/DEV-BUILD-TYPE.txt
+          (cd ../dev-output && sha256sum RetroVault-Dev.vpk package-verification.json rv223-dev-bubble.patch DEV-BUILD-TYPE.txt > SHA256SUMS.txt)
+      - name: Upload private developer artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: RetroVault-2.23-Dev-Bubble
+          path: dev-output/
+          if-no-files-found: error
+          retention-days: 7

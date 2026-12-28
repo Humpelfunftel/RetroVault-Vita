@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "tag": "v2.23",
+  "name": "RetroVault 2.23 — Project Eclipse",
+  "asset": "RetroVault.vpk",
+  "bytes": 109778390,
+  "sha256": "07d35b098854ae51be56452a6566f7e6643f43d2b2be05c5fc6cbf51b496b1c6",
+  "changelog": "Retro Arena: redesigned console browser, automatic score submission, podium trophies, timestamps, clearer notifications and verified regional support.\n\nSpecial Challenges: Pokémon local progress and Platinum completion trophies, plus 15 planned game groups.\n\nLibrary and artwork: download missing Arena covers, enlarge artwork, clear Recent and Favorites without deleting games, and more readable menus.\n\nPlayStation 1: quick-menu frame skip and launch optimizations. Update Center: same-session pause/resume and apply progress. Improved Wi-Fi transfer feedback and EN/DE/ES tutorials.\n\nUpdate the Cover Database to revision 9 for DoDonPachi. Only verified Arena versions can submit scores; planned challenges are not yet active. Full details on GitHub.",
+  "prerelease": false
+}

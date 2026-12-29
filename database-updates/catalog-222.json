@@ -6,6 +6,6 @@
   "description_count": 27478,
   "bytes": 16777216,
   "sha256": "5c9588048e71cd32646056c742dff757d2b0f035b31b5f6e3df49668930b92c0",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/catalog-14-ps1-favorites/RetroVault-catalog-r14.sqlite",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-14-ps1-catalog/RetroVault-catalog-r14.sqlite",
   "changelog": "PS1 expansion: 16 additional title identities and 50 new recognition aliases, including 6 aliases for existing SNES/PCE/PCE-CD titles. All 27,462 prior catalog rows and all hashes retained. Covers and localized descriptions remain separate updates."
 }

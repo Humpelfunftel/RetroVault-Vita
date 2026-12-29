@@ -1,7 +1,20 @@
 {
   "schema": 1,
-  "revision": 52,
+  "revision": 53,
   "articles": [
+    {
+      "id": "eclipse-arena-development-preview",
+      "title": "RetroVault - The Next Arena Update Is Coming!",
+      "body": "RETRO ARENA - THE NEXT UPDATE IS COMING!\n\nDevelopment continues behind the scenes! We are expanding Retro Arena console by console, in carefully tested batches.\n\nFIRST UP: SUPER NINTENDO\nNine additional SNES games are in research and integration. After final automatic score and gameplay verification, the first console batch can be activated. Then we move to the next console, and continue expanding the Arena one batch at a time.\n\nWHAT ELSE IS COMING?\n- Improved automatic score detection and submission.\n- Better regional compatibility for verified game editions.\n- A more reliable In-Game overview showing actively played game titles, without displaying player names or account IDs. Participation and privacy choices remain respected.\n- General performance, stability and quality-of-life improvements.\n\nWe are improving the Arena engine so future compatible competitions and complex challenges can be added through downloadable definition packs, with fewer full VPK updates.\n\nNew games will be activated only after verification. Thank you for supporting RetroVault and Project Eclipse!\nOne collection. One community. One ecosystem.\n- Humpelfunftel\n\nDEUTSCH\nDas nächste Arena-Update kommt! Wir erweitern Retro Arena in geprüften Konsolen-Paketen: zuerst neun weitere SNES-Spiele, danach die nächste Konsole. Geplant sind bessere automatische Punkteerfassung und -Übermittlung, Regionskompatibilität, eine zuverlässigere In-Game-Übersicht ohne Spielernamen oder Konto-IDs sowie weitere Leistungs- und Stabilitätsverbesserungen. Freischaltung nach abschließenden Tests.\n\nESPAÑOL\n¡La próxima actualización de Arena está en camino! Ampliaremos Retro Arena por lotes de consolas: primero nueve juegos adicionales de SNES y después la siguiente consola. Trabajamos en mejores puntuaciones automáticas, compatibilidad regional, una vista En juego más fiable sin nombres ni identificadores de cuenta y mejoras de rendimiento y estabilidad. Los juegos se activarán tras las pruebas finales.",
+      "date": "2026-12-29",
+      "art": "hd-abeb5e50e0cba3c7e4569a3e5bbf5f989632c93552150a32287916067fee1aa9",
+      "tab": 1,
+      "revision": 53,
+      "featured": true,
+      "images": [
+        "hd-abeb5e50e0cba3c7e4569a3e5bbf5f989632c93552150a32287916067fee1aa9"
+      ]
+    },
     {
       "id": "eclipse-223-release",
       "title": "RetroVault 2.23 - The Arena Update!",

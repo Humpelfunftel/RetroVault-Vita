@@ -1,0 +1,1463 @@
+name: RetroVault - Cover R10 PS1 Favorites Verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cover-r10:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch and verify exact published R9 baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir baseline
+          gh release download cover-9-dodonpachi --repo Humpelfunftel/RetroVault-Vita --pattern RetroVault-cover-r9.sqlite --dir baseline
+          echo "bfce84ac6a9d9c7ff44dd4b1593bf2493063a3ad47859a256d324ab3039a1a17  baseline/RetroVault-cover-r9.sqlite" | sha256sum -c
+      - name: Compile the same strict image tests used in the diagnostic
+        run: |
+          set -euo pipefail
+          if ! pkg-config --exists libpng; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libpng-dev
+          fi
+          cat > preflight.cpp <<'RV_PREFLIGHT_CPP'
+          #include <algorithm>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <fstream>
+          #include <iostream>
+          #include <iterator>
+          #include <new>
+          #include <string>
+          #include <vector>
+          namespace pre {
+          constexpr size_t CoverLimit=2*1024*1024;
+          constexpr unsigned SideLimit=1024;
+          constexpr std::uint64_t PixelLimit=1048576;
+          std::uint32_t be32(const std::uint8_t *b) {
+            return (std::uint32_t(b[0]) << 24) | (std::uint32_t(b[1]) << 16) |
+                   (std::uint32_t(b[2]) << 8) | b[3];
+          }
+          bool dimensions(unsigned w, unsigned h, bool large=false) {
+            const unsigned side=large?2048u:SideLimit;
+            return w && h && w <= side && h <= side &&
+                   std::uint64_t(w) * h <= (large?4194304u:PixelLimit);
+          }
+          bool preflight(const std::vector<std::uint8_t> &b, unsigned &w, unsigned &h,
+                         std::string &ext, std::string &error, bool large=false) {
+            if (b.empty() || b.size() > (large?2*CoverLimit:CoverLimit)) {
+              error = "Image exceeds online byte limit";
+              return false;
+            }
+            const unsigned char sig[] = {137, 80, 78, 71, 13, 10, 26, 10};
+            if (b.size() >= 33 && !std::memcmp(b.data(), sig, 8)) {
+              if (be32(b.data() + 8) != 13 || std::memcmp(b.data() + 12, "IHDR", 4)) {
+                error = "Invalid PNG header";
+                return false;
+              }
+              w = be32(b.data() + 16);
+              h = be32(b.data() + 20);
+              if (!dimensions(w, h, large)) {
+                error = "Image exceeds online pixel limits";
+                return false;
+              }
+              size_t at = 8;
+              bool end = false;
+              unsigned chunks = 0;
+              while (at + 12 <= b.size()) {
+                const std::uint32_t n = be32(b.data() + at);
+                if (n > b.size() - at - 12 || ++chunks > 4096) {
+                  error = "Truncated/over-complex PNG";
+                  return false;
+                }
+                const auto *type = b.data() + at + 4;
+                if (!std::memcmp(type, "acTL", 4) || !std::memcmp(type, "fcTL", 4) ||
+                    !std::memcmp(type, "fdAT", 4)) {
+                  error = "Animated PNG is not permitted";
+                  return false;
+                }
+                if ((type[0] & 32) && n > 256 * 1024) {
+                  error = "Oversized PNG ancillary chunk";
+                  return false;
+                }
+                at += size_t(n) + 12;
+                if (!std::memcmp(type, "IEND", 4)) {
+                  if (n || at != b.size()) {
+                    error = "Invalid PNG end/trailing payload";
+                    return false;
+                  }
+                  end = true;
+                  break;
+                }
+              }
+              if (!end) {
+                error = "Truncated PNG";
+                return false;
+              }
+              ext = ".png";
+              return true;
+            }
+            if (b.size() < 6 || b[0] != 255 || b[1] != 216 || b[b.size() - 2] != 255 ||
+                b.back() != 217) {
+              error = "Not a complete PNG/JPEG";
+              return false;
+            }
+            size_t at = 2;
+            bool frame = false;
+            unsigned segments = 0;
+            while (at < b.size() - 2) {
+              if (b[at++] != 255) {
+                error = "Invalid JPEG marker";
+                return false;
+              }
+              while (at < b.size() && b[at] == 255)
+                ++at;
+              if (at >= b.size())
+                break;
+              const unsigned marker = b[at++];
+              if (marker == 0xda) {
+                if (!frame) {
+                  error = "JPEG scan before frame";
+                  return false;
+                }
+                ext = ".jpg";
+                return true;
+              }
+              if (marker == 0xd8 || marker == 0xd9 || marker == 0 || marker == 1 ||
+                  (marker >= 0xd0 && marker <= 0xd7)) {
+                error = "Unsupported/multipage JPEG";
+                return false;
+              }
+              if (at + 2 > b.size() || ++segments > 512) {
+                error = "Truncated/over-complex JPEG";
+                return false;
+              }
+              const size_t n = (size_t(b[at]) << 8) | b[at + 1];
+              if (n < 2 || n > b.size() - at) {
+                error = "Truncated JPEG segment";
+                return false;
+              }
+              if (marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 &&
+                  marker != 0xcc) {
+                if (frame || (marker != 0xc0 && marker != 0xc1 && marker != 0xc2) ||
+                    n < 8) {
+                  error = "Unsupported JPEG frame";
+                  return false;
+                }
+                h = (unsigned(b[at + 3]) << 8) | b[at + 4];
+                w = (unsigned(b[at + 5]) << 8) | b[at + 6];
+                frame = true;
+                if (!dimensions(w, h, large)) {
+                  error = "Image exceeds online pixel limits";
+                  return false;
+                }
+              }
+              at += n;
+            }
+            error = "JPEG contains no complete scan";
+            return false;
+          }
+          }
+          // Run precisely the online worker's preflight checks.
+          int main(int argc,char** argv){
+              if(argc!=4)return 10;
+              std::ifstream in(argv[1],std::ios::binary);
+              if(!in)return 11;
+              std::vector<std::uint8_t> b((std::istreambuf_iterator<char>(in)),{});
+              unsigned w=0,h=0;std::string ext,error;
+              if(!pre::preflight(b,w,h,ext,error)){std::cout<<"FAIL preflight: "<<error<<"\n";return 1;}
+              if(ext!=".png"||w!=std::stoul(argv[2])||h!=std::stoul(argv[3])){
+                std::cout<<"FAIL index/PNG dimensions or file type\n";return 2;
+              }
+              std::cout<<"PASS exact online preflight "<<w<<"x"<<h<<"\n";
+          }
+          RV_PREFLIGHT_CPP
+          cat > decode.cpp <<'RV_DECODE_CPP'
+          #include <algorithm>
+          #include <cstdint>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <iostream>
+          #include <new>
+          #include <string>
+          #include <vector>
+          #include <csetjmp>
+          #include <png.h>
+          constexpr uint64_t MaxInput=32ull*1024*1024;
+          constexpr uint64_t MaxPixels=16000000;
+          constexpr uint64_t MaxOutputPixels=786432;
+          constexpr unsigned MaxDimension=65535;
+          struct ImageInfo { unsigned width=0,height=0;std::string format; };
+          bool dimensions(unsigned w, unsigned h) { return w && h && w <= MaxDimension && h <= MaxDimension && uint64_t(w) * h <= MaxPixels; }
+          void resizeDimensions(unsigned w, unsigned h, unsigned mw, unsigned mh, unsigned& ow, unsigned& oh) {
+              mw = std::min(mw, 768u); mh = std::min(mh, 768u);
+              if (w <= mw && h <= mh) { ow = w; oh = h; }
+              else if (uint64_t(w) * mh >= uint64_t(h) * mw) { ow = mw; oh = std::max(1u, unsigned(uint64_t(h) * mw / w)); }
+              else { oh = mh; ow = std::max(1u, unsigned(uint64_t(w) * mh / h)); }
+          }
+          struct Image { unsigned w = 0, h = 0; std::vector<unsigned char> pixels; };
+          // Streaming integer-area downsample: every source pixel belongs to one output
+          // bin. Alpha-weighted RGB avoids dark fringes on transparent cover art. Unlike
+          // the old point sampler this preserves small lettering and high-frequency detail.
+          // No full-size image buffer, including interlaced PNG. Bins are bounded by
+          // dimensions() and 224-pixel aspect-fit; 64-bit sums also cover extreme ratios.
+          class CoverResampler {
+              struct Bin { uint64_t r=0,g=0,b=0,a=0; unsigned n=0; };
+              Image& out;
+              unsigned h;
+              std::vector<unsigned> xbin;
+              std::vector<Bin> bins;
+          public:
+              CoverResampler(Image& image,unsigned w,unsigned height):out(image),h(height),xbin(w),bins(size_t(image.w)*image.h) {
+                  for(unsigned x=0;x<w;++x)xbin[x]=unsigned(uint64_t(x)*out.w/w);
+              }
+              void row(const unsigned char* pixels,unsigned y,unsigned components,unsigned first=0,unsigned step=1) {
+                  auto* line=bins.data()+size_t(uint64_t(y)*out.h/h)*out.w;
+                  for(unsigned x=first;x<xbin.size();x+=step){
+                      const auto* p=pixels+size_t(x)*components;auto& b=line[xbin[x]];
+                      const unsigned a=components==4?p[3]:255;
+                      b.r+=unsigned(p[0])*a;b.g+=unsigned(p[1])*a;b.b+=unsigned(p[2])*a;b.a+=a;++b.n;
+                  }
+              }
+              void finish(){
+                  for(size_t i=0;i<bins.size();++i){const auto& b=bins[i];auto* p=out.pixels.data()+i*4;
+                      if(b.a){p[0]=(b.r+b.a/2)/b.a;p[1]=(b.g+b.a/2)/b.a;p[2]=(b.b+b.a/2)/b.a;}
+                      p[3]=b.n?(b.a+b.n/2)/b.n:0;
+                  }
+              }
+          };
+          struct PngReader { FILE* file = nullptr; size_t bytes = 0; unsigned char* row = nullptr; CoverResampler* cover=nullptr; };
+          void pngFailure(png_structp png, png_const_charp) { longjmp(png_jmpbuf(png), 1); }
+          void pngWarning(png_structp, png_const_charp) {}
+          void pngRead(png_structp png, png_bytep data, png_size_t count) {
+              auto* state = static_cast<PngReader*>(png_get_io_ptr(png));
+              if (count > MaxInput - state->bytes || fread(data, 1, count, state->file) != count) png_error(png, "Truncated/oversized PNG");
+              state->bytes += count;
+          }
+          bool readPng(FILE* file, ImageInfo& info, Image* out, unsigned mw, unsigned mh, std::string& error, bool quality) {
+              auto* state = static_cast<PngReader*>(calloc(1, sizeof(PngReader)));
+              if (!state) { error = "Not enough memory"; return false; }
+              state->file = file;
+              png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, pngFailure, pngWarning);
+              png_infop header = png ? png_create_info_struct(png) : nullptr;
+              if (!png || !header) { if (png) png_destroy_read_struct(&png, nullptr, nullptr); free(state); error = "Cannot initialize PNG decoder"; return false; }
+              if (setjmp(png_jmpbuf(png))) {
+                  delete state->cover; free(state->row); png_destroy_read_struct(&png, &header, nullptr); free(state);
+                  error = "Invalid, truncated, oversized or unsupported PNG"; return false;
+              }
+              png_set_read_fn(png, state, pngRead);
+              png_set_user_limits(png, MaxDimension, MaxDimension);
+          #ifdef PNG_SET_CHUNK_MALLOC_LIMIT_SUPPORTED
+              png_set_chunk_malloc_max(png, 1024 * 1024);
+          #endif
+          #ifdef PNG_SET_CHUNK_CACHE_LIMIT_SUPPORTED
+              png_set_chunk_cache_max(png, 32);
+          #endif
+          #ifdef PNG_HANDLE_AS_UNKNOWN_SUPPORTED
+              png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_NEVER, nullptr, 0);
+          #endif
+              png_set_crc_action(png, PNG_CRC_ERROR_QUIT, PNG_CRC_ERROR_QUIT);
+              png_read_info(png, header);
+              const unsigned w = png_get_image_width(png, header), h = png_get_image_height(png, header);
+              if (!dimensions(w, h)) png_error(png, "Dimensions exceed limit");
+              info.width = w; info.height = h; info.format = "PNG";
+              if (out) {
+                  resizeDimensions(w, h, mw, mh, out->w, out->h);
+                  if (!out->w || !out->h || uint64_t(out->w) * out->h > MaxOutputPixels) png_error(png, "Invalid output size");
+                  try { out->pixels.assign(size_t(out->w) * out->h * 4, 0);
+                      if(quality&&(w!=out->w||h!=out->h))state->cover=new CoverResampler(*out,w,h); }
+                  catch (const std::bad_alloc&) { png_error(png, "Out of memory"); }
+              }
+              const int type = png_get_color_type(png, header), depth = png_get_bit_depth(png, header);
+              if (depth == 16) png_set_strip_16(png);
+              if (type == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png);
+              if (type == PNG_COLOR_TYPE_GRAY && depth < 8) png_set_expand_gray_1_2_4_to_8(png);
+              const bool transparency = png_get_valid(png, header, PNG_INFO_tRNS) != 0;
+              if (transparency) png_set_tRNS_to_alpha(png);
+              if (type == PNG_COLOR_TYPE_GRAY || type == PNG_COLOR_TYPE_GRAY_ALPHA) png_set_gray_to_rgb(png);
+              if (!(type & PNG_COLOR_MASK_ALPHA) && !transparency) png_set_add_alpha(png, 255, PNG_FILLER_AFTER);
+              const int passes = png_set_interlace_handling(png);
+              png_read_update_info(png, header);
+              const size_t rowBytes = png_get_rowbytes(png, header);
+              if (rowBytes != size_t(w) * 4) png_error(png, "Unsupported pixel layout");
+              state->row = static_cast<unsigned char*>(malloc(rowBytes));
+              if (!state->row) png_error(png, "Out of memory");
+              // Adam7 is sampled directly from each pass; never allocate full-size RGBA.
+              static const unsigned xs[7] = {0,4,0,2,0,1,0}, ys[7] = {0,0,4,0,2,0,1};
+              static const unsigned xd[7] = {8,8,4,4,2,2,1}, yd[7] = {8,8,8,4,4,2,2};
+              for (int pass = 0; pass < passes; ++pass) {
+                  unsigned dy = 0;
+                  for (unsigned y = 0; y < h; ++y) {
+                      memset(state->row, 0, rowBytes);
+                      png_read_row(png, state->row, nullptr);
+                      if(state->cover){
+                          if(passes==1)state->cover->row(state->row,y,4);
+                          else if(y>=ys[pass]&&(y-ys[pass])%yd[pass]==0)state->cover->row(state->row,y,4,xs[pass],xd[pass]);
+                          continue;
+                      }
+                      if (!out || dy >= out->h || unsigned(uint64_t(dy) * h / out->h) != y) continue;
+                      const bool rowValid = passes == 1 || (y >= ys[pass] && (y - ys[pass]) % yd[pass] == 0);
+                      while (dy < out->h && unsigned(uint64_t(dy) * h / out->h) == y) {
+                          if (rowValid) for (unsigned x = 0; x < out->w; ++x) {
+                              const unsigned sx = unsigned(uint64_t(x) * w / out->w);
+                              if (passes == 1 || (sx >= xs[pass] && (sx - xs[pass]) % xd[pass] == 0))
+                                  memcpy(out->pixels.data() + (size_t(dy) * out->w + x) * 4, state->row + size_t(sx) * 4, 4);
+                          }
+                          ++dy;
+                      }
+                  }
+              }
+              png_read_end(png, header);
+              if(state->cover){state->cover->finish();delete state->cover;}
+              free(state->row); png_destroy_read_struct(&png, &header, nullptr); free(state); return true;
+          }
+          bool encodePng(FILE* file, const Image& image, std::string& error) {
+              png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, pngFailure, pngWarning);
+              png_infop info = png ? png_create_info_struct(png) : nullptr;
+              if (!png || !info) { if (png) png_destroy_write_struct(&png, nullptr); error = "Cannot initialize PNG writer"; return false; }
+              if (setjmp(png_jmpbuf(png))) { png_destroy_write_struct(&png, &info); error = "Cannot write PNG"; return false; }
+              png_init_io(png, file);
+              png_set_IHDR(png, info, image.w, image.h, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_BASE, PNG_FILTER_TYPE_BASE);
+              png_set_compression_level(png, 3);
+              png_write_info(png, info);
+              for (unsigned y = 0; y < image.h; ++y) png_write_row(png, const_cast<png_bytep>(image.pixels.data() + size_t(y) * image.w * 4));
+              png_write_end(png, info); png_destroy_write_struct(&png, &info); return true;
+          }
+
+          // Replay media::imageInfo and media::normalizeImage's PNG decode/write stages.
+          // Output only to an anonymous temporary file. No retail image is published.
+          int main(int argc,char** argv){
+              if(argc!=4)return 10;
+              unsigned expectedW=std::stoul(argv[2]),expectedH=std::stoul(argv[3]);
+              ImageInfo info;std::string error;Image image;
+              FILE* input=fopen(argv[1],"rb");if(!input)return 11;
+              bool ok=readPng(input,info,nullptr,768,768,error,false);
+              fclose(input);
+              if(!ok||info.width!=expectedW||info.height!=expectedH){
+                std::cout<<"FAIL strict imageInfo: "<<error<<"\n";return 1;
+              }
+              std::cout<<"PASS strict imageInfo\n";
+              input=fopen(argv[1],"rb");if(!input)return 11;
+              ok=readPng(input,info,&image,256,320,error,false);fclose(input);
+              if(!ok){std::cout<<"FAIL strict normalizeImage decode: "<<error<<"\n";return 2;}
+              FILE* output=tmpfile();if(!output){std::cout<<"FAIL temporary output\n";return 3;}
+              if(!encodePng(output,image,error)){fclose(output);std::cout<<"FAIL PNG encoder: "<<error<<"\n";return 4;}
+              if(fflush(output)!=0||fseek(output,0,SEEK_SET)!=0){fclose(output);return 5;}
+              ImageInfo normalized;
+              ok=readPng(output,normalized,nullptr,768,768,error,false);fclose(output);
+              if(!ok||normalized.width!=image.w||normalized.height!=image.h||image.w>256||image.h>320){
+                std::cout<<"FAIL normalized PNG verification: "<<error<<"\n";return 6;
+              }
+              std::cout<<"PASS strict normalizeImage and PNG encoder "<<image.w<<"x"<<image.h<<"\n";
+          }
+          RV_DECODE_CPP
+          g++ -std=c++17 -O2 -Wall -Wextra preflight.cpp -o preflight
+          g++ -std=c++17 -O2 -Wall -Wextra decode.cpp -o decode $(pkg-config --cflags --libs libpng)
+      - name: Verify reviewed PS1 variants and prepare metadata-only R10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat > reviewed.json <<'RV_REVIEWED_JSON'
+          [
+            {
+              "id": "ps1_e9c18578e87f",
+              "title": "Anna Kournikova's Smash Court Tennis",
+              "cover": "covers/ps1/ps1_e9c18578e87f.jpg",
+              "reviewed_candidates": [
+                "Anna Kournikova's Smash Court Tennis (Europe).png",
+                "Anna Kournikova's Smash Court Tennis (Europe) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_e3e8da58295b",
+              "title": "Arc the Lad",
+              "cover": "covers/ps1/ps1_e3e8da58295b.jpg",
+              "reviewed_candidates": [
+                "Arc the Lad (Japan).png",
+                "Arc the Lad (Japan) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_e5e5966e3cfa",
+              "title": "Arc the Lad II",
+              "cover": "covers/ps1/ps1_e5e5966e3cfa.jpg",
+              "reviewed_candidates": [
+                "Arc the Lad II (Japan).png",
+                "Arc the Lad II (Japan) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_23fa9c611e21",
+              "title": "Arc the Lad III",
+              "cover": "covers/ps1/ps1_23fa9c611e21.jpg",
+              "reviewed_candidates": [
+                "Arc the Lad III (Japan) (Disc 1).png",
+                "Arc the Lad III (Japan) (Disc 1) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_175a6573db4a",
+              "title": "Area 51",
+              "cover": "covers/ps1/ps1_175a6573db4a.jpg",
+              "reviewed_candidates": [
+                "Area 51 (USA).png",
+                "Area 51 (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_c0f50604877f",
+              "title": "Bomberman Land",
+              "cover": "covers/ps1/ps1_c0f50604877f.jpg",
+              "reviewed_candidates": [
+                "Bomberman Land (Japan).png",
+                "Bomberman Land (Japan) (Rev 1).png",
+                "Bomberman Land (Japan) (Rev 2).png"
+              ]
+            },
+            {
+              "id": "ps1_6967869cca6d",
+              "title": "Chrono Cross",
+              "cover": "covers/ps1/ps1_6967869cca6d.jpg",
+              "reviewed_candidates": [
+                "Chrono Cross (USA, Canada) (Disc 1).png",
+                "Chrono Cross (Japan, Asia) (Disc 1).png"
+              ]
+            },
+            {
+              "id": "ps1_2e76e4ec4d63",
+              "title": "Dave Mirra Freestyle BMX",
+              "cover": "covers/ps1/ps1_2e76e4ec4d63.jpg",
+              "reviewed_candidates": [
+                "Dave Mirra Freestyle BMX (USA).png",
+                "Dave Mirra Freestyle BMX (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_8312e7f4b322",
+              "title": "Densha de Go! 2",
+              "cover": "covers/ps1/ps1_8312e7f4b322.jpg",
+              "reviewed_candidates": [
+                "Densha de Go! 2 (Japan).png",
+                "Densha de Go! 2 (Japan) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_d3bdf66a5fdf",
+              "title": "Die Hard Trilogy",
+              "cover": "covers/ps1/ps1_d3bdf66a5fdf.jpg",
+              "reviewed_candidates": [
+                "Die Hard Trilogy (USA).png",
+                "Die Hard Trilogy (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_e43604b09470",
+              "title": "Fighting Force",
+              "cover": "covers/ps1/ps1_e43604b09470.jpg",
+              "reviewed_candidates": [
+                "Fighting Force (USA).png",
+                "Fighting Force (USA) (Rev 1).png",
+                "Fighting Force (USA) (Rev 2).png"
+              ]
+            },
+            {
+              "id": "ps1_3797d5b34590",
+              "title": "Final Fantasy VI",
+              "cover": "covers/ps1/ps1_3797d5b34590.jpg",
+              "reviewed_candidates": [
+                "Final Fantasy VI (Europe, Australia).png",
+                "Final Fantasy VI (Japan, Asia).png"
+              ]
+            },
+            {
+              "id": "ps1_0622e9466c37",
+              "title": "Formula 1",
+              "cover": "covers/ps1/ps1_0622e9466c37.jpg",
+              "reviewed_candidates": [
+                "Formula 1 (USA).png",
+                "Formula 1 (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_6b66b758f6dd",
+              "title": "Formula One 99",
+              "cover": "covers/ps1/ps1_6b66b758f6dd.jpg",
+              "reviewed_candidates": [
+                "Formula One 99 (Europe) (En,Fr,De,It).png",
+                "Formula One 99 (Europe) (En,Es,Fi).png"
+              ]
+            },
+            {
+              "id": "ps1_0f13d2ee2c18",
+              "title": "Gradius Gaiden",
+              "cover": "covers/ps1/ps1_0f13d2ee2c18.jpg",
+              "reviewed_candidates": [
+                "Gradius Gaiden (Japan) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_8a059ee994c0",
+              "title": "Guilty Gear",
+              "cover": "covers/ps1/ps1_8a059ee994c0.jpg",
+              "reviewed_candidates": [
+                "Guilty Gear (USA).png",
+                "Guilty Gear (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_8c512b8148dc",
+              "title": "Harry Potter and the Chamber of Secrets",
+              "cover": "covers/ps1/ps1_8c512b8148dc.jpg",
+              "reviewed_candidates": [
+                "Harry Potter and the Chamber of Secrets (Europe) (En,Fr,De).png",
+                "Harry Potter and the Chamber of Secrets (Europe) (En,Nl,Da).png",
+                "Harry Potter and the Chamber of Secrets (Europe) (Es,It,Pt).png"
+              ]
+            },
+            {
+              "id": "ps1_3faf7ed52fa8",
+              "title": "Hugo",
+              "cover": "covers/ps1/ps1_3faf7ed52fa8.jpg",
+              "reviewed_candidates": [
+                "Hugo (Europe).png",
+                "Hugo (Europe) (Nl,Pt) (Rev 1).png",
+                "Hugo (Europe) (Nl,Pt).png"
+              ]
+            },
+            {
+              "id": "ps1_542aca39ce6b",
+              "title": "Macross: Digital Mission VF-X",
+              "cover": "covers/ps1/ps1_542aca39ce6b.jpg",
+              "reviewed_candidates": [
+                "Macross Digital Mission VF-X (Japan).png",
+                "Macross Digital Mission VF-X (Japan) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_89e15de6349f",
+              "title": "Moon: Remix RPG Adventure",
+              "cover": "covers/ps1/ps1_89e15de6349f.jpg",
+              "reviewed_candidates": [
+                "Moon - Remix RPG Adventure (Japan).png",
+                "Moon - Remix RPG Adventure (Japan) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_c82f213f997a",
+              "title": "Oddworld: Abe's Oddysee",
+              "cover": "covers/ps1/ps1_c82f213f997a.jpg",
+              "reviewed_candidates": [
+                "Oddworld - Abe's Oddysee (USA).png",
+                "Oddworld - Abe's Oddysee (USA) (Rev 1).png",
+                "Oddworld - Abe's Oddysee (USA) (Rev 2).png"
+              ]
+            },
+            {
+              "id": "ps1_19576fa93482",
+              "title": "Soviet Strike",
+              "cover": "covers/ps1/ps1_19576fa93482.jpg",
+              "reviewed_candidates": [
+                "Soviet Strike (USA).png",
+                "Soviet Strike (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_36b66c068e4a",
+              "title": "Star Wars: Episode I - The Phantom Menace",
+              "cover": "covers/ps1/ps1_36b66c068e4a.jpg",
+              "reviewed_candidates": [
+                "Star Wars - Episode I - The Phantom Menace (USA).png",
+                "Star Wars - Episode I - The Phantom Menace (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_84167595b62f",
+              "title": "Street Fighter Collection",
+              "cover": "covers/ps1/ps1_84167595b62f.jpg",
+              "reviewed_candidates": [
+                "Street Fighter Collection (USA) (Disc 1).png",
+                "Street Fighter Collection (USA) (Disc 1) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_dfe37ec3d9eb",
+              "title": "Tenchu: Stealth Assassins",
+              "cover": "covers/ps1/ps1_dfe37ec3d9eb.jpg",
+              "reviewed_candidates": [
+                "Tenchu - Stealth Assassins (USA).png",
+                "Tenchu - Stealth Assassins (USA) (Rev 1).png"
+              ]
+            },
+            {
+              "id": "ps1_99937a3765d6",
+              "title": "Twisted Metal III",
+              "cover": "covers/ps1/ps1_99937a3765d6.jpg",
+              "reviewed_candidates": [
+                "Twisted Metal III (USA).png",
+                "Twisted Metal III (USA) (Rev 1).png"
+              ]
+            }
+          ]
+          RV_REVIEWED_JSON
+          cat > unmatched.json <<'RV_UNMATCHED_JSON'
+          [
+            {
+              "id": "ps1_be979e3e194b",
+              "title": "A Bug's Life",
+              "cover": "covers/ps1/ps1_be979e3e194b.jpg",
+              "aliases": [
+                "a bug s life",
+                "disney pixar s a bug s life"
+              ]
+            },
+            {
+              "id": "ps1_af72b4ab7bc0",
+              "title": "A-Train",
+              "cover": "covers/ps1/ps1_af72b4ab7bc0.jpg",
+              "aliases": [
+                "a train"
+              ]
+            },
+            {
+              "id": "ps1_c49d180228ba",
+              "title": "Aladdin in Nasira's Revenge",
+              "cover": "covers/ps1/ps1_c49d180228ba.jpg",
+              "aliases": [
+                "aladdin in nasira s revenge"
+              ]
+            },
+            {
+              "id": "ps1_8163be834c3f",
+              "title": "Aquanaut's Holiday 2",
+              "cover": "covers/ps1/ps1_8163be834c3f.jpg",
+              "aliases": [
+                "aquanaut s holiday 2"
+              ]
+            },
+            {
+              "id": "ps1_1a0224109458",
+              "title": "Baroque",
+              "cover": "covers/ps1/ps1_1a0224109458.jpg",
+              "aliases": [
+                "baroque"
+              ]
+            },
+            {
+              "id": "ps1_e8b32ea92f4d",
+              "title": "Battle Arena Toshinden 4",
+              "cover": "covers/ps1/ps1_e8b32ea92f4d.jpg",
+              "aliases": [
+                "battle arena toshinden 4"
+              ]
+            },
+            {
+              "id": "ps1_53a4fb2440cb",
+              "title": "Beatmania Append 3rdMix",
+              "cover": "covers/ps1/ps1_53a4fb2440cb.jpg",
+              "aliases": [
+                "beatmania append 3rdmix"
+              ]
+            },
+            {
+              "id": "ps1_903f22a9fd3c",
+              "title": "Beatmania Append 4thMix",
+              "cover": "covers/ps1/ps1_903f22a9fd3c.jpg",
+              "aliases": [
+                "beatmania append 4thmix"
+              ]
+            },
+            {
+              "id": "ps1_64ef2596f208",
+              "title": "Beatmania Append 5thMix",
+              "cover": "covers/ps1/ps1_64ef2596f208.jpg",
+              "aliases": [
+                "beatmania append 5thmix"
+              ]
+            },
+            {
+              "id": "ps1_ed86e600d80b",
+              "title": "Bloody Roar 2",
+              "cover": "covers/ps1/ps1_ed86e600d80b.jpg",
+              "aliases": [
+                "bloody roar 2"
+              ]
+            },
+            {
+              "id": "ps1_36880cd34561",
+              "title": "Boku no Natsuyasumi",
+              "cover": "covers/ps1/ps1_36880cd34561.jpg",
+              "aliases": [
+                "boku no natsuyasumi"
+              ]
+            },
+            {
+              "id": "ps1_bfa951578859",
+              "title": "Bubsy 3D",
+              "cover": "covers/ps1/ps1_bfa951578859.jpg",
+              "aliases": [
+                "bubsy 3d"
+              ]
+            },
+            {
+              "id": "ps1_f2f1bde3326e",
+              "title": "Buzz Lightyear of Star Command",
+              "cover": "covers/ps1/ps1_f2f1bde3326e.jpg",
+              "aliases": [
+                "buzz lightyear of star command"
+              ]
+            },
+            {
+              "id": "ps1_7cb209377916",
+              "title": "Cardcaptor Sakura: Animetic Story Game",
+              "cover": "covers/ps1/ps1_7cb209377916.jpg",
+              "aliases": [
+                "cardcaptor sakura animetic story game"
+              ]
+            },
+            {
+              "id": "ps1_cfd54739fa00",
+              "title": "Command & Conquer",
+              "cover": "covers/ps1/ps1_cfd54739fa00.jpg",
+              "aliases": [
+                "command conquer"
+              ]
+            },
+            {
+              "id": "ps1_88d26f0e2197",
+              "title": "Command & Conquer: Red Alert",
+              "cover": "covers/ps1/ps1_88d26f0e2197.jpg",
+              "aliases": [
+                "command conquer red alert"
+              ]
+            },
+            {
+              "id": "ps1_83556f302d59",
+              "title": "Command & Conquer: Red Alert - Retaliation",
+              "cover": "covers/ps1/ps1_83556f302d59.jpg",
+              "aliases": [
+                "command conquer red alert retaliation"
+              ]
+            },
+            {
+              "id": "ps1_8aab246e27b6",
+              "title": "Cotton 100%",
+              "cover": "covers/ps1/ps1_8aab246e27b6.jpg",
+              "aliases": [
+                "cotton 100"
+              ]
+            },
+            {
+              "id": "ps1_8df28d92ca60",
+              "title": "Cotton Original",
+              "cover": "covers/ps1/ps1_8df28d92ca60.jpg",
+              "aliases": [
+                "cotton original"
+              ]
+            },
+            {
+              "id": "ps1_c3faeea50225",
+              "title": "Cyber Sled",
+              "cover": "covers/ps1/ps1_c3faeea50225.jpg",
+              "aliases": [
+                "cyber sled"
+              ]
+            },
+            {
+              "id": "ps1_7b280895b0de",
+              "title": "Cyber Speed",
+              "cover": "covers/ps1/ps1_7b280895b0de.jpg",
+              "aliases": [
+                "cyber speed"
+              ]
+            },
+            {
+              "id": "ps1_e5235132c4ba",
+              "title": "Dance Dance Revolution 3rdMix",
+              "cover": "covers/ps1/ps1_e5235132c4ba.jpg",
+              "aliases": [
+                "dance dance revolution 3rdmix"
+              ]
+            },
+            {
+              "id": "ps1_858d829be7cf",
+              "title": "Dance Dance Revolution 4thMix",
+              "cover": "covers/ps1/ps1_858d829be7cf.jpg",
+              "aliases": [
+                "dance dance revolution 4thmix"
+              ]
+            },
+            {
+              "id": "ps1_943489a2b6fa",
+              "title": "Dance Dance Revolution 5thMix",
+              "cover": "covers/ps1/ps1_943489a2b6fa.jpg",
+              "aliases": [
+                "dance dance revolution 5thmix"
+              ]
+            },
+            {
+              "id": "ps1_13f7e75639c8",
+              "title": "Deathtrap Dungeon",
+              "cover": "covers/ps1/ps1_13f7e75639c8.jpg",
+              "aliases": [
+                "deathtrap dungeon"
+              ]
+            },
+            {
+              "id": "ps1_3eb8fbd01d48",
+              "title": "Disney's Hercules",
+              "cover": "covers/ps1/ps1_3eb8fbd01d48.jpg",
+              "aliases": [
+                "disney s hercules",
+                "hercules"
+              ]
+            },
+            {
+              "id": "ps1_a5bb577526c5",
+              "title": "Disney's The Jungle Book: Rhythm N' Groove",
+              "cover": "covers/ps1/ps1_a5bb577526c5.jpg",
+              "aliases": [
+                "disney s the jungle book rhythm n groove"
+              ]
+            },
+            {
+              "id": "ps1_dc4ec68ac0cb",
+              "title": "Doko Demo Issyo",
+              "cover": "covers/ps1/ps1_dc4ec68ac0cb.jpg",
+              "aliases": [
+                "doko demo issyo"
+              ]
+            },
+            {
+              "id": "ps1_ab4f0711f0f3",
+              "title": "Dora the Explorer: Barnyard Buddies",
+              "cover": "covers/ps1/ps1_ab4f0711f0f3.jpg",
+              "aliases": [
+                "dora the explorer barnyard buddies"
+              ]
+            },
+            {
+              "id": "ps1_b2f1720140ae",
+              "title": "Echo Night 2: The Lord of Nightmares",
+              "cover": "covers/ps1/ps1_b2f1720140ae.jpg",
+              "aliases": [
+                "echo night 2 the lord of nightmares"
+              ]
+            },
+            {
+              "id": "ps1_cd6880daae8d",
+              "title": "ESPN X Games Pro Boarder",
+              "cover": "covers/ps1/ps1_cd6880daae8d.jpg",
+              "aliases": [
+                "espn x games pro boarder"
+              ]
+            },
+            {
+              "id": "ps1_30f2fea5a31a",
+              "title": "Excalibur 2555 AD",
+              "cover": "covers/ps1/ps1_30f2fea5a31a.jpg",
+              "aliases": [
+                "excalibur 2555 ad"
+              ]
+            },
+            {
+              "id": "ps1_323ff190bdf8",
+              "title": "F1 2001",
+              "cover": "covers/ps1/ps1_323ff190bdf8.jpg",
+              "aliases": [
+                "f1 2001"
+              ]
+            },
+            {
+              "id": "ps1_348e714dc675",
+              "title": "Final Fantasy Anthology",
+              "cover": "covers/ps1/ps1_348e714dc675.jpg",
+              "aliases": [
+                "final fantasy anthology"
+              ]
+            },
+            {
+              "id": "ps1_def33ff5605e",
+              "title": "Final Fantasy Chronicles",
+              "cover": "covers/ps1/ps1_def33ff5605e.jpg",
+              "aliases": [
+                "final fantasy chronicles"
+              ]
+            },
+            {
+              "id": "ps1_54fd1711209f",
+              "title": "Xevious 3D/G+",
+              "cover": "covers/ps1/ps1_54fd1711209f.jpg",
+              "aliases": [
+                "g"
+              ]
+            },
+            {
+              "id": "ps1_234a9d54538e",
+              "title": "Gaia Seed: Project Seed Trap",
+              "cover": "covers/ps1/ps1_234a9d54538e.jpg",
+              "aliases": [
+                "gaia seed project seed trap"
+              ]
+            },
+            {
+              "id": "ps1_06faa7e06bd7",
+              "title": "GuitarFreaks",
+              "cover": "covers/ps1/ps1_06faa7e06bd7.jpg",
+              "aliases": [
+                "guitarfreaks"
+              ]
+            },
+            {
+              "id": "ps1_c242fdbbfc2d",
+              "title": "GuitarFreaks Append 2ndMix",
+              "cover": "covers/ps1/ps1_c242fdbbfc2d.jpg",
+              "aliases": [
+                "guitarfreaks append 2ndmix"
+              ]
+            },
+            {
+              "id": "ps1_48c47b2ccc2f",
+              "title": "Libero Grande",
+              "cover": "covers/ps1/ps1_48c47b2ccc2f.jpg",
+              "aliases": [
+                "libero grande"
+              ]
+            },
+            {
+              "id": "ps1_2acc231be8de",
+              "title": "Metal Slug",
+              "cover": "covers/ps1/ps1_2acc231be8de.jpg",
+              "aliases": [
+                "metal slug"
+              ]
+            },
+            {
+              "id": "ps1_ea52e7edc669",
+              "title": "Mikagura Shoujo Tanteidan",
+              "cover": "covers/ps1/ps1_ea52e7edc669.jpg",
+              "aliases": [
+                "mikagura shoujo tanteidan"
+              ]
+            },
+            {
+              "id": "ps1_e56ec1dfb21c",
+              "title": "Monsters, Inc. Scream Team",
+              "cover": "covers/ps1/ps1_e56ec1dfb21c.jpg",
+              "aliases": [
+                "disney pixar s monsters inc scare island",
+                "disney pixar s monsters inc scream team",
+                "monsters inc scare island",
+                "monsters inc scream team"
+              ]
+            },
+            {
+              "id": "ps1_d90affe14472",
+              "title": "MTV Sports: Skateboarding",
+              "cover": "covers/ps1/ps1_d90affe14472.jpg",
+              "aliases": [
+                "mtv sports skateboarding"
+              ]
+            },
+            {
+              "id": "ps1_d8b7dbff8a98",
+              "title": "NBA ShootOut",
+              "cover": "covers/ps1/ps1_d8b7dbff8a98.jpg",
+              "aliases": [
+                "nba shootout"
+              ]
+            },
+            {
+              "id": "ps1_dc259f83d236",
+              "title": "NBA ShootOut 97",
+              "cover": "covers/ps1/ps1_dc259f83d236.jpg",
+              "aliases": [
+                "nba shootout 97"
+              ]
+            },
+            {
+              "id": "ps1_462765407844",
+              "title": "NHL FaceOff",
+              "cover": "covers/ps1/ps1_462765407844.jpg",
+              "aliases": [
+                "nhl faceoff"
+              ]
+            },
+            {
+              "id": "ps1_c3d50c283e0d",
+              "title": "Ogre Battle: The March of the Black Queen",
+              "cover": "covers/ps1/ps1_c3d50c283e0d.jpg",
+              "aliases": [
+                "ogre battle the march of the black queen"
+              ]
+            },
+            {
+              "id": "ps1_c96df42ba305",
+              "title": "Pac-Man World",
+              "cover": "covers/ps1/ps1_c96df42ba305.jpg",
+              "aliases": [
+                "pac man world"
+              ]
+            },
+            {
+              "id": "ps1_b80f20baa989",
+              "title": "Persona 2: Innocent Sin",
+              "cover": "covers/ps1/ps1_b80f20baa989.jpg",
+              "aliases": [
+                "persona 2 innocent sin",
+                "persona 2 tsumi"
+              ]
+            },
+            {
+              "id": "ps1_25fcbf8d9df1",
+              "title": "Puyo Puyo 4",
+              "cover": "covers/ps1/ps1_25fcbf8d9df1.jpg",
+              "aliases": [
+                "puyo puyo 4",
+                "puyo puyo n"
+              ]
+            },
+            {
+              "id": "ps1_f92c5a93109b",
+              "title": "Puyo Puyo Sun",
+              "cover": "covers/ps1/ps1_f92c5a93109b.jpg",
+              "aliases": [
+                "puyo puyo sun"
+              ]
+            },
+            {
+              "id": "ps1_f2789416b671",
+              "title": "Puyo Puyo Tsuu",
+              "cover": "covers/ps1/ps1_f2789416b671.jpg",
+              "aliases": [
+                "puyo puyo 2",
+                "puyo puyo tsuu"
+              ]
+            },
+            {
+              "id": "ps1_ba9d83afde31",
+              "title": "Real Bout Fatal Fury Special: Dominated Mind",
+              "cover": "covers/ps1/ps1_ba9d83afde31.jpg",
+              "aliases": [
+                "real bout fatal fury special dominated mind"
+              ]
+            },
+            {
+              "id": "ps1_b6e2e775b3b5",
+              "title": "Rugrats in Paris: The Movie",
+              "cover": "covers/ps1/ps1_b6e2e775b3b5.jpg",
+              "aliases": [
+                "rugrats in paris the movie"
+              ]
+            },
+            {
+              "id": "ps1_047de66d40f8",
+              "title": "Rugrats: Search for Reptar",
+              "cover": "covers/ps1/ps1_047de66d40f8.jpg",
+              "aliases": [
+                "rugrats search for reptar"
+              ]
+            },
+            {
+              "id": "ps1_58f196e065b2",
+              "title": "Rugrats: Studio Tour",
+              "cover": "covers/ps1/ps1_58f196e065b2.jpg",
+              "aliases": [
+                "rugrats studio tour"
+              ]
+            },
+            {
+              "id": "ps1_dd566a9b1f6e",
+              "title": "Sailor Moon SuperS: Shin Shuyaku Soudatsusen",
+              "cover": "covers/ps1/ps1_dd566a9b1f6e.jpg",
+              "aliases": [
+                "sailor moon supers shin shuyaku soudatsusen"
+              ]
+            },
+            {
+              "id": "ps1_1883d7690968",
+              "title": "Salt Lake 2002",
+              "cover": "covers/ps1/ps1_1883d7690968.jpg",
+              "aliases": [
+                "salt lake 2002"
+              ]
+            },
+            {
+              "id": "ps1_8a50b1a87ea8",
+              "title": "Samurai Shodown IV: Amakusa's Revenge",
+              "cover": "covers/ps1/ps1_8a50b1a87ea8.jpg",
+              "aliases": [
+                "samurai shodown iv amakusa s revenge"
+              ]
+            },
+            {
+              "id": "ps1_80a040e67c5f",
+              "title": "Shockwave Assault",
+              "cover": "covers/ps1/ps1_80a040e67c5f.jpg",
+              "aliases": [
+                "shockwave assault"
+              ]
+            },
+            {
+              "id": "ps1_ad04b3b093ab",
+              "title": "Smash Court Tennis 2",
+              "cover": "covers/ps1/ps1_ad04b3b093ab.jpg",
+              "aliases": [
+                "smash court tennis 2"
+              ]
+            },
+            {
+              "id": "ps1_3d2051ac1d78",
+              "title": "SpongeBob SquarePants: SuperSponge",
+              "cover": "covers/ps1/ps1_3d2051ac1d78.jpg",
+              "aliases": [
+                "spongebob squarepants supersponge"
+              ]
+            },
+            {
+              "id": "ps1_e06fadcfac1c",
+              "title": "Street Fighter Alpha",
+              "cover": "covers/ps1/ps1_e06fadcfac1c.jpg",
+              "aliases": [
+                "street fighter alpha"
+              ]
+            },
+            {
+              "id": "ps1_cb0385bac5bd",
+              "title": "The Adventures of Little Ralph",
+              "cover": "covers/ps1/ps1_cb0385bac5bd.jpg",
+              "aliases": [
+                "chippoke ralph no daibouken",
+                "the adventures of little ralph"
+              ]
+            },
+            {
+              "id": "ps1_019c6a465129",
+              "title": "The Divide: Enemies Within",
+              "cover": "covers/ps1/ps1_019c6a465129.jpg",
+              "aliases": [
+                "the divide enemies within"
+              ]
+            },
+            {
+              "id": "ps1_5e05bf36ea38",
+              "title": "The Dukes of Hazzard II: Daisy Dukes It Out",
+              "cover": "covers/ps1/ps1_5e05bf36ea38.jpg",
+              "aliases": [
+                "the dukes of hazzard ii daisy dukes it out"
+              ]
+            },
+            {
+              "id": "ps1_e8135b6aa4a4",
+              "title": "The Dukes of Hazzard: Racing for Home",
+              "cover": "covers/ps1/ps1_e8135b6aa4a4.jpg",
+              "aliases": [
+                "the dukes of hazzard racing for home"
+              ]
+            },
+            {
+              "id": "ps1_93b45422ee45",
+              "title": "The Incredible Hulk: The Pantheon Saga",
+              "cover": "covers/ps1/ps1_93b45422ee45.jpg",
+              "aliases": [
+                "the incredible hulk the pantheon saga"
+              ]
+            },
+            {
+              "id": "ps1_410945224b43",
+              "title": "The King of Fighters '98",
+              "cover": "covers/ps1/ps1_410945224b43.jpg",
+              "aliases": [
+                "the king of fighters 98"
+              ]
+            },
+            {
+              "id": "ps1_84980d17ec92",
+              "title": "The Land Before Time: Big Water Adventure",
+              "cover": "covers/ps1/ps1_84980d17ec92.jpg",
+              "aliases": [
+                "the land before time big water adventure"
+              ]
+            },
+            {
+              "id": "ps1_1f06e3a16c2d",
+              "title": "The Land Before Time: Great Valley Racing Adventure",
+              "cover": "covers/ps1/ps1_1f06e3a16c2d.jpg",
+              "aliases": [
+                "the land before time great valley racing adventure"
+              ]
+            },
+            {
+              "id": "ps1_aedd83a25213",
+              "title": "The Land Before Time: Return to the Great Valley",
+              "cover": "covers/ps1/ps1_aedd83a25213.jpg",
+              "aliases": [
+                "the land before time return to the great valley"
+              ]
+            },
+            {
+              "id": "ps1_f785041c9821",
+              "title": "The Lost Vikings 2",
+              "cover": "covers/ps1/ps1_f785041c9821.jpg",
+              "aliases": [
+                "the lost vikings 2"
+              ]
+            },
+            {
+              "id": "ps1_6fea22c3b83b",
+              "title": "The Lost World: Jurassic Park",
+              "cover": "covers/ps1/ps1_6fea22c3b83b.jpg",
+              "aliases": [
+                "lost world jurassic park",
+                "the lost world jurassic park"
+              ]
+            },
+            {
+              "id": "ps1_91960b34e6cb",
+              "title": "The Silver Case",
+              "cover": "covers/ps1/ps1_91960b34e6cb.jpg",
+              "aliases": [
+                "the silver case"
+              ]
+            },
+            {
+              "id": "ps1_12eb56c2f93e",
+              "title": "Thunderhawk 2: Firestorm",
+              "cover": "covers/ps1/ps1_12eb56c2f93e.jpg",
+              "aliases": [
+                "thunderhawk 2 firestorm"
+              ]
+            },
+            {
+              "id": "ps1_5b06a2221b69",
+              "title": "Tiger Woods PGA Tour 2001",
+              "cover": "covers/ps1/ps1_5b06a2221b69.jpg",
+              "aliases": [
+                "tiger woods pga tour 2001"
+              ]
+            },
+            {
+              "id": "ps1_aacccb84ad6f",
+              "title": "Torneko: The Last Hope",
+              "cover": "covers/ps1/ps1_aacccb84ad6f.jpg",
+              "aliases": [
+                "torneko no daibouken 2 fushigi no dungeon",
+                "torneko the last hope"
+              ]
+            },
+            {
+              "id": "ps1_84785667e7eb",
+              "title": "Toy Story 2: Buzz Lightyear to the Rescue!",
+              "cover": "covers/ps1/ps1_84785667e7eb.jpg",
+              "aliases": [
+                "disney pixar s toy story 2 buzz lightyear to the rescue",
+                "toy story 2 buzz lightyear to the rescue"
+              ]
+            },
+            {
+              "id": "ps1_e2a4ca20c71c",
+              "title": "Toy Story Racer",
+              "cover": "covers/ps1/ps1_e2a4ca20c71c.jpg",
+              "aliases": [
+                "disney pixar s toy story racer",
+                "toy story racer"
+              ]
+            },
+            {
+              "id": "ps1_ab48e4ec693b",
+              "title": "Warhawk",
+              "cover": "covers/ps1/ps1_ab48e4ec693b.jpg",
+              "aliases": [
+                "warhawk"
+              ]
+            }
+          ]
+          RV_UNMATCHED_JSON
+          cat > r10_builder.py <<'RV_R10_PY'
+          # RetroVault Cover R10 verification: records only, no artwork retained or published.
+          import csv, hashlib, json, os, re, shutil, sqlite3, struct, subprocess, sys, tempfile, unicodedata
+          from pathlib import Path
+          from urllib.parse import quote
+          from urllib.request import Request, urlopen
+          
+          PIN="884cb73f9df889413c97366484ccfc84dade9875"
+          ART_REPO="libretro-thumbnails/Sony_-_PlayStation"
+          PROVIDER="https://raw.githubusercontent.com/"+ART_REPO+"/"
+          REPO="Humpelfunftel/RetroVault-Vita"
+          BASE_HASH="bfce84ac6a9d9c7ff44dd4b1593bf2493063a3ad47859a256d324ab3039a1a17"
+          CATALOG="024113b44e5d4e207451543ba558b3bba02e2bd98847489c2b100c8be2f27391"
+          IDENTITIES="17d65baec40b7ee72f2fa807f2c08fd603368c902719295c3e3e5899f9e1dc89"
+          TAG="cover-10-ps1-favorites"
+          DB_NAME="RetroVault-cover-r10.sqlite"
+          MAX=2*1024*1024
+          HEX40=re.compile(r"[0-9a-f]{40}\Z")
+          HEX64=re.compile(r"[0-9a-f]{64}\Z")
+          def require(ok,msg):
+              if not ok: raise ValueError(msg)
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def git_blob(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\x00"+b).hexdigest()
+          def read_json(p):return json.loads(Path(p).read_text(encoding="utf-8"))
+          def write_json(p,value):Path(p).write_text(json.dumps(value,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+          def api(endpoint):
+              result=subprocess.check_output(["gh","api",endpoint],timeout=45)
+              require(len(result)<=16*1024*1024,"Provider metadata response exceeded bound")
+              return json.loads(result)
+          def safe_entry(row):
+              name=row.get("path","")
+              return (row.get("type")=="blob" and row.get("mode")=="100644" and isinstance(name,str)
+                      and 4<=len(name.encode("utf-8"))<=240 and name.endswith(".png")
+                      and not any(c in name for c in "/\\:%") and all(32<=ord(c)<127 or 159<ord(c)<0x202a for c in name)
+                      and isinstance(row.get("size"),int) and 0<row["size"]<=MAX and bool(HEX40.fullmatch(row.get("sha",""))))
+          def inventory():
+              root=api(f"repos/{ART_REPO}/git/trees/{PIN}")
+              require(not root.get("truncated"),"Root tree truncated")
+              folder=[v for v in root["tree"] if v["path"]=="Named_Boxarts" and v["type"]=="tree"]
+              require(len(folder)==1 and HEX40.fullmatch(folder[0]["sha"]),"Invalid box-art inventory")
+              tree=api(f"repos/{ART_REPO}/git/trees/{folder[0]['sha']}")
+              require(not tree.get("truncated"),"Artwork tree truncated")
+              items={}
+              for row in tree["tree"]:
+                  if safe_entry(row):
+                      require(row["path"] not in items,"Duplicate source path")
+                      items[row["path"]]=row
+              require(len(items)>1000,"Unexpectedly small pinned source inventory")
+              return items
+          def verify_image(row,work):
+              require(safe_entry(row),"Unapproved inventory entry")
+              name=row["path"]
+              url=PROVIDER+PIN+"/Named_Boxarts/"+quote(name,safe="")
+              with urlopen(Request(url,headers={"User-Agent":"RetroVault-cover-r10-verification","Accept":"image/png, application/octet-stream"}),timeout=25) as r:
+                  require(r.status==200 and r.geturl()==url,"HTTP mismatch or redirect")
+                  require(r.headers.get_content_type() in ("image/png","application/octet-stream"),"Unsupported MIME type")
+                  b=r.read(MAX+1)
+              require(len(b)==row["size"] and git_blob(b)==row["sha"],"Immutable Git blob mismatch")
+              require(b[:8]==b"\x89PNG\r\n\x1a\n" and b[12:16]==b"IHDR" and len(b)>=33,"Not a PNG header")
+              w,h=struct.unpack(">II",b[16:24])
+              require(0<w<=1024 and 0<h<=1024 and w*h<=1048576,"Image dimensions exceed runtime limit")
+              # Use the same strict temporary-file PNG preflight and libpng decoder as R9.
+              # This file is destroyed after validation; the output contains metadata only.
+              with tempfile.TemporaryDirectory(prefix="rv-r10-") as tmp:
+                  path=Path(tmp)/"source.png";path.write_bytes(b)
+                  for stage in ("preflight","decode"):
+                      p=subprocess.run([str(work/stage),str(path),str(w),str(h)],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=20)
+                      require(p.returncode==0,stage+" rejected source: "+p.stdout[:180])
+              path="Named_Boxarts/"+name
+              return dict(priority=0,variant="front box art",url=url,commit_or_snapshot=PIN,source_path=path,
+                          source_blob=row["sha"],source_sha256=sha(b),source_bytes=len(b),width=w,height=h,output_sha256="",
+                          match_evidence_json=json.dumps(dict(online_eligible=True,source_bytes_verified=True,source_pixels_validated=True,
+                              catalog_owner_unique=True,match_method="exact_candidate",selected_source_blob=row["sha"],
+                              selected_source_path=path,candidate=name[:-4],original_candidate=name[:-4]),separators=(",",":")),
+                          rights_json=json.dumps({"notice":"Public provider reference only; artwork remains the property of its respective rights holders. No artwork bytes in this cover index. Representative title cover, not serial-exact artwork."},separators=(",",":")))
+          def baseline(path):
+              require(sha(path.read_bytes())==BASE_HASH,"R9 byte hash mismatch")
+              with sqlite3.connect(path) as db:
+                  require(db.execute("pragma integrity_check").fetchone()==("ok",),"R9 integrity check failed")
+                  require(db.execute("pragma application_id").fetchone()==(0x52564350,),"Wrong cover pack application id")
+                  meta=dict(db.execute("select key,value from cover_meta"))
+                  require(meta.get("revision")=="9" and meta.get("cover_count")=="1834","Unexpected prior revision/count")
+                  require(meta.get("compatible_catalog_sha256")==CATALOG and meta.get("identity_set_sha256")==IDENTITIES,"R9 catalog metadata mismatch")
+                  rows=db.execute("select console,id,title,cover,artwork from covers order by console,id").fetchall()
+                  require(len(rows)==1834,"R9 rows differ")
+              return rows
+          def check_target(t):
+              require(re.fullmatch(r"ps1_[0-9a-f]{12}",t["id"]) and t["cover"]=="covers/ps1/"+t["id"]+".jpg","Invalid exact PS1 identity")
+              require(t["title"] and len(t["title"].encode())<240,"Invalid catalog title")
+              require(isinstance(t["reviewed_candidates"],list) and 1<=len(t["reviewed_candidates"])<=3,"Invalid review candidates")
+          def build_rows(targets,items,old,verify):
+              existing={(r[0],r[1]) for r in old}; rows=[]; reports=[]
+              require(len({t["id"] for t in targets})==len(targets)==26,"Candidate count or owner conflict")
+              for t in targets:
+                  check_target(t)
+                  require(("ps1",t["id"]) not in existing,"Target would overwrite prior R9 row")
+                  notes=[]; chosen=None
+                  for filename in t["reviewed_candidates"]:
+                      if filename not in items:notes.append(filename+": absent from pinned safe inventory");continue
+                      try:
+                          art=verify(items[filename])
+                          require(art["source_path"]=="Named_Boxarts/"+filename,"Verified metadata does not match reviewed candidate")
+                          require(HEX40.fullmatch(art["source_blob"]) and HEX64.fullmatch(art["source_sha256"]),"Bad verified digest")
+                          chosen=filename
+                          rows.append(("ps1",t["id"],t["title"],t["cover"],json.dumps(art,separators=(",",":"),ensure_ascii=False)))
+                          break
+                      except Exception as e:notes.append(filename+": "+type(e).__name__+": "+str(e)[:160])
+                  reports.append(dict(id=t["id"],title=t["title"],status="verified" if chosen else "not added",source=chosen or "",notes=" | ".join(notes)))
+              return rows,reports
+          def publish_candidate(prior,out,old,rows):
+              # No final feed or candidate SQLite if none passes.
+              if not rows:return None
+              target=out/DB_NAME;shutil.copyfile(prior,target)
+              with sqlite3.connect(target) as db:
+                  db.executemany("insert into covers values(?,?,?,?,?)",rows)
+                  db.execute("update cover_meta set value='10' where key='revision'")
+                  count=len(old)+len(rows)
+                  require(count<=8192,"Pack exceeds existing runtime row cap")
+                  db.execute("update cover_meta set value=? where key='cover_count'",(str(count),))
+                  db.commit()
+                  require(db.execute("pragma integrity_check").fetchone()==("ok",),"Output integrity check failed")
+                  require(db.execute("pragma application_id").fetchone()==(0x52564350,),"Output application ID changed")
+                  got=db.execute("select console,id,title,cover,artwork from covers order by console,id").fetchall()
+                  require(len(got)==count and set(old).issubset(got) and set(got)-set(old)==set(rows),"Old R9 rows changed or unexpected additions")
+              require(0<target.stat().st_size<=32*1024*1024,"Pack exceeds existing runtime byte cap")
+              manifest=dict(kind="rv-cover-feed",schema=1,revision=10,minimum_app="2.23",cover_count=count,bytes=target.stat().st_size,
+                sha256=sha(target.read_bytes()),url=f"https://github.com/{REPO}/releases/download/{TAG}/{DB_NAME}",
+                changelog=f"PS1 favorites: {len(rows)} new strict-validated representative cover references; all 1,834 R9 entries retained. No artwork bundled.")
+              write_json(out/"covers-219.json",manifest)
+              require(manifest["sha256"]==sha(target.read_bytes()),"Manifest checksum mismatch")
+              return manifest
+          def stem(s):
+              # Candidate suggestions only. Never promote these strings into cover rows.
+              s=re.sub(r"\([^)]*\)|\[[^]]*\]"," ",s)
+              s=unicodedata.normalize("NFKD",s).encode("ascii","ignore").decode().lower()
+              return " ".join(re.findall(r"[a-z0-9]+",s))
+          def suggest(unmatched,items):
+              inventory=[(stem(Path(n).stem),n) for n in items]
+              result=[]
+              stop={"the","of","and","a","for","in","edition","disney","disneys","pixar"}
+              for t in unmatched:
+                  keys={stem(t["title"]),*(stem(a) for a in t["aliases"])}-{""}
+                  terms=[set(k.split())-stop for k in keys]
+                  ranked=[]
+                  for key,name in inventory:
+                      if key in keys: score=2
+                      else:
+                          tokens=set(key.split())-stop
+                          score=max((len(tokens&k)/len(tokens|k) for k in terms if tokens|k),default=0)
+                      if score>=0.65:ranked.append((-score,name))
+                  ranked.sort()
+                  result.append(dict(id=t["id"],title=t["title"],status="review only — not added",
+                      suggestions=" | ".join(name for _,name in ranked[:8])))
+              return result
+          def write_csv(p,rows):
+              with open(p,"w",newline="",encoding="utf-8-sig") as f:
+                  w=csv.DictWriter(f,fieldnames=rows[0].keys());w.writeheader();w.writerows(rows)
+          def main():
+              work=Path.cwd();out=work/"output";out.mkdir(exist_ok=True)
+              prior=work/"baseline"/"RetroVault-cover-r9.sqlite"
+              old=baseline(prior); targets=read_json("reviewed.json"); unmatched=read_json("unmatched.json")
+              items=inventory()
+              rows,reports=build_rows(targets,items,old,lambda row:verify_image(row,work))
+              write_csv(out/"verification.csv",reports)
+              write_csv(out/"unmatched-review-only.csv",suggest(unmatched,items))
+              info=publish_candidate(prior,out,old,rows)
+              summary=dict(previous_cover_count=len(old),reviewed_candidates=len(targets),strict_verified_new=len(rows),
+                  candidate_count=len(old)+len(rows),review_only=len(unmatched),provider_commit=PIN,manifest=info,
+                  publication="candidate only; no automatic publication or hardware certification")
+              write_json(out/"summary.json",summary)
+              print(json.dumps(summary,indent=2))
+          if __name__=="__main__":main()
+          RV_R10_PY
+          python3 r10_builder.py
+      - name: Upload verification report and validated R10 candidate if available
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: RetroVault-cover-r10-ps1-favorites
+          path: output/
+          if-no-files-found: warn
+          retention-days: 7

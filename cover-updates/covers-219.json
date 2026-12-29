@@ -1,11 +1,11 @@
 {
   "kind": "rv-cover-feed",
   "schema": 1,
-  "revision": 9,
+  "revision": 10,
   "minimum_app": "2.23",
-  "cover_count": 1834,
-  "bytes": 3289088,
-  "sha256": "bfce84ac6a9d9c7ff44dd4b1593bf2493063a3ad47859a256d324ab3039a1a17",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-9-dodonpachi/RetroVault-cover-r9.sqlite",
-  "changelog": "Retro Arena: DoDonPachi PS1 reference passes RetroVault's strict PNG preflight, decoder and normalization. All other 1833 cover entries retained."
+  "cover_count": 1859,
+  "bytes": 3297280,
+  "sha256": "14ed0f1058a19455c73c51be9c1c298876d53046234315dc266820247ceda137",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/cover-10-ps1-favorites/RetroVault-cover-r10.sqlite",
+  "changelog": "PS1 favorites: 25 new strict-validated representative cover references; all 1,834 R9 entries retained. No artwork bundled."
 }

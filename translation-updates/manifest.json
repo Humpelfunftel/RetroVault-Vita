@@ -1,11 +1,11 @@
 {
   "kind": "rv-translation-feed",
   "schema": 1,
-  "revision": 7,
+  "revision": 8,
   "minimum_app": "2.23",
   "entry_count": 23358,
   "bytes": 50524160,
-  "sha256": "464def8e6917197ff2f592c1204419973dfe384584f5035dfa4ee4a63f8f1f21",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-7-favorites/RetroVault-translations-r7.sqlite",
-  "changelog": "Favorite games: 63 English, German and Spanish editorial descriptions across 21 game records, replacing 36 placeholders and adding 27 entries. Cumulative; install description R21 first."
+  "sha256": "b5b6362b9574a788e6f964c5e3f1760323964a1a872c8a53cfb79720f720c657",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-8-source-fix/RetroVault-translations-r8.sqlite",
+  "changelog": "Cumulative source fingerprint fix for 12 SNES/NDS game records including The 7th Saga. All R7 English, German and Spanish editorial text retained; compatible with description R21 and catalog R13."
 }

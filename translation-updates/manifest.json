@@ -1,11 +1,11 @@
 {
   "kind": "rv-translation-feed",
   "schema": 1,
-  "revision": 6,
+  "revision": 7,
   "minimum_app": "2.23",
-  "entry_count": 23331,
-  "bytes": 50487296,
-  "sha256": "fae3eeff439730dbb3c977a2eb39e9e7cef6e46bd602cc74962b0f7cf6f97d5c",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-6-ps1/RetroVault-translations-r6.sqlite",
-  "changelog": "PlayStation 1: 157 games, 471 language entries (English, German, Spanish), existing 22,860 entries retained. Restores localized descriptions through the translation lookup."
+  "entry_count": 23358,
+  "bytes": 50524160,
+  "sha256": "464def8e6917197ff2f592c1204419973dfe384584f5035dfa4ee4a63f8f1f21",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/translation-7-favorites/RetroVault-translations-r7.sqlite",
+  "changelog": "Favorite games: 63 English, German and Spanish editorial descriptions across 21 game records, replacing 36 placeholders and adding 27 entries. Cumulative; install description R21 first."
 }

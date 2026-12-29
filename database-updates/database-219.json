@@ -1,11 +1,11 @@
 {
   "kind": "rv-description-feed",
   "schema": 1,
-  "revision": 20,
+  "revision": 21,
   "minimum_app": "2.23",
-  "description_count": 2902,
-  "bytes": 2953216,
-  "sha256": "8eb75842562e652cf32a305b1e2495036812fe35d87ccf9f7dfbb1c8b4e4860e",
-  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-15-arena/RetroVault-descriptions-r20.sqlite",
-  "changelog": "Retro Arena: 12 new games with original descriptions; seven PlayStation entries include full multilingual metadata; two existing English descriptions expanded. Cumulative."
+  "description_count": 2923,
+  "bytes": 2998272,
+  "sha256": "e2a1e28a654ebc81940e3646a2e25f34166820faff597320e4eb27764fae56c5",
+  "url": "https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/database-16-favorites/RetroVault-descriptions-r21.sqlite",
+  "changelog": "Favorite games: 21 new original EN descriptions, including The 7th Saga/Elnard, ten Nintendo DS games and nine PlayStation games. Cumulative; pair with translation R7."
 }

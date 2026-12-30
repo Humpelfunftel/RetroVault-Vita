@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "tag": "v2.23",
-  "name": "RetroVault 2.23 - Project Eclipse",
+  "tag": "v2.24",
+  "name": "RetroVault 2.24 — Project Eclipse",
   "asset": "RetroVault.vpk",
-  "bytes": 109778390,
-  "sha256": "07d35b098854ae51be56452a6566f7e6643f43d2b2be05c5fc6cbf51b496b1c6",
-  "changelog": "The Arena Update: 107 classic Arena entries, Special Challenges, Platinum trophies, PS1 frame skip, Now Playing, improved artwork, resumable downloads and performance improvements.",
+  "bytes": 110495605,
+  "sha256": "974f6715e98222848c554be1188eacf1e87703410cf6ea29a6f450a0c14e8cc2",
+  "changelog": "RetroVault 2.24 — Project Eclipse\n\nRETRO ARENA\n10 verified SNES challenges are now ranked: Axelay, Contra III, Super Ghouls 'n Ghosts, Gradius III, Parodius, Super R-Type, Super Turrican, Super Turrican 2, Wild Guns and Zombies Ate My Neighbors.\nContra III: single player, default settings, no Continue; finish Stage 1 and wait until Stage 2 is playable.\nCorrected NES score detection and validation, including Gradius, Yoshi's Cookie, Space Invaders and Dr. Mario.\nGold trophies identify active Arena games. Regions and rules are displayed in Arena. Press X for rankings and Square for rules.\nLarger Eclipse-style start, capture and rejection notifications stay visible for eight seconds. Wait for score capture before returning via Quick Menu.\nScore submission runs in the background with a persistent retry queue. Captured scores are not confirmed until the server accepts them.\nFuture compatible SNES definitions can be added through the Update Center after verification.\n\nCOMMUNITY\nFull-color emojis; SELECT or tap a message to translate it into your interface language. The original remains visible; translations are local to the requesting player's screen.\nSTART opens the participant list with automatic refresh. Anonymous Now Playing totals show shared game titles. Privacy controls remain available.\nImproved chat entry, sending, roster refresh and cached translations.\n\nPROFILES\n12 new regular achievements (44 total), existing XP and progress preserved, plus separate gold/silver/bronze Arena podium statistics.\n\nINTERFACE AND PERFORMANCE\nImproved menu and library responsiveness, score-submission and Quick Menu return behavior. Consistent Help Center and community icons, calendar icon for release year, corrected PlayStation disc-size reporting, updated EN/DE/ES help and tutorials.\nMega Drive Columns and Puyo Puyo remain planned rather than publicly ranked.\n\nInstall this update over RetroVault 2.23. Keep your existing user data. No ROMs or BIOS files are included.",
   "prerelease": false
 }

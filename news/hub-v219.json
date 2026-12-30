@@ -1,7 +1,17 @@
 {
   "schema": 1,
-  "revision": 53,
+  "revision": 54,
   "articles": [
+    {
+      "id": "eclipse-224-release",
+      "title": "RetroVault 2.24 - The Arena Expansion!",
+      "body": "RETROVAULT 2.24 IS HERE!\nWelcome to the next chapter of Project Eclipse!\n\nRETRO ARENA\n- 10 newly ranked SNES games and improved NES score tracking.\n- Contra III Stage 1 Time Attack: solo, default settings, no continues. Wait for the Stage 2 screen.\n- Arena podium trophies in your profile and 12 new regular achievements.\n- Improved in-game rules and score notifications. Wait for the capture message before returning.\n\nCOMMUNITY & ECLIPSE\n- Colorful chat emojis and on-demand translations beneath the original message, visible only to the requesting player.\n- Improved chat, library navigation and game-to-menu transitions.\n- Refined interface, game details and Help Center.\n\nUpdate through Settings > Update Center. Thank you to everyone who tested and supported RetroVault. Happy New Year and happy retro gaming!\n- Humpelfunftel\n\nDEUTSCH\nRetroVault 2.24 ist da! 10 neue gewertete SNES-Arena-Spiele, verbesserte NES-Wertung, Contra III Zeit-Challenge, 12 neue Erfolge und Arena-Podiumstrophäen. Farbige Emojis, persönliche Chat-Übersetzungen, schnellere Navigation und ein überarbeitetes Hilfezentrum. Warte vor der Rückkehr aus einem Spiel auf den Erfassungshinweis, bei Contra III auf den Bildschirm von Stage 2. Aktualisiere über das Update Center. Frohes neues Jahr!\n\nESPAÑOL\n¡RetroVault 2.24 ya está aquí! 10 juegos SNES de Arena con clasificación, mejoras en las puntuaciones NES, desafío contrarreloj de Contra III, 12 logros nuevos y trofeos de podio. Emojis a color, traducciones personales del chat, navegación más rápida y centro de ayuda renovado. Espera al aviso de captura antes de volver y, en Contra III, a la pantalla de la fase 2. Actualiza desde el centro de actualizaciones. ¡Feliz Año Nuevo!",
+      "date": "2026-12-31",
+      "art": "hd-dff14ef9a94b287f43005b980c6a4dfdcd00021d168b46bf2525dbefd4989d2e",
+      "tab": 1,
+      "revision": 54,
+      "featured": true
+    },
     {
       "id": "eclipse-arena-development-preview",
       "title": "RetroVault - The Next Arena Update Is Coming!",

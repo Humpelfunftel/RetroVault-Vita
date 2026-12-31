@@ -1,16 +1,19 @@
 {
   "schema": 1,
-  "revision": 55,
+  "revision": 56,
   "articles": [
     {
       "id": "eclipse-new-year-2027",
       "title": "RetroVault - Thank You, 2026! Happy New Year 2027!",
       "body": "THANK YOU, 2026! HAPPY NEW YEAR 2027!\n\nAs 2026 comes to an end, I want to thank everyone who has supported RetroVault.\n\nEvery download, suggestion, bug report and encouraging message has helped shape this project into what it is today. From the first releases to Project Eclipse and Retro Arena, RetroVault has come a long way. And this is only the beginning!\n\nTHE NEXT CHAPTER: 2027\nI'm looking forward to more features, Retro Arena challenges, expanded game databases, new customization and community content, and continued performance and stability improvements. More details will follow as development progresses.\n\nThank you for being part of this journey and keeping the spirit of retro gaming alive. I wish you and your loved ones a wonderful, healthy and happy New Year!\n\nSee you in 2027!\n- Humpelfunftel / RetroVault\n\nDEUTSCH\nDANKE, 2026! FROHES NEUES JAHR 2027!\nVielen Dank für jeden Download, jeden Vorschlag, jede Fehlermeldung und jede ermutigende Nachricht. Von den ersten Versionen über Project Eclipse bis zur Retro Arena hat sich RetroVault enorm weiterentwickelt. Und das ist erst der Anfang!\nFür 2027 sind weitere Funktionen, Arena-Herausforderungen, erweiterte Spieledatenbanken, neue Anpassungs- und Community-Inhalte sowie weitere Verbesserungen von Leistung und Stabilität geplant. Weitere Details folgen im Laufe der Entwicklung.\nDanke, dass ihr Teil dieser Reise seid. Ich wünsche euch und euren Liebsten ein gesundes und glückliches neues Jahr! Bis 2027!\n- Humpelfunftel / RetroVault\n\nESPAÑOL\n¡GRACIAS, 2026! ¡FELIZ AÑO NUEVO 2027!\nMuchas gracias por cada descarga, sugerencia, informe de errores y mensaje de apoyo. Desde las primeras versiones hasta Project Eclipse y Retro Arena, RetroVault ha recorrido un gran camino. ¡Y esto es solo el comienzo!\nEn 2027 planeo incorporar nuevas funciones, desafíos de Arena, bases de datos de juegos más amplias, más opciones de personalización y contenido de comunidad, además de seguir mejorando el rendimiento y la estabilidad. Compartiré más detalles a medida que avance el desarrollo.\nGracias por formar parte de este viaje. ¡Os deseo a todos y a vuestros seres queridos un feliz y saludable año nuevo! ¡Nos vemos en 2027!\n- Humpelfunftel / RetroVault",
       "date": "2026-12-31",
-      "art": "hd-d2ca064e129804fa63f209601bbdfeb14685acc609582ff6f2ec72ae63de963b",
+      "art": "hd-d0691322b1402cdf29030d4fdda7d2e73e67ce0baa4bdc9a33f0fae65fd48410",
       "tab": 1,
-      "revision": 55,
-      "featured": true
+      "revision": 56,
+      "featured": true,
+      "images": [
+        "hd-d0691322b1402cdf29030d4fdda7d2e73e67ce0baa4bdc9a33f0fae65fd48410"
+      ]
     },
     {
       "id": "eclipse-224-release",

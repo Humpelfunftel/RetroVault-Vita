@@ -1,4 +1,4 @@
-name: RetroVault 2.25 - Test R15
+name: RetroVault 2.25 - Test R16
 on:
   workflow_dispatch:
     inputs:
@@ -3930,7 +3930,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/rv-build-inputs/rv225-r12-inputs/r12-files.tar.gz"
-          echo "33bfbe8d90a132c2ed8c7a986f849a6a55b6168c025d4ab39cdcce79899e771c  $archive" | sha256sum -c
+          echo "45034258c327c65b9e113432864f22ceaf4d3af3f15cfab10f16c56680476a56  $archive" | sha256sum -c
           tar -xzf "$archive"
           rm -f assets/music/chiptune.wav assets/music/piano.wav
       - name: Verify R12 kept connection, presence and complete frontend
@@ -3974,6 +3974,10 @@ jobs:
           python3 tests/rv221_readable_posts_source_test.py
           g++ -std=c++17 -O0 -w -fpermissive -Iinclude -Ithird_party/mbedtls/include -Ithird_party/mbedtls -Ithird_party '-DMBEDTLS_CONFIG_FILE="rv_tls_config.h"' tests/rv225_video_hub_test.cpp third_party/mbedtls/library/sha256.c third_party/mbedtls/library/platform_util.c -o "$RUNNER_TEMP/r14-video"
           "$RUNNER_TEMP/r14-video"
+          g++ -std=c++17 -O1 -w -Iinclude tests/rv225_banner_life_test.cpp -o "$RUNNER_TEMP/r16-banner"
+          "$RUNNER_TEMP/r16-banner"
+          g++ -std=c++17 -O1 -w -Iinclude tests/rv225_simple_clip_test.cpp src/simple_clip.cpp -pthread -o "$RUNNER_TEMP/r16-simple"
+          "$RUNNER_TEMP/r16-simple"
           for t in eclipse_discovery_test eclipse_world_bot_notice_test eclipse_polish_test a8_progress_test eclipse_showcase_release_test; do
             g++ -std=c++17 -O0 -w -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD -Iinclude -Ithird_party/mbedtls/include -Ithird_party/mbedtls -Ithird_party "tests/$t.cpp" -lz -pthread -o "$RUNNER_TEMP/r12-$t"
             "$RUNNER_TEMP/r12-$t"
@@ -4013,14 +4017,17 @@ jobs:
           echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
           vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen
-      - name: Check the R15 video player with the Vita compiler
+      - name: Check the R16 video player with the Vita compiler
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
           test -f "$VITASDK/arm-vita-eabi/lib/libSceAvPlayer_stub.a"
           arm-vita-eabi-g++ -std=c++17 -c -O2 -Wall -Iinclude -Ithird_party src/video_player.cpp -o "$RUNNER_TEMP/r14-player.o"
+          arm-vita-eabi-g++ -std=c++17 -c -O3 -w -Iinclude src/simple_clip.cpp -o "$RUNNER_TEMP/r16-simple.o"
           echo '#include "video_clip.hpp"' > "$RUNNER_TEMP/r14-clip.cpp"
           arm-vita-eabi-g++ -std=c++17 -fsyntax-only -Iinclude -Ithird_party -Ithird_party/mbedtls/include "$RUNNER_TEMP/r14-clip.cpp"
+          echo '#include "pause_monitor.hpp"' > "$RUNNER_TEMP/r16-pause.cpp"
+          arm-vita-eabi-g++ -std=c++17 -fsyntax-only -Iinclude "$RUNNER_TEMP/r16-pause.cpp"
       - name: Configure and link PC Engine / Sega CD helpers FIRST
         working-directory: RetroVaultVita
         env:
@@ -4125,7 +4132,7 @@ jobs:
       - name: Upload release candidate for hardware smoke test
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.25-Test-R15
+          name: RetroVault-2.25-Test-R16
           path: output/
           if-no-files-found: error
           retention-days: 7

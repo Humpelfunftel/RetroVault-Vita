@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "revision": 4,
+ "revision": 5,
  "videos": [
   {
    "id": "video-225-companions",
@@ -20,7 +20,11 @@
    "sha256": "647971fa7f152a83b21ef3b0e263d9b16fd572c5d292cf11f7ef28be9953f754",
    "bytes": 6998006,
    "seconds": 65,
-   "revision": 1
+   "revision": 1,
+   "simple": {
+    "sha256": "174367eab1f5fce2cae4e01f0821d7490580a6123bb197c15c5220682f56652c",
+    "bytes": 12011520
+   }
   },
   {
    "id": "video-225-trophies",
@@ -40,7 +44,11 @@
    "sha256": "d25d71d42b01040cb039f31826b1aa472aa169892af2d12d77cb1c4caf2f185f",
    "bytes": 3351460,
    "seconds": 48,
-   "revision": 1
+   "revision": 1,
+   "simple": {
+    "sha256": "0d3a2f951c824f493792a30d53b1db7344aeb9f2ee9816c99c27ccede58c35c7",
+    "bytes": 6574080
+   }
   },
   {
    "id": "video-225-design",
@@ -60,7 +68,11 @@
    "sha256": "b833b3b0993e93b03957285af7e7f0a25fe9eea3e1fe7b0cbcbfae2be4d86c83",
    "bytes": 5358347,
    "seconds": 66,
-   "revision": 1
+   "revision": 1,
+   "simple": {
+    "sha256": "0d10238d24c669933f246d8b8f6f9f1443199594f5bf0dbb1031fef16dc93bcd",
+    "bytes": 9795584
+   }
   },
   {
    "id": "video-225-speed",
@@ -80,7 +92,11 @@
    "sha256": "98bff1911ccec9aaeccc29d0ad167068cd5bb04b0965aabad8483bbce3442f13",
    "bytes": 3179704,
    "seconds": 44,
-   "revision": 1
+   "revision": 1,
+   "simple": {
+    "sha256": "933255c3a2e1974fe8809f94e9ff98447f2c3654710b5cd821b9558da41f8d11",
+    "bytes": 5810176
+   }
   }
  ]
 }

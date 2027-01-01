@@ -1,6 +1,6 @@
-# RetroVault Vita - test build R15 (2.25 candidate)
+# RetroVault Vita - test build R16 (2.25 candidate)
 
-Inputs for the workflow "RetroVault 2.25 - Test R15". Test branch only. Not a release.
+Inputs for the workflow "RetroVault 2.25 - Test R16". Test branch only. Not a release.
 The archive holds the changed source files and the original artwork and music of this test.
 
 - CMakeLists.txt
@@ -11,10 +11,12 @@ The archive holds the changed source files and the original artwork and music of
 - include/arena_toast.hpp
 - include/dev_arena_pack.hpp
 - include/eclipse_alpha.hpp
+- include/eclipse_banner_life.hpp
 - include/eclipse_bot.hpp
 - include/eclipse_character_lore.hpp
 - include/eclipse_companion_motion.hpp
 - include/eclipse_companion_talk.hpp
+- include/eclipse_custom.hpp
 - include/eclipse_discovery.hpp
 - include/eclipse_help_center.hpp
 - include/eclipse_portrait_signatures.hpp
@@ -23,9 +25,12 @@ The archive holds the changed source files and the original artwork and music of
 - include/music_pcm.hpp
 - include/official_update_transport.hpp
 - include/online_http.hpp
+- include/pause_monitor.hpp
+- include/pl_mpeg.h
 - include/post_time.hpp
 - include/quick_menu_ui.hpp
 - include/release_news_transport.hpp
+- include/simple_clip.hpp
 - include/snes_ranked_pack.hpp
 - include/video_clip.hpp
 - include/video_hub.hpp
@@ -55,10 +60,12 @@ The archive holds the changed source files and the original artwork and music of
 - src/profiles_ui.inc
 - src/rv_beta_ui.inc
 - src/settings_ui.inc
+- src/simple_clip.cpp
 - src/startup_news_ui.inc
 - src/video_hub_ui.inc
 - src/video_player.cpp
 - tests/a8_progress_test.cpp
+- tests/alpha_c2_automation_source_test.py
 - tests/eclipse_compact_test.cpp
 - tests/eclipse_completion_source_test.py
 - tests/eclipse_discovery_source_test.py
@@ -78,11 +85,13 @@ The archive holds the changed source files and the original artwork and music of
 - tests/rv224_arena_pack_download_test.cpp
 - tests/rv224_r4_badge_test.cpp
 - tests/rv224_r9_md_columns_test.cpp
+- tests/rv225_banner_life_test.cpp
 - tests/rv225_builtin_snes_test.cpp
 - tests/rv225_connection_reuse_test.cpp
 - tests/rv225_connection_reuse_test.py
 - tests/rv225_keyboard_touch_test.cpp
 - tests/rv225_r12_source_test.py
+- tests/rv225_simple_clip_test.cpp
 - tests/rv225_video_hub_test.cpp
 - tools/host-preview/host_vita.cpp
 - tools/host-preview/include/host_vita.hpp

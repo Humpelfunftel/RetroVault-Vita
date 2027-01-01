@@ -4,12 +4,16 @@
 
 **Your retro collection. One home. 15 systems.**
 
-![RetroVault 2.23 — The Arena Update](release-media/RetroVault-2.23-Eclipse.png)
+![RetroVault 2.25 — It's Alive!](release-media/RetroVault-2.25-Eclipse.png)
 
-[![Download RetroVault 2.23](https://img.shields.io/badge/Download-RetroVault%202.23-9955FF?style=for-the-badge)](https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v2.23/RetroVault.vpk)
-[![Release notes](https://img.shields.io/badge/Release%20notes-2.23-F04FC5?style=for-the-badge)](https://github.com/Humpelfunftel/RetroVault-Vita/releases/tag/v2.23)
+[![Download RetroVault 2.25](https://img.shields.io/badge/Download-RetroVault%202.25-9955FF?style=for-the-badge)](https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v2.25/RetroVault.vpk)
+[![Release notes](https://img.shields.io/badge/Release%20notes-2.25-F04FC5?style=for-the-badge)](https://github.com/Humpelfunftel/RetroVault-Vita/releases/tag/v2.25)
 
-**[All releases](https://github.com/Humpelfunftel/RetroVault-Vita/releases) · [Report an issue](https://github.com/Humpelfunftel/RetroVault-Vita/issues) · [Discord](https://discord.gg/QzfJcbPyUA)**
+[![Watch on YouTube](https://img.shields.io/badge/Watch%20on-YouTube-FF3B3B?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@RetroVault-Vita)
+[![Join our Discord](https://img.shields.io/badge/Join%20our-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/QzfJcbPyUA)
+
+[![All releases](https://img.shields.io/badge/All-releases-2EA88A?style=for-the-badge)](https://github.com/Humpelfunftel/RetroVault-Vita/releases)
+[![Report a problem](https://img.shields.io/badge/Report%20a-problem-FF9F43?style=for-the-badge)](https://github.com/Humpelfunftel/RetroVault-Vita/issues)
 
 </div>
 
@@ -21,7 +25,7 @@ RetroVault is a free homebrew application built for the PlayStation Vita. It bri
 
 Discover your collection through artwork, descriptions and console information. Make the Eclipse interface your own, track your playtime, pursue trophies and take part in the community — or simply enjoy your games offline.
 
-**Version 2.23 — The Arena Update — is available now.**
+**Version 2.25 — It's Alive! — is available now.**
 
 ## ✨ At a glance
 
@@ -34,8 +38,10 @@ Discover your collection through artwork, descriptions and console information. 
 | 🏆 Retro Arena | Compete on global leaderboards for verified games and earn ranked records. |
 | 💎 Special Challenges | Pursue long-term objectives and local Platinum completion trophies for supported games. |
 | 🌍 Community | Optional public World Chat, accounts, guest participation and online activity. |
-| ⭐ Profiles & progression | Personal achievements, XP, levels, playtime and statistics. |
-| 🎨 Eclipse customization | Choose avatars, companion characters, profile frames, banners and showcase decorations. |
+| ⭐ Profiles & progression | 60 medals, your own trophy case, XP, levels, playtime and statistics. |
+| 🐾 Companions | Ten little friends who walk, fly, play, sleep and talk to you. |
+| 🎨 Eclipse customization | Choose avatars, outfits, frames, homes, menu music and 30 new living banners. |
+| 🎬 Video Hub | Watch videos right on your Vita, react and comment. |
 | 📰 News Hub | Read announcements, browse news artwork, react and comment. |
 | 📲 Wi-Fi transfers | Import your own files from a phone or computer over a trusted local network. |
 | 🔄 Update Center | Install compatible catalogue, artwork, language, customization and Arena updates in the app. |
@@ -43,19 +49,30 @@ Discover your collection through artwork, descriptions and console information. 
 
 ---
 
-## 🚀 What's new in 2.23?
+## 🚀 What's new in 2.25?
 
-- A redesigned Retro Arena with console sections, an All Games view, individual rules, regional compatibility checks and automatic score submission for eligible runs.
-- Gold, silver and bronze leaderboard awards, submission dates and more informative high-score notifications.
-- A dedicated Special Challenges section with five objectives per game group and a distinct Platinum completion reward.
-- A dedicated missing-Arena-artwork downloader, with enlarged cover previews and a retry option for unavailable images.
-- Per-game PlayStation 1 frame skip in the gameplay quick menu, plus optimizations to game launch and return transitions.
-- Faster access to community counters and the Now Playing list, and less unnecessary background work.
-- Clearer download, validation, installation and Wi-Fi transfer progress; supported downloads can pause and resume within the current session.
-- Larger text, refined navigation and updated tutorials in all three languages.
-- Clearing Recent or Favorites is now possible without deleting game files, saves or playtime.
+- **Companions come alive:** they walk, fly, play, sleep and talk to you when you touch them.
+- **Living banners:** 30 new ones, with moving landscapes and a dragon that really flies.
+- **Video Hub:** videos right on your Vita, with reactions and comments.
+- **60 medals** and your own trophy case.
+- **Arrange it yourself:** hold **Square** to move tabs, cards and the left menu.
+- **Much faster:** games, covers and chat load faster, and update checks no longer stop the menu.
+- **About 375 MB smaller** on your memory card, with a much shorter installation.
+- **No cover or description?** Select the game and press **Square**.
 
-Read the [complete 2.23 release notes](https://github.com/Humpelfunftel/RetroVault-Vita/releases/tag/v2.23) for the full list of changes from 2.22.
+Read the [complete 2.25 release notes](https://github.com/Humpelfunftel/RetroVault-Vita/releases/tag/v2.25).
+
+| | |
+| --- | --- |
+| ![Main page](release-media/v2.25/01-main-page.png) | ![Library](release-media/v2.25/02-library.png) |
+| ![Video Hub](release-media/v2.25/03-video-hub.png) | ![Banners](release-media/v2.25/07-banners.png) |
+| ![Trophy case](release-media/v2.25/06-trophy-case.png) | ![Consoles](release-media/v2.25/08-consoles.png) |
+
+*Pictures with example data.*
+
+## 📺 Watch it
+
+👋 [Introduction](https://youtu.be/_ZXASF-THZM) · 🐾 [Companions](https://youtu.be/UuL3UFjCPL8) · 🎨 [A new look](https://youtu.be/ipooPrJBtRU) · 💡 [7 quick tips](https://youtu.be/IFQKRMQ4ZEU) · 🏅 [Medals and trophies](https://youtu.be/Sv7SDMY-nnA) · ⚡ [Much faster](https://youtu.be/rFAdn8_9R1I)
 
 ---
 
@@ -63,7 +80,7 @@ Read the [complete 2.23 release notes](https://github.com/Humpelfunftel/RetroVau
 
 Retro Arena is RetroVault's competitive hub. Make a clean run in a supported game, improve your personal best and see how you compare with the community.
 
-**At the launch of 2.23: 107 classic game entries across 10 console sections — 14 active and 93 in preparation.** The catalogue grows as new definitions and regional variants are individually validated.
+**107 classic game entries across 10 console sections.** Version 2.24 added 10 verified SNES games to the ranked challenges. The catalogue grows as new definitions and regional variants are individually validated.
 
 ### How it works
 
@@ -93,7 +110,7 @@ The new definition framework allows individually verified USA and European relea
 
 Follow the mode, starting conditions and restrictions for the particular challenge. Assisted or incomplete runs can be excluded according to the definition.
 
-Mega Drive / Genesis remains supported for ordinary play in the Library. Ranked Mega Drive competitions are not enabled in the public 2.23 Arena.
+Mega Drive / Genesis remains supported for ordinary play in the Library. Ranked Mega Drive competitions are not enabled in the public Arena yet.
 
 > New compatible definitions can be added in verified batches through the Update Center. Violet entries are previews, not live competitions.
 
@@ -103,7 +120,7 @@ Mega Drive / Genesis remains supported for ordinary play in the Library. Ranked 
 
 Special Challenges focus on milestones and completion, rather than only a ranked score. Open a game to see its individual objectives, progress and Platinum requirements.
 
-Version 2.23 introduces **18 game groups, 90 objectives and 18 Platinum reward entries**. Of these groups, Pokémon Red, Blue and Yellow support local personal progress in compatible native saves at release. The other 15 groups are previews awaiting automatic verification.
+There are **18 game groups, 90 objectives and 18 Platinum reward entries**. Of these groups, Pokémon Red, Blue and Yellow support local personal progress in compatible native saves at release. The other 15 groups are previews awaiting automatic verification.
 
 ### Pokémon Red · Blue · Yellow
 
@@ -202,7 +219,7 @@ Explore your collection with cover art, game descriptions, individual settings a
 
 ## 📥 Install or update
 
-**[Download the official RetroVault 2.23 VPK](https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v2.23/RetroVault.vpk)**
+[![Download RetroVault 2.25](https://img.shields.io/badge/Download-RetroVault%202.25-9955FF?style=for-the-badge)](https://github.com/Humpelfunftel/RetroVault-Vita/releases/download/v2.25/RetroVault.vpk)
 
 RetroVault is intended for PS Vita systems configured to run compatible homebrew.
 
@@ -225,7 +242,7 @@ Open **Settings → Update Center** to check for compatible content and applicat
 | Arena definitions | Compatible verified competition updates when published |
 | Customization | Additional compatible cosmetic content |
 
-**Recommended for 2.23:** install Cover Database revision 9 (or any newer compatible revision), then choose **Arena artwork → Download missing covers**. Revision 9 corrects the final DoDonPachi PS1 artwork reference. Existing completed covers are retained, and unavailable ones can be retried.
+**Tip:** choose **Arena artwork → Download missing covers** to get all Arena pictures. Covers you already have are kept.
 
 Compatible content updates do not need a new VPK. An application update is still needed for features that require a new emulator, runtime or interface. Supported package downloads can pause and resume during the current app session; byte reuse depends on the server's transfer support.
 
@@ -239,7 +256,7 @@ Wi-Fi transfer uses local HTTP, not an encrypted internet upload. Only use it on
 
 ## 🛠️ What's next?
 
-The 2.23 release provides the foundation for future Arena expansion. The next steps are to validate more classic SNES and other console competitions, additional regional versions and more Special Challenge objectives.
+The next steps are to validate more classic SNES and other console competitions, additional regional versions and more Special Challenge objectives.
 
 New verified definitions will arrive in batches as testing completes. Future work also includes broader database coverage, cosmetic content, and ongoing stability and performance improvements.
 

@@ -75,6 +75,14 @@ jobs:
           title = release.get("name") or tag
           url = release["html_url"]
           notes = release.get("body") or "No changelog provided."
+          # Buttons, pictures and layout tags only work on GitHub.
+          notes = "\n".join(
+              line for line in notes.splitlines()
+              if not line.startswith(("[![", "![", "<div", "</div"))
+          )
+          while "\n\n\n" in notes:
+              notes = notes.replace("\n\n\n", "\n\n")
+          notes = notes.strip()
           assets = release.get("assets", [])
 
           is_database = tag.lower().startswith("database")

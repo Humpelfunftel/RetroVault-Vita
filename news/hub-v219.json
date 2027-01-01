@@ -1,7 +1,20 @@
 {
   "schema": 1,
-  "revision": 56,
+  "revision": 57,
   "articles": [
+    {
+      "id": "eclipse-225-release",
+      "title": "RetroVault 2.25 - It's Alive!",
+      "body": "RETROVAULT 2.25 IS HERE!\nProject Eclipse comes alive!\n\nCOMPANIONS & BANNERS\n- Your companions really walk, fly, play and sleep. Touch one and it talks to you.\n- 30 new banners with living landscapes: a flying dragon, storms, beaches and northern lights. Some friends even jump in.\n\nVIDEO HUB\n- Watch videos right on your Vita, react and comment. Scan the code to see them in HD on your phone.\n\nMEDALS\n- 60 medals, 16 of them new, and your own trophy case.\n\nMAKE IT YOURS\n- Hold Square to move tabs, cards and the left menu.\n- New console pictures, new symbols and a fresh look everywhere.\n\nMUCH FASTER\n- Games start and close faster, chat and translations load faster, and update checks no longer stop the menu.\n- About 375 MB less on your memory card, and a much shorter installation.\n\nNo cover or description? Select the game and press Square.\n\nUpdate through Settings > Update Center. Thank you to everyone who plays, tests and supports RetroVault!\n- Humpelfunftel\n\nDEUTSCH\nRetroVault 2.25 ist da! Deine Begleiter laufen, fliegen, spielen und reden mit dir. 30 neue lebendige Banner mit fliegendem Drachen, der neue Video Hub mit Reaktionen und Kommentaren, 60 Medaillen und deine eigene Vitrine. Halte Quadrat, um Tabs, Karten und das linke Menü zu verschieben. Alles ist viel schneller, braucht rund 375 MB weniger Platz und ist viel schneller installiert. Cover oder Beschreibung fehlt? Spiel auswählen und Quadrat drücken. Aktualisiere über Einstellungen > Update Center. Danke an alle!\n\nESPAÑOL\n¡RetroVault 2.25 ya está aquí! Tus compañeros caminan, vuelan, juegan y te hablan. 30 banners nuevos llenos de vida con un dragón que vuela, el nuevo Video Hub con reacciones y comentarios, 60 medallas y tu propia vitrina. Mantén Cuadrado para mover pestañas, tarjetas y el menú izquierdo. Todo es mucho más rápido, ocupa unos 375 MB menos y se instala en mucho menos tiempo. ¿Falta la portada o la descripción? Elige el juego y pulsa Cuadrado. Actualiza en Ajustes > centro de actualizaciones. ¡Gracias a todos!",
+      "date": "2027-01-01",
+      "art": "hd-7bdb90796c49048a25ffc6d3ce06a47d5047612dfe5359fdc04e28e9d6bd0a8a",
+      "tab": 1,
+      "revision": 57,
+      "featured": true,
+      "images": [
+        "hd-7bdb90796c49048a25ffc6d3ce06a47d5047612dfe5359fdc04e28e9d6bd0a8a"
+      ]
+    },
     {
       "id": "eclipse-new-year-2027",
       "title": "RetroVault - Thank You, 2026! Happy New Year 2027!",

@@ -38,7 +38,7 @@ Discover your collection through artwork, descriptions and console information. 
 | 🏆 Retro Arena | Compete on global leaderboards for verified games and earn ranked records. |
 | 💎 Special Challenges | Pursue long-term objectives and local Platinum completion trophies for supported games. |
 | 🌍 Community | Optional public World Chat, accounts, guest participation and online activity. |
-| ⭐ Profiles & progression | 60 medals, your own trophy case, XP, levels, playtime and statistics. |
+| ⭐ Profiles & progression | 60 medals, your own trophy case, XP, levels, playtime and your Retro Journey. |
 | 🐾 Companions | Ten little friends who walk, fly, play, sleep and talk to you. |
 | 🎨 Eclipse customization | Choose avatars, outfits, frames, homes, menu music and 30 new living banners. |
 | 🎬 Video Hub | Watch videos right on your Vita, react and comment. |
@@ -54,6 +54,9 @@ Discover your collection through artwork, descriptions and console information. 
 - **Companions come alive:** they walk, fly, play, sleep and talk to you when you touch them.
 - **Living banners:** 30 new ones, with moving landscapes and a dragon that really flies.
 - **Video Hub:** videos right on your Vita, with reactions and comments.
+- **See who is there:** lists of players online, in the World Chat and in a game. Names only if you want.
+- **The newest chat message** right on your main page. Your companion sometimes invites you to the chat, too.
+- **Your Retro Journey:** your road through all 15 consoles, your numbers and your next stop.
 - **60 medals** and your own trophy case.
 - **Arrange it yourself:** hold **Square** to move tabs, cards and the left menu.
 - **Much faster:** games, covers and chat load faster, and update checks no longer stop the menu.
@@ -66,13 +69,14 @@ Read the [complete 2.25 release notes](https://github.com/Humpelfunftel/RetroVau
 | --- | --- |
 | ![Main page](release-media/v2.25/01-main-page.png) | ![Library](release-media/v2.25/02-library.png) |
 | ![Video Hub](release-media/v2.25/03-video-hub.png) | ![Banners](release-media/v2.25/07-banners.png) |
+| ![Retro Journey](release-media/v2.25/09-retro-journey.png) | ![Players online](release-media/v2.25/10-players-online.png) |
 | ![Trophy case](release-media/v2.25/06-trophy-case.png) | ![Consoles](release-media/v2.25/08-consoles.png) |
 
 *Pictures with example data.*
 
 ## 📺 Watch it
 
-👋 [Introduction](https://youtu.be/_ZXASF-THZM) · 🐾 [Companions](https://youtu.be/UuL3UFjCPL8) · 🎨 [A new look](https://youtu.be/ipooPrJBtRU) · 💡 [7 quick tips](https://youtu.be/IFQKRMQ4ZEU) · 🏅 [Medals and trophies](https://youtu.be/Sv7SDMY-nnA) · ⚡ [Much faster](https://youtu.be/rFAdn8_9R1I)
+👋 [Introduction](https://youtu.be/_ZXASF-THZM) · 👤 [Free account](https://youtu.be/ZusaaywhtBo) · 🐾 [Companions](https://youtu.be/UuL3UFjCPL8) · 🎨 [A new look](https://youtu.be/ipooPrJBtRU) · 💡 [7 quick tips](https://youtu.be/IFQKRMQ4ZEU) · 🏅 [Medals and trophies](https://youtu.be/Sv7SDMY-nnA) · ⚡ [Much faster](https://youtu.be/rFAdn8_9R1I)
 
 ---
 
@@ -201,6 +205,7 @@ See the built-in tutorials for compatible file names, import instructions and se
 Use the Vita's Community area to see participating players online, enter the moderated public World Chat or check which recognized games are being played.
 
 - Guest and account options for supported online features.
+- Everything works without an account. A free account gives you your own name in the chat and, if you want, in the list of players online.
 - Optional online presence and game-title sharing, with privacy controls.
 - Public chat rules, blocking and reporting tools.
 - No private messages.

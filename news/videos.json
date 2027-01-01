@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "revision": 20,
+ "revision": 21,
  "videos": [
   {
    "id": "video-225-intro",
@@ -52,6 +52,58 @@
     "1011101000111110101001010",
     "1000001011111000000111110",
     "1111111010011011001000111"
+   ]
+  },
+  {
+   "id": "video-225-account",
+   "tag": "clip-225-account",
+   "title": [
+    "Free account",
+    "Kostenloses Konto",
+    "Cuenta gratis"
+   ],
+   "body": [
+    "Everything works without one. But with a free account you get your own name, your avatar in the chat and more.",
+    "Alles geht auch ohne. Aber mit einem kostenlosen Konto bekommst du deinen eigenen Namen, deinen Avatar im Chat und mehr.",
+    "Todo funciona sin ella. Pero con una cuenta gratis tienes tu propio nombre, tu avatar en el chat y mucho más."
+   ],
+   "date": "2027-01-01",
+   "art": "hd-206bc90ea86a0f88233b09adf0069283efd0fdfa24888e83d44b1cf9d0c3b4d9",
+   "sha256": "0b5e50a93574900ee365fe9c03dd85a2f16920e5e77cc25eae5c656825355773",
+   "bytes": 4066097,
+   "seconds": 58,
+   "revision": 1,
+   "simple": {
+    "sha256": "c624e91d6e13c24f8aa0daad6ed0558fe36d1a1b749eb0b049855d23890133b5",
+    "bytes": 7462912
+   },
+   "link": "youtu.be/ZusaaywhtBo",
+   "code": [
+    "1111111010000000101111111",
+    "1000001010011010101000001",
+    "1011101011001000001011101",
+    "1011101011100110101011101",
+    "1011101001101101001011101",
+    "1000001011100100101000001",
+    "1111111010101010101111111",
+    "0000000000101011000000000",
+    "1100111000111000000101111",
+    "1010110110010101100011010",
+    "1101011011110101101101100",
+    "0011110001000010101010110",
+    "0001001110001000011001111",
+    "1010010110100111110010010",
+    "0011111100010001100111100",
+    "0000100110011010000110110",
+    "1110101001100001111111100",
+    "0000000010010110100010000",
+    "1111111000010000101010000",
+    "1000001010110011100011110",
+    "1011101010111000111111110",
+    "1011101000010001011100111",
+    "1011101000111000101001010",
+    "1000001011001010000111110",
+    "1111111011000001001000111"
    ]
   },
   {

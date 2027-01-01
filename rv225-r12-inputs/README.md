@@ -1,6 +1,6 @@
-# RetroVault Vita - test build R14 (2.25 candidate)
+# RetroVault Vita - test build R15 (2.25 candidate)
 
-Inputs for the workflow "RetroVault 2.25 - Test R14". Test branch only. Not a release.
+Inputs for the workflow "RetroVault 2.25 - Test R15". Test branch only. Not a release.
 The archive holds the changed source files and the original artwork and music of this test.
 
 - CMakeLists.txt

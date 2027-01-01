@@ -1,4 +1,4 @@
-name: RetroVault 2.25 - Test R14
+name: RetroVault 2.25 - Test R15
 on:
   workflow_dispatch:
     inputs:
@@ -3930,7 +3930,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/rv-build-inputs/rv225-r12-inputs/r12-files.tar.gz"
-          echo "9f9822781c4e208250ddbadc1f90bb471b8791235f5e66d39f17f351539f693d  $archive" | sha256sum -c
+          echo "33bfbe8d90a132c2ed8c7a986f849a6a55b6168c025d4ab39cdcce79899e771c  $archive" | sha256sum -c
           tar -xzf "$archive"
           rm -f assets/music/chiptune.wav assets/music/piano.wav
       - name: Verify R12 kept connection, presence and complete frontend
@@ -4013,7 +4013,7 @@ jobs:
           echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
           echo "$VITASDK/bin" >> "$GITHUB_PATH"
           vdpm pacman -- --sync --needed --noconfirm libvita2d freetype libpng libjpeg-turbo zlib bzip2 imgui libmathneon openssl-1.1.1 SceShaccCgExt taihen
-      - name: Check the R14 video player with the Vita compiler
+      - name: Check the R15 video player with the Vita compiler
         working-directory: RetroVaultVita
         run: |
           set -euo pipefail
@@ -4125,7 +4125,7 @@ jobs:
       - name: Upload release candidate for hardware smoke test
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.25-Test-R14
+          name: RetroVault-2.25-Test-R15
           path: output/
           if-no-files-found: error
           retention-days: 7

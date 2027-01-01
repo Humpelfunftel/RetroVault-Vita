@@ -1,6 +1,6 @@
-# RetroVault Vita - test build R18 (2.25 candidate)
+# RetroVault Vita - version 2.25, final build
 
-Inputs for the workflow "RetroVault 2.25 - Test R18". Test branch only. Not a release.
+Inputs for the workflow "RetroVault 2.25 - Final build". It builds only; publishing is a separate, manual step.
 The archive holds the changed source files and the original artwork and music of this test.
 
 - CMakeLists.txt
@@ -35,6 +35,7 @@ The archive holds the changed source files and the original artwork and music of
 - include/release_news_transport.hpp
 - include/simple_clip.hpp
 - include/snes_ranked_pack.hpp
+- include/version.hpp
 - include/video_clip.hpp
 - include/video_hub.hpp
 - include/video_player.hpp

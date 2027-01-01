@@ -1,4 +1,4 @@
-name: RetroVault 2.25 - Test R18
+name: RetroVault 2.25 - Final build
 on:
   workflow_dispatch:
     inputs:
@@ -3930,7 +3930,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/rv-build-inputs/rv225-r12-inputs/r12-files.tar.gz"
-          echo "4165235d1407a70d4cd737a4608b0c7936e7398fb9e373c75b9d43b1c4e115e0  $archive" | sha256sum -c
+          echo "4b408dc612c3e750b4e6c877a40b861ab424555a7df276a1c76368b84f128599  $archive" | sha256sum -c
           tar -xzf "$archive"
           rm -f assets/music/chiptune.wav assets/music/piano.wav
       - name: Verify R12 kept connection, presence and complete frontend
@@ -4132,12 +4132,48 @@ jobs:
           cp supabase/functions/rv224-chat-translate/index.ts ../output/rv224-chat-translate.ts
           (cd ../output && sha256sum rv224_chat_extras.sql rv224-chat-translate.ts rv224-full-interface.patch rv224-full-interface-r2.patch rv224-full-interface-r3.patch rv224-full-interface-r4.patch rv224-full-interface-r5.patch rv224-full-interface-r6.patch rv224-arena-notice-r7.patch rv224_snes_ranked.sql rv224_chat_roster_persistent.sql rv224_arena_profile_podiums.sql > RV224-SOURCE-SHA256.txt)
 
-          printf '%s\n' "PRIVATE 2.24 FULL INTERFACE CANDIDATE R7 - ECLIPSE ARENA NOTICE POLISH; SNES SEPARATE ONLINE TEST BOARD" > ../output/R25-BUILD-TYPE.txt
+          printf '%s\n' "RetroVault 2.25 - Project Eclipse - final build" > ../output/R25-BUILD-TYPE.txt
           (cd ../output && sha256sum RetroVault.vpk rv221_drmario_rev1.sql rv221_account_rewards.sql rv221_highscores.sql rv221_global_presence.sql rv222_presence.sql rv221_news_comment_timestamps.sql highscores-notes.md PCE_COMMIT.txt Beetle-PCE-Fast-source.tar.gz RetroVault-2.22-pce-integration.patch RetroVault-2.22-presence.patch RetroVault-2.22-pce-cd-audio.patch RetroVault-2.22-segacd-integration.patch RetroVault-2.22-pce-native-link-fix.patch RetroVault-2.22-R5-Retro-Arena.patch RetroVault-2.22-R6-CD-Audio-Preference.patch RetroVault-2.22-R6-Expandable-Catalog.patch RetroVault-2.22-R7-Catalog-Transport.patch RetroVault-2.22-R8-Cover-Transport.patch RetroVault-2.22-R8-Performance-Polish.patch rv222_retro_arena.sql RetroVault-2.23-R1-Foundation.patch RetroVault-2.23-R2-Arena-Smart-Updates.patch RetroVault-2.23-R4-Full-Update.patch RetroVault-2.23-R4-Arena-Browser.patch RetroVault-2.23-R4-Arena-Private-Test.patch RetroVault-2.23-R5-Polish.patch RetroVault-2.23-R6-Arena-Roster.patch RetroVault-2.23-R7-Arena-Rules.patch RetroVault-2.23-R8-Mega-Drive.patch RetroVault-2.23-R9-Arena-Notifications.patch rv223_arena_notice_details.sql RetroVault-2.23-R10-Arena-Podium.patch rv223_arena_leaderboards.sql RetroVault-2.23-R11-Arena-Readiness.patch RetroVault-2.23-R12-Counter-Refresh.patch RetroVault-2.23-R12-Mega-Drive-Layout.patch rv223_arena_metrics.sql rv223_arena_regions_challenges_r20c.sql rv223_now_playing.sql rv223-r13-arena-bundle.patch rv223-r14-arena-presentation.patch rv223-r15-arena-research-probe.patch rv223-r16-public-arena.patch r16-Arena-101-Research-Register.csv r16-Existing-SNES-Capture-Review.json r16-README.txt rv223-r16-fix1-qa.patch rv223-r17-complex-challenges.patch R17-PHASE2-NOTES.txt rv223-r18-phase2-progress.patch R18-PHASE2-NOTES.txt Phase2-93-Queue.json Phase2-93-Review.json Phase2-93-Verification-Queue.csv rv223-r20b-complex.patch rv223-r20c-sql-fix.patch rv223-r21-release-polish.patch rv223-r22-covers-tutorial.patch R22-COVERS-TUTORIAL-NOTES.txt rv223-r22b-final-covers.patch R22b-FINAL-COVERS-NOTES.txt rv223-r22c-gradius-cover.patch R22c-GRADIUS-COVER-NOTES.txt R22c-gradius-cover-reference.hpp R20b-COMPLEX-NOTES.txt rv223-r23-release-speed-artwork.patch R23-RELEASE-SPEED-ARTWORK-NOTES.txt rv223-r24-resumable-downloads.patch R24-RESUMABLE-DOWNLOADS-NOTES.txt rv223-r25-special-challenges.patch R25-SPECIAL-CHALLENGES-NOTES.txt rv223-r25a-qa.patch rv223-r25b-download-diagnostics.patch R25-BUILD-TYPE.txt > SHA256SUMS.txt)
+      - name: Show the numbers for the release page
+        run: |
+          set -euo pipefail
+          cd output
+          test "$(stat -c %s RetroVault.vpk)" -lt 268435456
+          echo "VPK-BYTES $(stat -c %s RetroVault.vpk)"
+          echo "VPK-SHA256 $(sha256sum RetroVault.vpk | cut -d' ' -f1)"
       - name: Upload release candidate for hardware smoke test
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.25-Test-R18
+          name: RetroVault-2.25-Final
           path: output/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+      - name: Pack the corresponding source of this exact build
+        run: |
+          set -euo pipefail
+          mkdir -p source-release stage/RetroVault-2.25-source
+          tar -C RetroVaultVita --exclude=./build-ps1 --exclude=./build-ds --exclude=./rt --exclude='*/target' --exclude='*/.git' --exclude='__pycache__' -cf - . | tar -C stage/RetroVault-2.25-source -xf -
+          cd stage/RetroVault-2.25-source
+          mkdir -p third_party/pcsx_rearmed third_party/beetle-pce-fast release-2.25
+          tar -C "$PCSX_SOURCE" --exclude='*/.git' --exclude=./.git -cf - . | tar -C third_party/pcsx_rearmed -xf -
+          tar -C "$PCE_SOURCE" --exclude='*/.git' --exclude=./.git -cf - . | tar -C third_party/beetle-pce-fast -xf -
+          cp "$GITHUB_WORKSPACE/rv-build-inputs/.github/workflows/retrovault-225-test-r12.yml" release-2.25/ 2>/dev/null || true
+          cp "$GITHUB_WORKSPACE/output/package-verification.json" release-2.25/
+          printf '%s\n' '# RetroVault 2.25 - corresponding source' '' "VPK SHA-256: $(sha256sum "$GITHUB_WORKSPACE/output/RetroVault.vpk" | cut -d' ' -f1)" "Built from commit $GITHUB_SHA by the workflow \"RetroVault 2.25 - Final build\" in this repository." '' 'This is the source tree after all patches, as it was compiled. Build outputs are left out. The PCSX ReARMed and Beetle PCE FAST sources are in third_party. Build steps: see release-2.24/README.md and release-2.24/rebuild-from-source.sh, which also apply to this version.' > release-2.25/README.md
+          if grep -rIlE --exclude-dir=tests 'sb_secret_[A-Za-z0-9]|service_role.{0,40}eyJ' . ; then echo '::error::Possible private key in the source tree'; exit 1; fi
+          cd ..
+          tar -czf "$GITHUB_WORKSPACE/source-release/RetroVault-2.25-final-source.tar.gz" RetroVault-2.25-source
+          cd "$GITHUB_WORKSPACE/source-release"
+          cp ../output/RetroVault.vpk .
+          sha256sum RetroVault.vpk RetroVault-2.25-final-source.tar.gz > SHA256SUMS.txt
+          rm RetroVault.vpk
+          cat SHA256SUMS.txt
+          ls -la
+      - name: Upload the source package
+        uses: actions/upload-artifact@v5
+        with:
+          name: RetroVault-2.25-Source
+          path: source-release/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

@@ -1,6 +1,6 @@
-# RetroVault Vita - test build R16 (2.25 candidate)
+# RetroVault Vita - test build R17 (2.25 candidate)
 
-Inputs for the workflow "RetroVault 2.25 - Test R16". Test branch only. Not a release.
+Inputs for the workflow "RetroVault 2.25 - Test R17". Test branch only. Not a release.
 The archive holds the changed source files and the original artwork and music of this test.
 
 - CMakeLists.txt
@@ -25,6 +25,7 @@ The archive holds the changed source files and the original artwork and music of
 - include/music_pcm.hpp
 - include/official_update_transport.hpp
 - include/online_http.hpp
+- include/pack_seal.hpp
 - include/pause_monitor.hpp
 - include/pl_mpeg.h
 - include/post_time.hpp
@@ -36,6 +37,8 @@ The archive holds the changed source files and the original artwork and music of
 - include/video_hub.hpp
 - include/video_player.hpp
 - src/arena_notices_ui.inc
+- src/cover_index_pack.cpp
+- src/description_pack.cpp
 - src/eclipse_alive_ui.inc
 - src/eclipse_alpha_ui.inc
 - src/eclipse_arrange_ui.inc
@@ -46,6 +49,7 @@ The archive holds the changed source files and the original artwork and music of
 - src/eclipse_medals_ui.inc
 - src/eclipse_notices_ui.inc
 - src/eclipse_pet_ui.inc
+- src/enrichment_index.cpp
 - src/global_presence_ui.inc
 - src/guest_world_ui.inc
 - src/highscores_ui.inc
@@ -66,6 +70,7 @@ The archive holds the changed source files and the original artwork and music of
 - src/video_player.cpp
 - tests/a8_progress_test.cpp
 - tests/alpha_c2_automation_source_test.py
+- tests/cover_index_pack_test.cpp
 - tests/eclipse_compact_test.cpp
 - tests/eclipse_completion_source_test.py
 - tests/eclipse_discovery_source_test.py
@@ -87,9 +92,11 @@ The archive holds the changed source files and the original artwork and music of
 - tests/rv224_r9_md_columns_test.cpp
 - tests/rv225_banner_life_test.cpp
 - tests/rv225_builtin_snes_test.cpp
+- tests/rv225_companion_touch_test.cpp
 - tests/rv225_connection_reuse_test.cpp
 - tests/rv225_connection_reuse_test.py
 - tests/rv225_keyboard_touch_test.cpp
+- tests/rv225_packed_database_test.cpp
 - tests/rv225_r12_source_test.py
 - tests/rv225_simple_clip_test.cpp
 - tests/rv225_video_hub_test.cpp
@@ -97,5 +104,7 @@ The archive holds the changed source files and the original artwork and music of
 - tools/host-preview/include/host_vita.hpp
 - tools/host-preview/online_link.py
 - tools/make_hub_video.py
+- tools/pack_enrichment.py
+- tools/package_vpk.py
 - tools/prepare_eclipse_compact.py
 - tools/verify_release.py

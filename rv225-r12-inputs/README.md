@@ -9,6 +9,9 @@ The archive holds the changed source files and the original artwork and music of
 - include/arena_definitions.hpp
 - include/arena_score_queue.hpp
 - include/arena_toast.hpp
+- include/chat_extras.hpp
+- include/community_session_runtime.hpp
+- include/community_wire.hpp
 - include/dev_arena_pack.hpp
 - include/eclipse_alpha.hpp
 - include/eclipse_asset_pack.hpp
@@ -73,6 +76,7 @@ The archive holds the changed source files and the original artwork and music of
 - src/video_player.cpp
 - tests/a8_progress_test.cpp
 - tests/alpha_c2_automation_source_test.py
+- tests/community_world_only_safety_test.cpp
 - tests/cover_index_pack_test.cpp
 - tests/eclipse_compact_test.cpp
 - tests/eclipse_completion_source_test.py
@@ -83,15 +87,18 @@ The archive holds the changed source files and the original artwork and music of
 - tests/eclipse_polish_test.cpp
 - tests/eclipse_showcase_release_test.cpp
 - tests/eclipse_world_bot_notice_test.cpp
+- tests/global_presence_test.cpp
 - tests/help_settings_test.cpp
 - tests/news_interactions_test.cpp
 - tests/rv220_source_test.py
 - tests/rv221_library_badge_visual_source_test.py
+- tests/rv221_presence_runtime_test.cpp
 - tests/rv221_sidebar_highscores_test.cpp
 - tests/rv222_presence_source_test.py
 - tests/rv222_segacd_test.cpp
 - tests/rv223_arena_notice_details_test.py
 - tests/rv223_arena_podium_test.py
+- tests/rv223_r5_polish_source_test.py
 - tests/rv224_arena_pack_download_test.cpp
 - tests/rv224_r4_badge_test.cpp
 - tests/rv224_r9_md_columns_test.cpp

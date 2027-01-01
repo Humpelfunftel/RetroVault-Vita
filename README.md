@@ -76,7 +76,7 @@ Read the [complete 2.25 release notes](https://github.com/Humpelfunftel/RetroVau
 
 ## 📺 Watch it
 
-👋 [Introduction](https://youtu.be/_ZXASF-THZM) · 👤 [Free account](https://youtu.be/ZusaaywhtBo) · 🐾 [Companions](https://youtu.be/UuL3UFjCPL8) · 🎨 [A new look](https://youtu.be/ipooPrJBtRU) · 💡 [7 quick tips](https://youtu.be/IFQKRMQ4ZEU) · 🏅 [Medals and trophies](https://youtu.be/Sv7SDMY-nnA) · ⚡ [Much faster](https://youtu.be/rFAdn8_9R1I)
+👋 [Introduction](https://youtu.be/_ZXASF-THZM) · 👤 [Free account](https://youtu.be/ZusaaywhtBo) · 🐾 [Companions](https://youtu.be/UuL3UFjCPL8) · 🎨 [A new look](https://youtu.be/ipooPrJBtRU) · 💡 [7 quick tips](https://youtu.be/IFQKRMQ4ZEU) · 🏅 [Medals and trophies](https://youtu.be/Sv7SDMY-nnA) · ⚡ [Much faster](https://youtu.be/rFAdn8_9R1I) · 🔮 [What's next?](https://youtu.be/pbTDxLubMAA)
 
 ---
 
@@ -260,6 +260,8 @@ Wi-Fi transfer uses local HTTP, not an encrypted internet upload. Only use it on
 ---
 
 ## 🛠️ What's next?
+
+**Planned for 2.26 and beyond:** a Friend Hub with private messages, a backup with your free account, WonderSwan, WonderSwan Color and Atari Lynx, and more Retro Arena games. 🔮 [What's next?](https://youtu.be/pbTDxLubMAA)
 
 The next steps are to validate more classic SNES and other console competitions, additional regional versions and more Special Challenge objectives.
 

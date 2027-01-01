@@ -1,7 +1,31 @@
 {
  "schema": 1,
- "revision": 8,
+ "revision": 9,
  "videos": [
+  {
+   "id": "video-225-intro",
+   "tag": "videotest-225-intro",
+   "title": [
+    "Welcome to RetroVault",
+    "Willkommen bei RetroVault",
+    "Te damos la bienvenida"
+   ],
+   "body": [
+    "New here? See everything in two minutes: 15 systems, your library, companions, medals, the Retro Arena and the chat.",
+    "Neu hier? Alles in zwei Minuten: 15 Systeme, deine Bibliothek, Begleiter, Medaillen, die Retro Arena und der Chat.",
+    "¿Primera vez? Todo en dos minutos: 15 sistemas, tu biblioteca, compañeros, medallas, la Retro Arena y el chat."
+   ],
+   "date": "2027-01-01",
+   "art": "hd-6e97120b58f2856a8da3c9b759b0a872172841c2a03ebca990531bbfa2bda11a",
+   "sha256": "c3b9d95037d65a211aab7d2cf6891292ceb5f4724103a4bdd120a43bc1111539",
+   "bytes": 10195310,
+   "seconds": 124,
+   "revision": 1,
+   "simple": {
+    "sha256": "5afc4cd4dba38ce8c05977265a65699af194c4d87991653755594eaa9bbca8e3",
+    "bytes": 18782208
+   }
+  },
   {
    "id": "video-225-companions",
    "tag": "videotest-225-companions",

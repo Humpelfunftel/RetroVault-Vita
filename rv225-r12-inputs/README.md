@@ -21,6 +21,7 @@ The archive holds the changed source files and the original artwork and music of
 - include/eclipse_discovery.hpp
 - include/eclipse_help_center.hpp
 - include/eclipse_portrait_signatures.hpp
+- include/eclipse_unified.hpp
 - include/global_presence.hpp
 - include/help_content.hpp
 - include/music_pcm.hpp
@@ -77,12 +78,14 @@ The archive holds the changed source files and the original artwork and music of
 - tests/eclipse_discovery_source_test.py
 - tests/eclipse_discovery_test.cpp
 - tests/eclipse_help_center_test.cpp
+- tests/eclipse_polish_source_test.py
 - tests/eclipse_polish_test.cpp
 - tests/eclipse_showcase_release_test.cpp
 - tests/eclipse_world_bot_notice_test.cpp
 - tests/help_settings_test.cpp
 - tests/news_interactions_test.cpp
 - tests/rv220_source_test.py
+- tests/rv221_library_badge_visual_source_test.py
 - tests/rv221_sidebar_highscores_test.cpp
 - tests/rv222_presence_source_test.py
 - tests/rv222_segacd_test.cpp

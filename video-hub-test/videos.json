@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "revision": 5,
+ "revision": 6,
  "videos": [
   {
    "id": "video-225-companions",
@@ -11,43 +11,43 @@
     "Conoce a los compañeros"
    ],
    "body": [
-    "They walk, fly, play and sleep. Touch one and it talks to you!",
-    "Sie laufen, fliegen, spielen und schlafen. Berühre einen und er redet mit dir!",
-    "Caminan, vuelan, juegan y duermen. ¡Toca uno y te hablará!"
+    "Ten little friends who walk, fly, play and sleep. They even jump into your banner. Touch one and it talks to you!",
+    "Zehn kleine Freunde, die laufen, fliegen, spielen und schlafen. Sie springen sogar ins Banner. Berühre einen und er redet!",
+    "Diez amiguitos que caminan, vuelan, juegan y duermen. ¡Hasta saltan al banner! Toca uno y te hablará."
    ],
    "date": "2027-01-01",
    "art": "hd-ae12c2f841d95fcce6159aa7e294a09c16eceba30a9a2fbc38d5ca6298e824b8",
-   "sha256": "647971fa7f152a83b21ef3b0e263d9b16fd572c5d292cf11f7ef28be9953f754",
-   "bytes": 6998006,
-   "seconds": 65,
-   "revision": 1,
+   "sha256": "cfdb9906955454a95211363df633ce31334a0f17518affe8236a0a0c2954ad76",
+   "bytes": 7636473,
+   "seconds": 69,
+   "revision": 2,
    "simple": {
-    "sha256": "174367eab1f5fce2cae4e01f0821d7490580a6123bb197c15c5220682f56652c",
-    "bytes": 12011520
+    "sha256": "a688b8a775766c34c91bd61678d6513dee8ef44da8b69e4888cd2aaee72c6cf6",
+    "bytes": 13027328
    }
   },
   {
-   "id": "video-225-trophies",
-   "tag": "videotest-225-trophies",
+   "id": "video-225-tips",
+   "tag": "videotest-225-tips",
    "title": [
-    "Medals and trophies",
-    "Medaillen und Trophäen",
-    "Medallas y trofeos"
+    "Tips & Tutorials",
+    "Tipps & Tutorials",
+    "Trucos y tutoriales"
    ],
    "body": [
-    "60 medals, your own trophy case and the Retro Arena.",
-    "60 Medaillen, deine eigene Vitrine und die Retro Arena.",
-    "60 medallas, tu propia vitrina y la Retro Arena."
+    "Cover missing? Press Square! Plus: move tabs and cards, change your companion and banner, and find help quickly.",
+    "Cover fehlt? Drücke Quadrat! Dazu: Tabs und Karten verschieben, Begleiter und Banner ändern und schnell Hilfe finden.",
+    "¿Falta la portada? ¡Pulsa Cuadrado! Y además: mover pestañas, cambiar compañero y banner, y encontrar ayuda."
    ],
    "date": "2027-01-01",
-   "art": "hd-152d8adbfdf58a54e97bdf72da461fe5dd37584fa07a0646464206e337867e35",
-   "sha256": "d25d71d42b01040cb039f31826b1aa472aa169892af2d12d77cb1c4caf2f185f",
-   "bytes": 3351460,
-   "seconds": 48,
+   "art": "hd-505e1a0f0889d76bfaa73a5bd96ae39b7e6daea2a4540ce81336abad9329da02",
+   "sha256": "d2b75a67be7f3453908795e76e237776757ee7e2892d2d1d47943e66ccf4fa41",
+   "bytes": 7160717,
+   "seconds": 84,
    "revision": 1,
    "simple": {
-    "sha256": "0d3a2f951c824f493792a30d53b1db7344aeb9f2ee9816c99c27ccede58c35c7",
-    "bytes": 6574080
+    "sha256": "6cb4aec42ab70ae62d7883a2458f3a451223ab5f9f7f5859ed7a8eb6f7858a98",
+    "bytes": 13078528
    }
   },
   {
@@ -59,19 +59,19 @@
     "Un nuevo aspecto"
    ],
    "body": [
-    "A new sky, new symbols, the Video Hub, and a menu you can arrange yourself.",
-    "Ein neuer Himmel, neue Symbole, der Video Hub und ein Menü, das du selbst ordnest.",
-    "Un cielo nuevo, símbolos nuevos, el Video Hub y un menú que ordenas tú."
+    "Living banners with a flying dragon, new console pictures and a menu you can arrange yourself. Just hold Square!",
+    "Lebendige Banner mit fliegendem Drachen, neue Konsolenbilder und ein Menü, das du selbst ordnest. Halte einfach Quadrat!",
+    "Banners con vida y un dragón que vuela, nuevas consolas y un menú que ordenas tú. ¡Solo mantén Cuadrado!"
    ],
    "date": "2027-01-01",
    "art": "hd-47f13a642752bad7f0b27fdbd11d8207f4521c2cb9bd4cc72339f880dfba9ae6",
-   "sha256": "b833b3b0993e93b03957285af7e7f0a25fe9eea3e1fe7b0cbcbfae2be4d86c83",
-   "bytes": 5358347,
-   "seconds": 66,
-   "revision": 1,
+   "sha256": "66ddc8016efb50d1307d8534d00f139af3c3fd3de78383183057ec136d2b5dd1",
+   "bytes": 8972941,
+   "seconds": 103,
+   "revision": 2,
    "simple": {
-    "sha256": "0d10238d24c669933f246d8b8f6f9f1443199594f5bf0dbb1031fef16dc93bcd",
-    "bytes": 9795584
+    "sha256": "eb47e18117f1ee18ffb9e9451847198b5b366952b68f8a53a681d27d0d525e4d",
+    "bytes": 15939584
    }
   },
   {
@@ -83,19 +83,43 @@
     "Mucho más rápido"
    ],
    "body": [
-    "Less waiting, more playing: the menu, your library, the chat and your games.",
-    "Weniger warten, mehr spielen: das Menü, deine Bibliothek, der Chat und deine Spiele.",
-    "Menos espera, más juego: el menú, tu biblioteca, el chat y tus juegos."
+    "Less waiting, more playing. Games, covers and chat load faster, and RetroVault needs much less space on your card.",
+    "Weniger warten, mehr spielen. Spiele, Cover und Chat laden schneller, und RetroVault braucht viel weniger Platz.",
+    "Menos espera, más juego. Juegos, portadas y chat cargan antes, y RetroVault ocupa mucho menos en tu tarjeta."
    ],
    "date": "2027-01-01",
    "art": "hd-b7f15b19dfcaf5d436fefd962cd7f86e28055da41c61201b6ec0c730faf780ee",
-   "sha256": "98bff1911ccec9aaeccc29d0ad167068cd5bb04b0965aabad8483bbce3442f13",
-   "bytes": 3179704,
-   "seconds": 44,
+   "sha256": "71fb748121e79d7c9dd7bd51919d8b98567bd65a506d2ce9071276ae2d33a970",
+   "bytes": 3502320,
+   "seconds": 50,
+   "revision": 2,
+   "simple": {
+    "sha256": "46694d63e3b28d2e4f42642c0fc1272286b5afd8c6831206c562f4e3ab3f17e2",
+    "bytes": 6197248
+   }
+  },
+  {
+   "id": "video-225-trophies",
+   "tag": "videotest-225-trophies",
+   "title": [
+    "Medals and trophies",
+    "Medaillen und Trophäen",
+    "Medallas y trofeos"
+   ],
+   "body": [
+    "Collect 60 medals just by playing. Win gold, silver and bronze in the Retro Arena and show them in your own trophy case.",
+    "Sammle 60 Medaillen, einfach beim Spielen. Hol dir Gold, Silber und Bronze in der Retro Arena und zeig sie in deiner Vitrine.",
+    "Consigue 60 medallas solo con jugar. Gana oro, plata y bronce en la Retro Arena y luce todo en tu propia vitrina."
+   ],
+   "date": "2027-01-01",
+   "art": "hd-152d8adbfdf58a54e97bdf72da461fe5dd37584fa07a0646464206e337867e35",
+   "sha256": "d25d71d42b01040cb039f31826b1aa472aa169892af2d12d77cb1c4caf2f185f",
+   "bytes": 3351460,
+   "seconds": 48,
    "revision": 1,
    "simple": {
-    "sha256": "933255c3a2e1974fe8809f94e9ff98447f2c3654710b5cd821b9558da41f8d11",
-    "bytes": 5810176
+    "sha256": "0d3a2f951c824f493792a30d53b1db7344aeb9f2ee9816c99c27ccede58c35c7",
+    "bytes": 6574080
    }
   }
  ]

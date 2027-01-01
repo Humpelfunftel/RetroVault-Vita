@@ -72,8 +72,6 @@ Read the [complete 2.25 release notes](https://github.com/Humpelfunftel/RetroVau
 | ![Retro Journey](release-media/v2.25/09-retro-journey.png) | ![Players online](release-media/v2.25/10-players-online.png) |
 | ![Trophy case](release-media/v2.25/06-trophy-case.png) | ![Consoles](release-media/v2.25/08-consoles.png) |
 
-*Pictures with example data.*
-
 ## 📺 Watch it
 
 👋 [Introduction](https://youtu.be/_ZXASF-THZM) · 👤 [Free account](https://youtu.be/ZusaaywhtBo) · 🐾 [Companions](https://youtu.be/UuL3UFjCPL8) · 🎨 [A new look](https://youtu.be/ipooPrJBtRU) · 💡 [7 quick tips](https://youtu.be/IFQKRMQ4ZEU) · 🏅 [Medals and trophies](https://youtu.be/Sv7SDMY-nnA) · ⚡ [Much faster](https://youtu.be/rFAdn8_9R1I) · 🔮 [What's next?](https://youtu.be/pbTDxLubMAA)

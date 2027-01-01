@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "revision": 9,
+ "revision": 10,
  "videos": [
   {
    "id": "video-225-intro",
@@ -16,14 +16,14 @@
     "¿Primera vez? Todo en dos minutos: 15 sistemas, tu biblioteca, compañeros, medallas, la Retro Arena y el chat."
    ],
    "date": "2027-01-01",
-   "art": "hd-6e97120b58f2856a8da3c9b759b0a872172841c2a03ebca990531bbfa2bda11a",
-   "sha256": "c3b9d95037d65a211aab7d2cf6891292ceb5f4724103a4bdd120a43bc1111539",
-   "bytes": 10195310,
+   "art": "hd-2c2626b5a72355f433288b3c76f951eadb68b8e59f0a1ab9f560f9a1853bb999",
+   "sha256": "ab0bc6037c20bb346f80e40d90bd141bcc257427778459ea98d21ed0cfa27a58",
+   "bytes": 10141698,
    "seconds": 124,
-   "revision": 1,
+   "revision": 2,
    "simple": {
-    "sha256": "5afc4cd4dba38ce8c05977265a65699af194c4d87991653755594eaa9bbca8e3",
-    "bytes": 18782208
+    "sha256": "3d0e055b92621c799b788e158d72c8ce240c4c6c6aad520c2ba26adbfa7f1b43",
+    "bytes": 18657280
    }
   },
   {

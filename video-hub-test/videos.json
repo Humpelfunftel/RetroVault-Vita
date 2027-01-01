@@ -1,0 +1,86 @@
+{
+ "schema": 1,
+ "revision": 4,
+ "videos": [
+  {
+   "id": "video-225-companions",
+   "tag": "videotest-225-companions",
+   "title": [
+    "Meet the companions",
+    "Das sind die Begleiter",
+    "Conoce a los compañeros"
+   ],
+   "body": [
+    "They walk, fly, play and sleep. Touch one and it talks to you!",
+    "Sie laufen, fliegen, spielen und schlafen. Berühre einen und er redet mit dir!",
+    "Caminan, vuelan, juegan y duermen. ¡Toca uno y te hablará!"
+   ],
+   "date": "2027-01-01",
+   "art": "hd-ae12c2f841d95fcce6159aa7e294a09c16eceba30a9a2fbc38d5ca6298e824b8",
+   "sha256": "647971fa7f152a83b21ef3b0e263d9b16fd572c5d292cf11f7ef28be9953f754",
+   "bytes": 6998006,
+   "seconds": 65,
+   "revision": 1
+  },
+  {
+   "id": "video-225-trophies",
+   "tag": "videotest-225-trophies",
+   "title": [
+    "Medals and trophies",
+    "Medaillen und Trophäen",
+    "Medallas y trofeos"
+   ],
+   "body": [
+    "60 medals, your own trophy case and the Retro Arena.",
+    "60 Medaillen, deine eigene Vitrine und die Retro Arena.",
+    "60 medallas, tu propia vitrina y la Retro Arena."
+   ],
+   "date": "2027-01-01",
+   "art": "hd-152d8adbfdf58a54e97bdf72da461fe5dd37584fa07a0646464206e337867e35",
+   "sha256": "d25d71d42b01040cb039f31826b1aa472aa169892af2d12d77cb1c4caf2f185f",
+   "bytes": 3351460,
+   "seconds": 48,
+   "revision": 1
+  },
+  {
+   "id": "video-225-design",
+   "tag": "videotest-225-design",
+   "title": [
+    "A new look",
+    "Ein neuer Look",
+    "Un nuevo aspecto"
+   ],
+   "body": [
+    "A new sky, new symbols, the Video Hub, and a menu you can arrange yourself.",
+    "Ein neuer Himmel, neue Symbole, der Video Hub und ein Menü, das du selbst ordnest.",
+    "Un cielo nuevo, símbolos nuevos, el Video Hub y un menú que ordenas tú."
+   ],
+   "date": "2027-01-01",
+   "art": "hd-47f13a642752bad7f0b27fdbd11d8207f4521c2cb9bd4cc72339f880dfba9ae6",
+   "sha256": "b833b3b0993e93b03957285af7e7f0a25fe9eea3e1fe7b0cbcbfae2be4d86c83",
+   "bytes": 5358347,
+   "seconds": 66,
+   "revision": 1
+  },
+  {
+   "id": "video-225-speed",
+   "tag": "videotest-225-speed",
+   "title": [
+    "Much faster",
+    "Viel schneller",
+    "Mucho más rápido"
+   ],
+   "body": [
+    "Less waiting, more playing: the menu, your library, the chat and your games.",
+    "Weniger warten, mehr spielen: das Menü, deine Bibliothek, der Chat und deine Spiele.",
+    "Menos espera, más juego: el menú, tu biblioteca, el chat y tus juegos."
+   ],
+   "date": "2027-01-01",
+   "art": "hd-b7f15b19dfcaf5d436fefd962cd7f86e28055da41c61201b6ec0c730faf780ee",
+   "sha256": "98bff1911ccec9aaeccc29d0ad167068cd5bb04b0965aabad8483bbce3442f13",
+   "bytes": 3179704,
+   "seconds": 44,
+   "revision": 1
+  }
+ ]
+}

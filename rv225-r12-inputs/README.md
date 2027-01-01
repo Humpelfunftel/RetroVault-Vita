@@ -1,6 +1,6 @@
-# RetroVault Vita - test build R13 (2.25 candidate)
+# RetroVault Vita - test build R14 (2.25 candidate)
 
-Inputs for the workflow "RetroVault 2.25 - Test R13". Test branch only. Not a release.
+Inputs for the workflow "RetroVault 2.25 - Test R14". Test branch only. Not a release.
 The archive holds the changed source files and the original artwork and music of this test.
 
 - CMakeLists.txt
@@ -14,6 +14,7 @@ The archive holds the changed source files and the original artwork and music of
 - include/eclipse_bot.hpp
 - include/eclipse_character_lore.hpp
 - include/eclipse_companion_motion.hpp
+- include/eclipse_companion_talk.hpp
 - include/eclipse_discovery.hpp
 - include/eclipse_help_center.hpp
 - include/eclipse_portrait_signatures.hpp
@@ -24,16 +25,22 @@ The archive holds the changed source files and the original artwork and music of
 - include/online_http.hpp
 - include/post_time.hpp
 - include/quick_menu_ui.hpp
+- include/release_news_transport.hpp
 - include/snes_ranked_pack.hpp
+- include/video_clip.hpp
+- include/video_hub.hpp
+- include/video_player.hpp
 - src/arena_notices_ui.inc
 - src/eclipse_alive_ui.inc
 - src/eclipse_alpha_ui.inc
+- src/eclipse_arrange_ui.inc
 - src/eclipse_community_closed_ui.inc
 - src/eclipse_custom_ui.inc
 - src/eclipse_hub_ui.inc
 - src/eclipse_life_ui.inc
 - src/eclipse_medals_ui.inc
 - src/eclipse_notices_ui.inc
+- src/eclipse_pet_ui.inc
 - src/global_presence_ui.inc
 - src/guest_world_ui.inc
 - src/highscores_ui.inc
@@ -48,7 +55,11 @@ The archive holds the changed source files and the original artwork and music of
 - src/profiles_ui.inc
 - src/rv_beta_ui.inc
 - src/settings_ui.inc
+- src/startup_news_ui.inc
+- src/video_hub_ui.inc
+- src/video_player.cpp
 - tests/a8_progress_test.cpp
+- tests/eclipse_compact_test.cpp
 - tests/eclipse_completion_source_test.py
 - tests/eclipse_discovery_source_test.py
 - tests/eclipse_discovery_test.cpp
@@ -58,6 +69,8 @@ The archive holds the changed source files and the original artwork and music of
 - tests/eclipse_world_bot_notice_test.cpp
 - tests/help_settings_test.cpp
 - tests/news_interactions_test.cpp
+- tests/rv220_source_test.py
+- tests/rv221_sidebar_highscores_test.cpp
 - tests/rv222_presence_source_test.py
 - tests/rv222_segacd_test.cpp
 - tests/rv223_arena_notice_details_test.py
@@ -70,6 +83,10 @@ The archive holds the changed source files and the original artwork and music of
 - tests/rv225_connection_reuse_test.py
 - tests/rv225_keyboard_touch_test.cpp
 - tests/rv225_r12_source_test.py
+- tests/rv225_video_hub_test.cpp
 - tools/host-preview/host_vita.cpp
 - tools/host-preview/include/host_vita.hpp
+- tools/host-preview/online_link.py
+- tools/make_hub_video.py
+- tools/prepare_eclipse_compact.py
 - tools/verify_release.py

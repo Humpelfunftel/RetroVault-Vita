@@ -1,4 +1,4 @@
-name: RetroVault 2.25 - Test R12
+name: RetroVault 2.25 - Test R13
 on:
   workflow_dispatch:
     inputs:
@@ -3930,7 +3930,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/rv-build-inputs/rv225-r12-inputs/r12-files.tar.gz"
-          echo "290fda4a1a6a830b5b602f877d94080eb6610db617b3f8a562675b5de35b3efa  $archive" | sha256sum -c
+          echo "31971af3fac03cdb73d84d09e381ada3d3e6e5de2267bbf98103a20c9e4f9cb8  $archive" | sha256sum -c
           tar -xzf "$archive"
           rm -f assets/music/chiptune.wav assets/music/piano.wav
       - name: Verify R12 kept connection, presence and complete frontend
@@ -3971,6 +3971,7 @@ jobs:
           "$RUNNER_TEMP/r12-rv224_downloaded_contra_test" tests/rv223_dev_contra_time_fixtures.json "$RUNNER_TEMP/r12-slots"
           python3 tests/eclipse_discovery_source_test.py
           python3 tests/rv223_arena_podium_test.py
+          python3 tests/rv221_readable_posts_source_test.py
           for t in eclipse_discovery_test eclipse_world_bot_notice_test eclipse_polish_test a8_progress_test eclipse_showcase_release_test; do
             g++ -std=c++17 -O0 -w -DRV_WITH_PS1 -DRV_WITH_PCE -DRV_WITH_SEGACD -Iinclude -Ithird_party/mbedtls/include -Ithird_party/mbedtls -Ithird_party "tests/$t.cpp" -lz -pthread -o "$RUNNER_TEMP/r12-$t"
             "$RUNNER_TEMP/r12-$t"
@@ -4114,7 +4115,7 @@ jobs:
       - name: Upload release candidate for hardware smoke test
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.25-Test-R12
+          name: RetroVault-2.25-Test-R13
           path: output/
           if-no-files-found: error
           retention-days: 7

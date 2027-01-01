@@ -1,6 +1,6 @@
-# RetroVault Vita - test build R12 (2.25 candidate)
+# RetroVault Vita - test build R13 (2.25 candidate)
 
-Inputs for the workflow "RetroVault 2.25 - Test R12". Test branch only. Not a release.
+Inputs for the workflow "RetroVault 2.25 - Test R13". Test branch only. Not a release.
 The archive holds the changed source files and the original artwork and music of this test.
 
 - CMakeLists.txt
@@ -23,6 +23,7 @@ The archive holds the changed source files and the original artwork and music of
 - include/official_update_transport.hpp
 - include/online_http.hpp
 - include/post_time.hpp
+- include/quick_menu_ui.hpp
 - include/snes_ranked_pack.hpp
 - src/arena_notices_ui.inc
 - src/eclipse_alive_ui.inc
@@ -43,9 +44,12 @@ The archive holds the changed source files and the original artwork and music of
 - src/online_http.cpp
 - src/online_ui.inc
 - src/platform.cpp
+- src/player.cpp
+- src/profiles_ui.inc
 - src/rv_beta_ui.inc
 - src/settings_ui.inc
 - tests/a8_progress_test.cpp
+- tests/eclipse_completion_source_test.py
 - tests/eclipse_discovery_source_test.py
 - tests/eclipse_discovery_test.cpp
 - tests/eclipse_help_center_test.cpp

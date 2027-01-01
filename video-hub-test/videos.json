@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "revision": 7,
+ "revision": 8,
  "videos": [
   {
    "id": "video-225-companions",
@@ -17,13 +17,13 @@
    ],
    "date": "2027-01-01",
    "art": "hd-ae12c2f841d95fcce6159aa7e294a09c16eceba30a9a2fbc38d5ca6298e824b8",
-   "sha256": "a4cc4dd77e5482634339aaebf2ab4bd53b5bf828649882b83dab6f1cd7d4a915",
-   "bytes": 7648893,
+   "sha256": "bbad0f7dbff9e359403c8707ee855a815dbea549fe7646008e95f2d59efe98b2",
+   "bytes": 7643669,
    "seconds": 69,
-   "revision": 3,
+   "revision": 4,
    "simple": {
-    "sha256": "abe3668c5ae4ab9e861af8cab757c7c544f62e8c10d8b071dc006838d832807c",
-    "bytes": 13029376
+    "sha256": "2044d59cf6968350d90fe91db2a5400a992e67126871e26d4b5ec08602b398f9",
+    "bytes": 13019136
    }
   },
   {
@@ -35,19 +35,19 @@
     "Trucos y tutoriales"
    ],
    "body": [
-    "Cover missing? Press Square! Plus: move tabs and cards, change your companion and banner, and find help quickly.",
-    "Cover fehlt? Drücke Quadrat! Dazu: Tabs und Karten verschieben, Begleiter und Banner ändern und schnell Hilfe finden.",
-    "¿Falta la portada? ¡Pulsa Cuadrado! Y además: mover pestañas, cambiar compañero y banner, y encontrar ayuda."
+    "Cover missing? Press Square! Plus: move tabs and cards, change your companion and see what the bell does.",
+    "Cover fehlt? Drücke Quadrat! Dazu: Tabs und Karten verschieben, Begleiter ändern und sehen, was die Glocke kann.",
+    "¿Falta la portada? ¡Pulsa Cuadrado! Y además: mover pestañas, cambiar compañero y ver qué hace la campana."
    ],
    "date": "2027-01-01",
    "art": "hd-505e1a0f0889d76bfaa73a5bd96ae39b7e6daea2a4540ce81336abad9329da02",
-   "sha256": "8e3b0feb026b33e5a8fd1a59f35be087c858b1afff2792b1d5e948c1e58bf4be",
-   "bytes": 7183957,
-   "seconds": 84,
-   "revision": 2,
+   "sha256": "f007e3fbb3c6c12572d8c51c4946be71a1e20839448d43430680a09a98f2fadc",
+   "bytes": 8453050,
+   "seconds": 101,
+   "revision": 3,
    "simple": {
-    "sha256": "3ab2afafb52a14f9042ab4c0ff8818d7f05bb974a3805cf4dbf95718c1bf3b74",
-    "bytes": 13049856
+    "sha256": "bc86209fb156742f5dff4dd0872fd22e5529340ff7b13e58c871c008d5e4d2de",
+    "bytes": 15413248
    }
   },
   {
@@ -65,13 +65,13 @@
    ],
    "date": "2027-01-01",
    "art": "hd-47f13a642752bad7f0b27fdbd11d8207f4521c2cb9bd4cc72339f880dfba9ae6",
-   "sha256": "0c84d900fe7d0fa34ee83790bdd25f14ca6e62486a231bc2a0d62d0fa5384ced",
-   "bytes": 8983457,
+   "sha256": "b725b60c6a4108281ed52867e858e8485976eef26c3206be00ade6afa7cdf14e",
+   "bytes": 8960969,
    "seconds": 103,
-   "revision": 3,
+   "revision": 4,
    "simple": {
-    "sha256": "acfc8a435a12efa203ade475596282d2b98e117674e5280c03698a88a79db18f",
-    "bytes": 15951872
+    "sha256": "e1825dd014d5270ef90640704a32fe2b9fb592cde97ffa9caf51548c6d318f8d",
+    "bytes": 15915008
    }
   },
   {
@@ -89,13 +89,13 @@
    ],
    "date": "2027-01-01",
    "art": "hd-b7f15b19dfcaf5d436fefd962cd7f86e28055da41c61201b6ec0c730faf780ee",
-   "sha256": "3108ae6dadae26d7207fadc6df056804de1a3b3bcd0a53df6cbbfc7a617a8333",
-   "bytes": 3502644,
+   "sha256": "ef254c7aa06ee1e17d8e75ff05aa6f8d72242479846b7d90552e440839ca4f4c",
+   "bytes": 3496576,
    "seconds": 50,
-   "revision": 3,
+   "revision": 4,
    "simple": {
-    "sha256": "85dbde40b47759f184d0103e11fbc54c9a2eed5ec73be4b6551af8cdef114981",
-    "bytes": 6197248
+    "sha256": "e448ac623ad0f99c5bd38d2f77fda2f326de14004f4b7fadc0f3a67d201c49ac",
+    "bytes": 6178816
    }
   },
   {
@@ -113,13 +113,13 @@
    ],
    "date": "2027-01-01",
    "art": "hd-152d8adbfdf58a54e97bdf72da461fe5dd37584fa07a0646464206e337867e35",
-   "sha256": "fbd67c673229dc31d7abba9e5dcf0885b468f6196d4785ddbdc3f72c507bdf28",
-   "bytes": 3349770,
+   "sha256": "0951d59525f3ffe8b4cf4b41aeb83d28baf87fb0f4ef1d6cf41820ae5dae1772",
+   "bytes": 3350187,
    "seconds": 48,
-   "revision": 2,
+   "revision": 3,
    "simple": {
-    "sha256": "b8108e592ab8f2d9d913bc8107d3e19702db858407c8b7c77a764914e3d619c0",
-    "bytes": 6572032
+    "sha256": "d84d95ef6604fa96a79832c7d9a0894074967780b8e00fd00ade410c3923366d",
+    "bytes": 6569984
    }
   }
  ]

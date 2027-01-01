@@ -3930,7 +3930,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/rv-build-inputs/rv225-r12-inputs/r12-files.tar.gz"
-          echo "52828efed9f1d5c5aebc3b09cb742f85bf4b49bdabe694b888417e04e62defcf  $archive" | sha256sum -c
+          echo "9f9822781c4e208250ddbadc1f90bb471b8791235f5e66d39f17f351539f693d  $archive" | sha256sum -c
           tar -xzf "$archive"
           rm -f assets/music/chiptune.wav assets/music/piano.wav
       - name: Verify R12 kept connection, presence and complete frontend

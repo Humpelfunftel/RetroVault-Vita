@@ -1,6 +1,6 @@
-# RetroVault Vita - test build R17 (2.25 candidate)
+# RetroVault Vita - test build R18 (2.25 candidate)
 
-Inputs for the workflow "RetroVault 2.25 - Test R17". Test branch only. Not a release.
+Inputs for the workflow "RetroVault 2.25 - Test R18". Test branch only. Not a release.
 The archive holds the changed source files and the original artwork and music of this test.
 
 - CMakeLists.txt
@@ -11,6 +11,7 @@ The archive holds the changed source files and the original artwork and music of
 - include/arena_toast.hpp
 - include/dev_arena_pack.hpp
 - include/eclipse_alpha.hpp
+- include/eclipse_asset_pack.hpp
 - include/eclipse_banner_life.hpp
 - include/eclipse_bot.hpp
 - include/eclipse_character_lore.hpp
@@ -92,6 +93,8 @@ The archive holds the changed source files and the original artwork and music of
 - tests/rv224_r9_md_columns_test.cpp
 - tests/rv225_banner_life_test.cpp
 - tests/rv225_builtin_snes_test.cpp
+- tests/rv225_bundled_pictures_test.cpp
+- tests/rv225_bundled_pictures_test.py
 - tests/rv225_companion_touch_test.cpp
 - tests/rv225_connection_reuse_test.cpp
 - tests/rv225_connection_reuse_test.py
@@ -105,6 +108,7 @@ The archive holds the changed source files and the original artwork and music of
 - tools/host-preview/online_link.py
 - tools/make_hub_video.py
 - tools/pack_enrichment.py
+- tools/pack_pictures.py
 - tools/package_vpk.py
 - tools/prepare_eclipse_compact.py
 - tools/verify_release.py

@@ -1,4 +1,4 @@
-name: RetroVault 2.25 - Test R17
+name: RetroVault 2.25 - Test R18
 on:
   workflow_dispatch:
     inputs:
@@ -3930,7 +3930,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/rv-build-inputs/rv225-r12-inputs/r12-files.tar.gz"
-          echo "f9e74971d8f49b529da50e9f9e294c45e2b1513167cf0f9243736382f8e8682e  $archive" | sha256sum -c
+          echo "39d5cc5bb82f66856f73aeac67f47b59213c068fde09a6b1ee61782bffadcae5  $archive" | sha256sum -c
           tar -xzf "$archive"
           rm -f assets/music/chiptune.wav assets/music/piano.wav
       - name: Verify R12 kept connection, presence and complete frontend
@@ -3980,6 +3980,7 @@ jobs:
           "$RUNNER_TEMP/r16-simple"
           g++ -std=c++17 -O1 -w -Iinclude tests/rv225_companion_touch_test.cpp -o "$RUNNER_TEMP/r17-touch"
           "$RUNNER_TEMP/r17-touch"
+          python3 tests/rv225_bundled_pictures_test.py
           python3 tools/pack_enrichment.py database/enrichment.sqlite "$RUNNER_TEMP/r17-packed.sqlite"
           rm -f "$RUNNER_TEMP/r17-packed.sqlite"
           for t in eclipse_discovery_test eclipse_world_bot_notice_test eclipse_polish_test a8_progress_test eclipse_showcase_release_test; do
@@ -4136,7 +4137,7 @@ jobs:
       - name: Upload release candidate for hardware smoke test
         uses: actions/upload-artifact@v5
         with:
-          name: RetroVault-2.25-Test-R17
+          name: RetroVault-2.25-Test-R18
           path: output/
           if-no-files-found: error
           retention-days: 7

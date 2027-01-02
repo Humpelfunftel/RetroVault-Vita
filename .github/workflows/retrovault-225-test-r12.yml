@@ -8,6 +8,7 @@ on:
         type: string
   push:
     branches: ["claude/speed-test-r12"]
+    paths: ["rv225-r12-inputs/**"]
 permissions:
   contents: read
 jobs:

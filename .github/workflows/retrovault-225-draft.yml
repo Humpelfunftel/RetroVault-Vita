@@ -1,0 +1,51 @@
+name: RetroVault 2.25 - Hidden release draft
+# Puts the files of one finished build on a DRAFT release page. It never publishes.
+on:
+  push:
+    branches: ["claude/speed-test-r12"]
+    paths: ["release-2.25-draft/**"]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: release-2.25-draft
+      - name: Read the approved build
+        run: |
+          set -euo pipefail
+          . release-2.25-draft/build.env
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$VPK_SHA256" =~ ^[0-9a-f]{64}$ && "$VPK_BYTES" =~ ^[0-9]+$ ]]
+          printf 'RUN_ID=%s\nVPK_SHA256=%s\nVPK_BYTES=%s\n' "$RUN_ID" "$VPK_SHA256" "$VPK_BYTES" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          name: RetroVault-2.25-Final
+          path: final
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v5
+        with:
+          name: RetroVault-2.25-Source
+          path: source
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Check every file, then make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir files
+          mv final/RetroVault.vpk source/RetroVault-2.25-final-source.tar.gz source/SHA256SUMS.txt files/
+          cd files
+          test "$(stat -c %s RetroVault.vpk)" = "$VPK_BYTES"
+          echo "$VPK_SHA256  RetroVault.vpk" | sha256sum -c
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+          # Never touch a page that is already there, hidden or public.
+          if gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '.[].tag_name' | grep -Fx v2.25; then echo '::error::A 2.25 release page already exists'; exit 1; fi
+          gh release create v2.25 --repo "$GITHUB_REPOSITORY" --draft --target main --title "RetroVault 2.25 — Project Eclipse: It's Alive!" --notes-file release-2.25-draft/release-notes.md files/RetroVault.vpk files/RetroVault-2.25-final-source.tar.gz files/SHA256SUMS.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=5" --jq '.[]|select(.tag_name=="v2.25")|"draft \(.draft) prerelease \(.prerelease)", (.assets[]|"\(.name) \(.size)")'
